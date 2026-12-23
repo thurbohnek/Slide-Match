@@ -13,7 +13,8 @@
 //   rareKey(idOrLook) -> utseende-nøkkel | null
 //   pet(kind, pose, seed, opts?) kjæledyr (hund/katt/and), petLook, nameFor(seed), setNamer(fn), petNameFor – se nederst
 
-export const COLS=['#ef476f','#ffc43d','#1fc98e','#3fa7f5','#a46cf0','#ff8a4c'];
+// pass 8: blå lysere/mer cyan, lilla litt dypere – de skilles nå også på lyshet (deuteranopi: ΔE 9 -> 26)
+export const COLS=['#ef476f','#ffc43d','#1fc98e','#48b7f8','#9a5cf0','#ff8a4c'];
 export const GLYPH=['●','▲','■','◆','★','✚'];
 export const HOODS=[
   {id:'bear',name:'Bear',unlockStars:0},
@@ -236,7 +237,8 @@ const pipFace=(hx,fy,side)=>side?`<path d="M57,${f1(fy-6.6)}q3,-2.4 6.6,-1" stro
   :`<path d="M${f1(hx+2.4)},${f1(fy-7.2)}q2.8,-2.4 5.8,-.8" stroke="${INK}" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M${f1(hx-7.4)},${f1(fy-5.4)}l4.6,.6" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/><path d="M${f1(hx+1.4)},${f1(fy+5.4)}q1.4,3.4 3.6,1z" fill="#ff7a96" stroke="${MOUTH}" stroke-width=".5"/>`;
 // pass 7: småting oppå figuren som overlegg (ov): Pip-merker (tile.pipHits), nattlue på sovende («Sleepover!»: look.pyj),
 // rundstykke på hodet til bakerens løfter (look.bun). hx/hy = hodets midtpunkt.
-function extraOv(tile,look,hx,hy,raw){
+function extraOv(tile,look,hx,hy,raw){const s=extraOv0(tile,look,hx,hy,raw);return s&&look.small?`<g${headTr({},hx,hy,true)}>${s}</g>`:s}
+function extraOv0(tile,look,hx,hy,raw){
   if(raw)return '';
   let s='';
   if(tile.pip&&tile.pipHits>0)for(let i=0;i<Math.min(2,tile.pipHits);i++)s+=`<g transform="translate(${f1(hx-13+i*7.4)} ${f1(hy+2-i*3)}) rotate(${-14+i*22})"><rect x="-3.6" y="-3.2" width="7.2" height="6.4" rx="1.4" fill="#fff6c2" stroke="#2a1d2e" stroke-width=".9"/>${star(0,0,2.4,GOLD)}</g>`;
@@ -275,12 +277,14 @@ function dress(look,kind,guard){
   return D;
 }
 const dressPal=(p,D)=>D.r&&RHAIR[D.r]?{...p,hair:RHAIR[D.r]}:p;
-const lookKey=l=>l?`${l.hood||''}|${l.rare||''}|${outfitIds(l.outfit).join(',')}|${l.colorblind?1:0}|${l.winter?1:0}|${l.pip?1:0}${l.pyj?'y':''}${l.bun?'b':''}`:'';
+const lookKey=l=>l?`${l.hood||''}|${l.rare||''}|${outfitIds(l.outfit).join(',')}|${l.colorblind?1:0}|${l.winter||0}${l.small?'S':''}|${l.pip?1:0}${l.pyj?'y':''}${l.bun?'b':''}`:'';
 const SCARF=['#2d6cdf','#2d6cdf','#e94f4f','#e94f4f','#ffb703','#2d6cdf'];
 const SHOE_GOLD={fill:'#f6c935',dk:'#b8860b'};
 
 // magemerket: vanlig (lite symbol) eller fargeblind-modus (stort svart symbol på hvit plate). kx: sammentrykning (vending)
-function bellyMark(ci,cx,cy,dk,kx,cb){
+// big (pass 8): små ruter (look.small) – samme symbol, halvannen gang så stort
+function bellyMark(ci,cx,cy,dk,kx,cb,big){
+  if(!cb&&big)return `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${f1(kx*100)/100} 1)"><circle r="7" fill="#fff"/><g transform="scale(1.62)">${glyph(ci,0,0,dk)}</g></g>`;
   if(!cb)return `<ellipse cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(4.5*kx)}" ry="4.5" fill="#ffffffe0"/><g transform="translate(${f1(cx)} ${f1(cy)}) scale(${f1(kx*100)/100} 1) translate(${f1(-cx)} ${f1(-cy)})">${glyph(ci,cx,cy,dk)}</g>`;
   return `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${f1(kx*100)/100} 1)"><circle r="9" fill="#fff" stroke="${INK}" stroke-width="1.5"/><g transform="scale(2.3)">${glyph(ci===GUARD_CI?4:ci,0,0,INK)}</g></g>`;
 }
@@ -565,6 +569,12 @@ function faceBits(hx,fy,o){
   return {eL,eR,bL,bR,mouth,open:!!open};
 }
 
+// pass 8: forenklet figur på små ruter (look.small, settes av brettet): hodet ~14 % større rundt halsen, større symbol,
+// ingen snorer, lomme, søm eller smålys – mer ansikt, mindre støy (og færre SVG-deler å tegne)
+const SMALL=1.14;
+const headTr=(o,x,hy,small)=>{const y=f1(hy+16.5);x=f1(x);
+  const t=(o.tilt?`rotate(${f1(o.tilt)} ${x} ${f1(hy+16)})`:'')+(small?` translate(${x} ${f1(+y+2.4)}) scale(${SMALL}) translate(${f1(-x)} ${f1(-y)})`:'');
+  return t?` transform="${t.trim()}"`:''};
 // ───────────────────────── forfra ─────────────────────────
 // o: LH RH LF RF (mål), by (hukning), hx (hodets x), face, lx/ly (blikk), blink, wink, rot [grader,cx,cy],
 //    lean, shadow, straight (strake armer), tilt (hodet på skakke), thumb ('L'|'R'), armW (ekstra armtykkelse)
@@ -572,10 +582,10 @@ function drawFront(ci,o={},seed=0,look={},kind){
   const D=dress(look,kind,o.__acc&&o.__acc.guard);
   const p=dressPal(pal(ci,seed),D),{col,dk,lt,skin,hair}=p;
   const by=o.by||0,hx=o.hx??50;
-  const SL=[40,47+by],SR=[60,47+by],HL=[45,72+by],HR=[55,72+by];
+  const SL=[40,47+by],SR=[60,47+by],HL=[45,72+by],HR=[55,72+by],sm=!!look.small;
   const LH=o.LH||[37,74+by],RH=o.RH||[63,74+by],LF=o.LF||[43,95],RF=o.RF||[57,95];
   const hy=29+by,fy=31.5+by;
-  const shoe=(q,s)=>`<ellipse cx="${f1(q[0]+s*1.5)}" cy="${f1(q[1])}" rx="6.8" ry="4.2" fill="${D.gold?SHOE_GOLD.fill:'#f4f0e8'}"${D.gold?` stroke="${SHOE_GOLD.dk}" stroke-width=".9"`:''}/><path d="M${f1(q[0]+s*1.5-6.6)},${f1(q[1]+1.6)}h13.2" stroke="${D.gold?'#fffaf0':'#2a1d2e'}" stroke-width="2" stroke-linecap="round"/><ellipse cx="${f1(q[0]+s*1.5-s*2.2)}" cy="${f1(q[1]-1.6)}" rx="2.2" ry="1" fill="#fff" opacity=".9"/>`+(D.r==='skates'?skate(q,s,false):'');
+  const shoe=(q,s)=>`<ellipse cx="${f1(q[0]+s*1.5)}" cy="${f1(q[1])}" rx="6.8" ry="4.2" fill="${D.gold?SHOE_GOLD.fill:'#f4f0e8'}"${D.gold?` stroke="${SHOE_GOLD.dk}" stroke-width=".9"`:''}/><path d="M${f1(q[0]+s*1.5-6.6)},${f1(q[1]+1.6)}h13.2" stroke="${D.gold?'#fffaf0':'#2a1d2e'}" stroke-width="2" stroke-linecap="round"/>${sm?'':`<ellipse cx="${f1(q[0]+s*1.5-s*2.2)}" cy="${f1(q[1]-1.6)}" rx="2.2" ry="1" fill="#fff" opacity=".9"/>`}`+(D.r==='skates'?skate(q,s,false):'');
   const aw=o.armW||(kind==='bearer'?2.6:0);
   const hand=(H,side)=>{
     if(o.thumb===(side<0?'L':'R')){const s=side,x=H[0],y=H[1];   // knyttneve med tommelen opp
@@ -601,9 +611,9 @@ function drawFront(ci,o={},seed=0,look={},kind){
   // kropp
   const body=`<path d="M38,${f1(42+by)}Q50,${f1(37+by)} 62,${f1(42+by)}L65.5,${f1(69+by)}Q50,${f1(80+by)} 34.5,${f1(69+by)}Z" fill="${col}"/>
   <path d="M55,${f1(40+by)}Q62,${f1(42+by)} 63,${f1(46+by)}L65.5,${f1(69+by)}Q60,${f1(74+by)} 55,${f1(75.5+by)}Z" fill="${dk}" opacity=".35"/>
-  <path d="M39.6,${f1(45+by)}Q38.4,${f1(56+by)} 37.6,${f1(66+by)}" stroke="${lt}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".45"/>
+  ${sm?'':`<path d="M39.6,${f1(45+by)}Q38.4,${f1(56+by)} 37.6,${f1(66+by)}" stroke="${lt}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".45"/>
   <rect x="41" y="${f1(61+by)}" width="18" height="8" rx="4" fill="${dk}" opacity=".45"/>
-  <path d="M50,${f1(45+by)}v15" stroke="${dk}" stroke-width="1.4"/>${D.r==='baby'?'':bellyMark(ci,50,56+by,dk,1,D.cb)}`;
+  <path d="M50,${f1(45+by)}v15" stroke="${dk}" stroke-width="1.4"/>`}${D.r==='baby'?'':bellyMark(ci,50,(sm?60:56)+by,dk,1,D.cb,sm)}`;
   let bodyDeco='';
   if(kind==='acrobat'){
     bodyDeco=`<path d="M38.6,${f1(45.5+by)}L43.4,${f1(41.4+by)}L65,${f1(62.6+by)}L65.6,${f1(68.6+by)}Z" fill="#fffaf0" opacity=".95"/>${star(46.4,48.4+by,3.1,HONEY)}${star(53.6,55.4+by,3.1,HONEY)}${star(60.6,62.2+by,2.8,HONEY)}`;
@@ -628,7 +638,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
   if(hd){const e=fy-12.5+hd*13.5;   // hettekanten glir ned over øynene
     hoodCover=`<path d="M${f1(hx-13)},${f1(fy-13)}L${f1(hx-13)},${f1(e-1)}Q${f1(hx)},${f1(e+4.6)} ${f1(hx+13)},${f1(e-1)}L${f1(hx+13)},${f1(fy-13)}Z" fill="${col}"/><path d="M${f1(hx-12.2)},${f1(e-.5)}Q${f1(hx)},${f1(e+4.8)} ${f1(hx+12.2)},${f1(e-.5)}" stroke="${dk}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`}
   const rh=D.head?rareHead(D,{hc:hx,hy,fy,a2:0},p,o):{back:'',front:''};
-  const head=`<g${o.tilt?` transform="rotate(${f1(o.tilt)} ${f1(hx)} ${f1(hy+16)})"`:''}>
+  const head=`<g${headTr(o,hx,hy,sm)}>
   ${hd?`<g transform="translate(0 ${f1(hd*3.2)})">${hood.back}</g>`:hood.back}${rh.back}
   <circle cx="${f1(hx)}" cy="${f1(hy)}" r="17" fill="${col}"/>
   <path d="M${f1(hx-15)},${f1(hy-6)}a17,17 0 0 1 22,-10" stroke="${lt}" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>
@@ -655,7 +665,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
   ${arm(SL,LH,-1,!up(LH,-1)&&!behind(-1))}${arm(SR,RH,1,!up(RH,1)&&!behind(1))}${pouch}${o.watch&&!up(o.watch==='L'?LH:RH,o.watch==='L'?-1:1)?watch:''}
   ${umbB}${head}${neckDeco}
   ${arm(SL,LH,-1,up(LH,-1)&&!behind(-1))}${arm(SR,RH,1,up(RH,1)&&!behind(1))}${o.watch&&up(o.watch==='L'?LH:RH,o.watch==='L'?-1:1)?watch:''}
-  ${D.scarf?'':`<path d="M${f1(hx-5)},${f1(hy+13)}l-1,7M${f1(hx+5)},${f1(hy+13)}l1,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/>
+  ${D.scarf||sm?'':`<path d="M${f1(hx-5)},${f1(hy+13)}l-1,7M${f1(hx+5)},${f1(hy+13)}l1,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/>
   <circle cx="${f1(hx-6)}" cy="${f1(hy+20.5)}" r="1.4" fill="#fff"/><circle cx="${f1(hx+6)}" cy="${f1(hy+20.5)}" r="1.4" fill="#fff"/>`}
   ${heldPost}${topDeco}${D.cb&&D.r!=='baby'?bellyMark(ci,50,56+by,dk,1,true):''}`;   // fargeblind: symbolet øverst, så armene aldri dekker det
   return assemble(tr,lo,hi,o.__parts);
@@ -664,7 +674,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
 // ── vinter (level.winter): strikkelue med lagfarget dusk, eller øreklokker. Ikke på vakt, bærer, dirigent eller hatte-sjeldne.
 function winterWear(look,kind,D,guard,seed,hood){
   if(!look.winter||guard||kind==='bearer'||kind==='conductor'||D.hat||D.r==='baby')return null;
-  if(hood==='frog'||hood==='unicorn')return 'muff';
+  if(hood==='frog'||hood==='unicorn'||look.winter===2)return 'muff';   // 2: brett med snø på rutene – hetteformen skal synes
   return hash(seed|0,77)%5<3?'beanie':'muff';
 }
 const WOOL='#f4eee4',WOOLD='#ddd2c0';
@@ -752,7 +762,7 @@ function bodySurf(a2,by){
 }
 function drawSide(ci,o={},seed=0,look={},kind){
   const D=dress(look,kind,o.__acc&&o.__acc.guard);
-  const p=dressPal(pal(ci,seed),D),{col,dk,dk2,mid,lt,skin,hair}=p;
+  const p=dressPal(pal(ci,seed),D),{col,dk,dk2,mid,lt,skin,hair}=p,sm=!!look.small;
   const by=o.by||0,sw=o.sw||0,face=o.face||'smile';
   const HIP=[50,72+by],SH=[52,46+by],SHF=[49,47+by];
   const NF=o.NF||[50+sw*11,95-Math.max(0,sw)*5],FF=o.FF||[50-sw*11,95-Math.max(0,-sw)*5];
@@ -800,13 +810,13 @@ function drawSide(ci,o={},seed=0,look={},kind){
   <path d="M42,${f1(42+by)}Q52,${f1(36+by)} 60,${f1(43+by)}Q64.5,${f1(58+by)} 60.5,${f1(73+by)}Q50,${f1(79+by)} 41,${f1(73+by)}Q37,${f1(58+by)} 42,${f1(42+by)}Z" fill="${col}"/>
   <path d="M42,${f1(42+by)}Q38,${f1(58+by)} 41,${f1(73+by)}Q45,${f1(76+by)} 47,${f1(76+by)}Q43,${f1(58+by)} 46,${f1(41+by)}Z" fill="${dk}" opacity=".45"/>
   ${(tail3D(look.hood||'bear',0,1,by,p)||{svg:''}).svg}
-  <rect x="53.6" y="${f1(61+by)}" width="8.8" height="8" rx="4" fill="${dk}" opacity=".45"/>
-  ${D.r==='baby'||D.cb?'':bellyMark(ci,61,56+by,dk,.3,false)}
+  ${sm?'':`<rect x="53.6" y="${f1(61+by)}" width="8.8" height="8" rx="4" fill="${dk}" opacity=".45"/>`}
+  ${D.r==='baby'||D.cb?'':bellyMark(ci,61,(sm?58:56)+by,dk,.3,false,sm)}
   ${bodyDeco}${sd.pre}${acc&&acc.guard?guardSide(by):''}
   ${acc&&acc.trav?`<path d="M46.4,${f1(43.4+by)}Q48.6,${f1(52+by)} 47.6,${f1(62+by)}" stroke="${PACKD}" stroke-width="3" fill="none" stroke-linecap="round"/>`:''}
   ${line(SH,NH,dk,12.5+aw)}${line(SH,NH,col,9+aw)}<circle cx="${f1(NH[0])}" cy="${f1(NH[1])}" r="${f1(4.8+aw*.3)}" fill="${skin}"/>
   ${acc&&acc.umb?umbShaft(51.2,10.6+by*.8,NH)+`<circle cx="${f1(NH[0])}" cy="${f1(NH[1])}" r="4.8" fill="${skin}"/>`:''}
-  <g${o.tilt?` transform="rotate(${f1(o.tilt)} 50 ${f1(hy+16)})"`:''}>
+  <g${headTr(o,50,hy,sm)}>
   ${hood.back}${rh.back}
   <circle cx="49" cy="${f1(hy)}" r="17" fill="${col}"/>
   ${crescent(49,hy,17,3.8,-1,dk,.3)}
@@ -820,7 +830,7 @@ function drawSide(ci,o={},seed=0,look={},kind){
   ${acc&&acc.guard?capSide(hy):kind==='postman'?postCapSide(hy):look.pip?pipCap(49,hy,.97):(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}
   ${kind==='conductor'?topHat(48,hy-14,-12,p):''}${rh.front}${(()=>{const w=winterWear(look,kind,D,o.__acc&&o.__acc.guard,seed,look.hood);return w==='beanie'?beanieSvg(49,hy,p,0,1):w==='muff'?muffSvg(48,hy,p,0,1):''})()}
   </g>${neckDeco}${acc&&acc.guard?whistleG(55,51+by,80):''}
-  ${D.scarf?'':`<path d="M57,${f1(44+by)}l.8,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/><circle cx="57.9" cy="${f1(51.5+by)}" r="1.4" fill="#fff"/>`}
+  ${D.scarf||sm?'':`<path d="M57,${f1(44+by)}l.8,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/><circle cx="57.9" cy="${f1(51.5+by)}" r="1.4" fill="#fff"/>`}
   ${topDeco}${D.cb&&D.r!=='baby'?bellyMark(ci,52,58+by,dk,.8,true):''}`;   // fargeblind: symbolet øverst (armer, kappe og merke dekker det aldri)
   return assemble(tr,lo,hi,o.__parts);
 }
@@ -952,7 +962,7 @@ function tail3D(id,ca,sa,by,p){
 }
 function drawTurn(ci,o={},seed=0,look={},kind,ang){
   const D=dress(look,kind,o.__acc&&o.__acc.guard);
-  const p=dressPal(pal(ci,seed),D),{col,dk,lt,skin,hair}=p;
+  const p=dressPal(pal(ci,seed),D),{col,dk,lt,skin,hair}=p,sm=!!look.small;
   let an=((ang%360)+360)%360;const a2=an>180?an-360:an,t=Math.abs(a2),dsg=a2<0?-1:1;
   const ar=an*D2R,ca=Math.cos(ar),sa=Math.sin(ar),as=Math.abs(sa);
   const by=o.by||0,hx=o.hx??50;
@@ -975,13 +985,13 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
   const clampVis=(q,y)=>{if(q.v>0)return q.x;const [l,r]=edgeAt(y);return Math.abs(q.x-l)<Math.abs(q.x-r)?l:r};
   let chest='';
   const zipV=ca;
-  if(zipV>.2){const a=surf(0,45+by),b=surf(0,60+by);chest+=`<path d="M${f1(a.x)},${f1(45+by)}L${f1(b.x)},${f1(60+by)}" stroke="${dk}" stroke-width="1.4"${zipV<.6?` opacity="${f1((zipV-.2)/.4)}"`:''}/>`}
+  if(zipV>.2&&!sm){const a=surf(0,45+by),b=surf(0,60+by);chest+=`<path d="M${f1(a.x)},${f1(45+by)}L${f1(b.x)},${f1(60+by)}" stroke="${dk}" stroke-width="1.4"${zipV<.6?` opacity="${f1((zipV-.2)/.4)}"`:''}/>`}
   {const pl=surf(-9,65+by),pr=surf(9,65+by);
-    if(pl.v>0||pr.v>0){const x1=clampVis(pl,65+by),x2=clampVis(pr,65+by),w=x2-x1;
+    if(!sm&&(pl.v>0||pr.v>0)){const x1=clampVis(pl,65+by),x2=clampVis(pr,65+by),w=x2-x1;
       if(w>1.2)chest+=`<rect x="${f1(x1)}" y="${f1(61+by)}" width="${f1(w)}" height="8" rx="${f1(Math.min(4,w/2))}" fill="${dk}" opacity=".45"/>`}}
   {const e=surf(0,56+by);
-    if(e.v>-.02){const k=Math.max(.3,e.v),rx=4.5*k,[l,r]=edgeAt(56+by),cx=Math.max(l+rx*.95,Math.min(r-rx*.95,e.x)),cy=56+by;
-      if(D.r!=='baby')chest+=bellyMark(ci,cx,cy,dk,k,D.cb)}
+    if(e.v>-.02){const k=Math.max(.3,e.v),rx=(sm?7:4.5)*k,[l,r]=edgeAt(56+by),cx=Math.max(l+rx*.95,Math.min(r-rx*.95,e.x)),cy=(sm?60:56)+by;
+      if(D.r!=='baby')chest+=bellyMark(ci,cx,cy,dk,k,D.cb,sm)}
     // fargeblind: symbolet også på ryggen (bakfra og skrått bakfra), så fargen alltid kan leses
     else if(D.cb&&D.r!=='baby'){const r=ringAt(56),Zb=r[3]-r[2]+.6,k=Math.max(.3,-e.v),bx=proj(0,Zb),[l,rr]=edgeAt(56+by),rx=9*k,cx=Math.max(l+rx,Math.min(rr-rx,bx));
       chest+=bellyMark(ci,cx,56+by,dk,k,true)}}
@@ -990,7 +1000,7 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
     if(pts.some(q=>q.v>0))chest+=`<path d="M${pts.map(q=>P([q.x,q.y])).join('L')}Z" fill="#fffaf0" opacity=".95"/>`;
     for(const [x,y,r] of [[46.4,48.4,3.1],[53.6,55.4,3.1],[60.6,62.2,2.8]]){const q=surf(x-50,y+by);if(q.v>.1)chest+=`<g transform="translate(${f1(q.x)} 0) scale(${f1(q.v)} 1)">${star(0,y+by,r,HONEY)}</g>`}
   }
-  const hl=ca>0?`<path d="M${P([L[0][0]+1.8,45+by])}Q${f1(lerp(L[1][0],L[2][0],.5)+1.6)},${f1(56+by)} ${P([L[3][0]+3,66+by])}" stroke="${lt}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="${f1(.45*ca*ca*100)/100}"/>`:'';
+  const hl=ca>0&&!sm?`<path d="M${P([L[0][0]+1.8,45+by])}Q${f1(lerp(L[1][0],L[2][0],.5)+1.6)},${f1(56+by)} ${P([L[3][0]+3,66+by])}" stroke="${lt}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="${f1(.45*ca*ca*100)/100}"/>`:'';
   // dino: pigger nedover ryggen
   let spikesB='',spikesF='';
   if((look.hood||'bear')==='dino'){const sp=mix(col,'#ffffff',.5);
@@ -1071,7 +1081,7 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
       `<path d="M${f1(cx-14)},${f1(hy-13)}a15,15 0 0 1 8,-6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" opacity=".9"/><rect x="${f1(cx-20+1.5*sa)}" y="${f1(hy-4.6)}" width="40" height="4.2" rx="2.1" fill="#e9d2a6"/>`;
   }
   if(kind==='conductor')hat+=topHat(hcx+1.5*ca-1*sa,hy-13.2-.8*as,-9*ca-12*sa,p);
-  const head=`<g${o.tilt?` transform="rotate(${f1(o.tilt)} ${f1(hcx)} ${f1(hy+16)})"`:''}>
+  const head=`<g${headTr(o,hcx,hy,sm)}>
   ${hood.back}${rh.back}${neckSh}
   <circle cx="${f1(hcx)}" cy="${f1(hy)}" r="17" fill="${col}"/>
   ${crescent(hcx,hy,17,3.8*as,sa>0?-1:1,dk,.3)}
@@ -1080,7 +1090,7 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
   </g>`;
   // snorer (forfra) – to snorer som glir rundt halsen
   let strings='';
-  if(!D.scarf)for(const [psi,s] of [[-35.5,-1],[35.5,1]]){let az=psi+a2;if(az>180)az-=360;if(az<-180)az+=360;const c=Math.cos(az*D2R);if(c<.05)continue;
+  if(!D.scarf&&!sm)for(const [psi,s] of [[-35.5,-1],[35.5,1]]){let az=psi+a2;if(az>180)az-=360;if(az<-180)az+=360;const c=Math.cos(az*D2R);if(c<.05)continue;
     const x0=hcx+8.6*Math.sin(az*D2R),y0=hy+13+2*st,dx=s*Math.max(.3,c);
     strings+=`<path d="M${f1(x0)},${f1(y0)}l${f1(dx)},7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"${c<.4?` opacity="${f1(c/.4)}"`:''}/><circle cx="${f1(x0+dx*1.1)}" cy="${f1(y0+7.5)}" r="1.4" fill="#fff"${c<.4?` opacity="${f1(c/.4)}"`:''}/>`}
   // sirkuskrage rundt halsen
@@ -1426,7 +1436,7 @@ export function poses(g,t,A,extra,opts){
   return AL.map((row,r)=>row.map((x,c)=>{
     if(!x)return null;const {n,a}=x,o={},v=g[r][c],h=hash(r,c),tile=tl(r,c),seed=tile&&tile.id!=null?hash(tile.id,7):h;
     const dL=at(r,c-1)!=null&&at(r,c-1)!==v,dR=at(r,c+1)!=null&&at(r,c+1)!==v;
-    if(a.U){o[a.U]=[50,4];o.hx=a.U==='RH'?43:57}
+    if(a.U){if(opts&&opts.small){o[a.U]=[a.U==='RH'?65:35,13];o.hx=a.U==='RH'?48:52}else{o[a.U]=[50,4];o.hx=a.U==='RH'?43:57}}
     if(a.L){const low=a.L[1]==='F'||AL[r][c-1].a.R[1]==='F';o[a.L]=low?[BL+3,76]:[BL+3,52]}
     if(a.R){const low=a.R[1]==='F'||AL[r][c+1].a.L[1]==='F';o[a.R]=low?[BR-3,76]:[BR-3,52]}
     // high five i skjøten mellom to treff
@@ -1440,7 +1450,7 @@ export function poses(g,t,A,extra,opts){
     if(o.hx==null)o.hx=50+(dL&&!dR?2:dR&&!dL?-2:0);
     // føtter
     const free=['LF','RF'].filter(f=>!o[f]);
-    if(n.D){o[free[0]]=[50,99];if(free[1])o[free[1]]=free[1]==='RF'?[64,87]:[36,87]}
+    if(n.D&&!(opts&&opts.small)){o[free[0]]=[50,99];if(free[1])o[free[1]]=free[1]==='RF'?[64,87]:[36,87]}
     else if(free.length===1){const sf=free[0];o[sf]=[50,96];if(still)o.sway=1;else o.rot=[Math.sin(t*2.3+h%7)*3.2,50,96]}
     if(n.D&&free.length===1)o.shadow=false;
     // ansikt

@@ -66,7 +66,10 @@
 //              building upgrades (UPGRADES, upgradeState, buyUpgrade), Bring a buddy (BUDDY_KINDS, spendBuddy), chests every
 //              15 stars (old chests kept), festival gift of choice, Rollo's record (recordBestRound), returning friends
 //              (returningFriend, recordReturn), fewer repeated names, records for the Town Gazette (recordFeats, gazette).
-import { LEVELS, CHAPTERS, RARES, tourLevel, TOUR_SOUVENIRS, TOUR_REGIONS, TOUR_REGION_SIZE, TOWNSFOLK, masteryFor, parFor } from './levels.js';
+//  Pass 8 (English, see SPEC.md "Pass 8"): the lists above are history – there are now FOUR boosters (round = +1 Round),
+//              chests every 15 stars, the Tour opens after level 19, save() merges other tabs, runs have their own key.
+import { LEVELS, CHAPTERS, RARES, tourLevel, TOUR_SOUVENIRS, TOUR_REGIONS, TOUR_REGION_SIZE, TOWNSFOLK, masteryFor, parFor, starTargets as levelStarTargets,
+  tourTwistOptions, TOUR_REGION1_LAST, V10_MEDALS } from './levels.js';
 
 export const KEY = 'skyv-v2';
 export const HOOD_STARS = { bear: 0, bunny: 6, cat: 15, frog: 30, dino: 45, unicorn: 70 };
@@ -84,8 +87,12 @@ export const BOOSTERS = {
   hammer: { name: 'Hammer', desc: 'Remove one figure' },
   plus: { name: '+1 Slide', desc: 'One extra slide this round' },
   shuffle: { name: 'Shuffle', desc: 'Mix up the board (no matches)' },
+  // pass 8: eget hjelpemiddel for «én runde til» etter et tap (før: betalt med +1 Slide). Kan ikke brukes midt i spillet.
+  round: { name: '+1 Round', desc: 'One more round when you run out' },
 };
+const has = (o, k) => !!o && Object.hasOwn(o, k);
 export const BOOSTER_KINDS = Object.keys(BOOSTERS);
+export const PLAY_BOOSTERS = BOOSTER_KINDS.filter(k => k !== 'round');   // knappene på brettet (+1 Round brukes bare etter et tap)
 export const CHEST_EVERY = 15;          // pass 6: én kiste per 15 stjerner (før 10 – kister som alt er åpnet, beholdes)
 const OLD_CHEST_EVERY = 10;
 const BOOSTER_MAX = 99;
@@ -94,7 +101,7 @@ export function defaults() {
   return {
     levels: {}, daily: {}, streak: { count: 0, last: null }, people: [0, 0, 0, 0, 0, 0],
     totalRescued: 0, hood: 'bear', muted: false, seenIntro: {},
-    boosters: { hammer: 1, plus: 1, shuffle: 1 }, chests: 0, streakReward: null, townMin: 0,
+    boosters: { hammer: 1, plus: 1, shuffle: 1, round: 1 }, chests: 0, streakReward: null, townMin: 0,
     // pass 3
     town: { built: [], spent: 0 }, album: {}, outfit: {}, winStreak: 0, bestWinStreak: 0,
     tour: { best: 0, stops: {} }, settings: { colorblind: false, fast: false, music: true }, storySeen: {},
@@ -106,11 +113,20 @@ export function defaults() {
     chestsOld: 0, bdayKeys: [], records: {},
     // pass 7: spillerens bursdag (bare lokalt), Pip fanget, lucky boards sett
     playerBirthday: null, pip: { caught: 0 }, lucky: {},
+    // pass 8: rev teller hver lagring, epoch øker ved «Reset everything» (høyere epoch vinner alltid), medalsV = medaljene er
+    // flyttet til pass 8-oppgavene, losses = tap på rad per bane/stopp
+    rev: 0, epoch: 0, medalsV: MEDALS_V, losses: {},
   };
 }
 
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+// ikke-negativt heltall med tak (|0 ville gjort tall over 2^31 til 0 eller negative)
+const BIG = 2e9;
+const nat = (v, max = BIG) => Math.max(0, Math.min(max, Math.floor(num(v))));
+const MEDALS_V = 8;
+const TOUR_STOP_MAX = 5000;      // høyere stopp i en lagring er ødelagte data (løkkene over stoppene ville hengt siden)
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function sanitize(raw) {
   const d = defaults();
@@ -119,33 +135,36 @@ function sanitize(raw) {
     if (!LEVEL_IDS.has(String(k))) continue;                 // pass 5: bare ekte baner (ingen stjerner på bane 999)
     if (isObj(v)) {
       d.levels[k] = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
+      if (v.encore === true) d.levels[k].encore = true;
       const m = cleanMastery(v.mastery); if (m.length) d.levels[k].mastery = m;
       cleanRound(v, d.levels[k]);
     }
   }
   if (isObj(raw.daily)) for (const [k, v] of Object.entries(raw.daily)) {
-    if (isObj(v)) d.daily[k] = { score: Math.max(0, num(v.score)), stars: Math.max(0, Math.min(3, num(v.stars) | 0)), plays: Math.max(1, num(v.plays, 1) | 0), ...(Array.isArray(v.rounds) ? { rounds: v.rounds.slice(0, 20).map(x => num(x)) } : {}) };
+    if (isObj(v) && DATE_RE.test(k)) d.daily[k] = { score: Math.max(0, num(v.score)), stars: Math.max(0, Math.min(3, num(v.stars) | 0)), plays: Math.max(1, num(v.plays, 1) | 0), ...(Array.isArray(v.rounds) ? { rounds: v.rounds.slice(0, 20).map(x => num(x)) } : {}) };
   }
   if (isObj(raw.streak)) d.streak = { count: Math.max(0, num(raw.streak.count) | 0), last: typeof raw.streak.last === 'string' ? raw.streak.last : null };
-  if (Array.isArray(raw.people)) d.people = d.people.map((_, i) => Math.max(0, num(raw.people[i]) | 0));
-  d.totalRescued = Math.max(0, num(raw.totalRescued) | 0, d.people.reduce((a, b) => a + b, 0));
-  if (typeof raw.hood === 'string' && raw.hood in HOOD_STARS) d.hood = raw.hood;
+  if (Array.isArray(raw.people)) d.people = d.people.map((_, i) => nat(raw.people[i], 3e8));
+  d.totalRescued = Math.max(nat(raw.totalRescued), d.people.reduce((a, b) => a + b, 0));
+  if (typeof raw.hood === 'string' && has(HOOD_STARS, raw.hood)) d.hood = raw.hood;
   d.muted = !!raw.muted;
   if (isObj(raw.seenIntro)) for (const k of Object.keys(raw.seenIntro)) d.seenIntro[k] = true;
-  if (isObj(raw.boosters)) for (const k of BOOSTER_KINDS) d.boosters[k] = Math.max(0, Math.min(BOOSTER_MAX, num(raw.boosters[k]) | 0));
-  d.chests = Math.max(0, num(raw.chests) | 0);
+  if (isObj(raw.boosters)) for (const k of BOOSTER_KINDS) d.boosters[k] = nat(raw.boosters[k], BOOSTER_MAX);
+  // pass 8: +1 Round ble et eget hjelpemiddel. Lagring fra før: +1 Slide beholdes urørt, og man får +1 Round på toppen
+  if (isObj(raw.boosters) && !has(raw.boosters, 'round')) d.boosters.round = Math.max(1, Math.ceil(d.boosters.plus / 3));
+  d.chests = nat(raw.chests, 1e6);
   d.streakReward = typeof raw.streakReward === 'string' ? raw.streakReward : null;
   d.townMin = Math.max(0, Math.min(TOWN_STEPS.length, num(raw.townMin) | 0));
   // eldre lagring (uten hjelpemidler): steder som var låst opp med de gamle tersklene, forsvinner ikke
   if (!isObj(raw.boosters)) d.townMin = Math.max(d.townMin, OLD_TOWN_AT.filter(a => d.totalRescued >= a).length);
   // ---- pass 3
   if (isObj(raw.town) && Array.isArray(raw.town.built)) {
-    const built = raw.town.built.filter(id => PROJECT_BY_ID[id]);
-    d.town = { built: [...new Set(built)], spent: Math.max(0, num(raw.town.spent) | 0) };
-    if (Array.isArray(raw.town.decor)) d.town.decor = [...new Set(raw.town.decor.filter(id => DECOR_BY_ID[id]))];
+    const built = raw.town.built.filter(id => has(PROJECT_BY_ID, id));
+    d.town = { built: [...new Set(built)], spent: nat(raw.town.spent) };
+    if (Array.isArray(raw.town.decor)) d.town.decor = [...new Set(raw.town.decor.filter(id => has(DECOR_BY_ID, id)))];
     if (num(raw.town.festivals) > 0) d.town.festivals = Math.min(9999, num(raw.town.festivals) | 0);
     if (isObj(raw.town.upgrades)) for (const [k, v] of Object.entries(raw.town.upgrades)) {
-      const t = Math.max(0, Math.min(3, num(v) | 0)); if (t && UPGRADES[k] && d.town.built.includes(k)) (d.town.upgrades ||= {})[k] = t;
+      const t = Math.max(0, Math.min(3, num(v) | 0)); if (t && has(UPGRADES, k) && d.town.built.includes(k)) (d.town.upgrades ||= {})[k] = t;
     }
   } else {
     // migrering: stedene fra den gamle byen (terskler på reddede + townMin) blir bygde prosjekter
@@ -153,7 +172,7 @@ function sanitize(raw) {
     const built = TOWN_STEPS.slice(0, stage).map(s => s.id);
     d.town = { built, spent: Math.min(d.totalRescued, built.reduce((a, id) => a + (OLD_PROJECT_COST[id] ?? PROJECT_BY_ID[id].cost), 0)) };
   }
-  if (isObj(raw.album)) for (const [k, v] of Object.entries(raw.album)) { const n = Math.max(0, num(v) | 0); if (n) d.album[k] = n; }
+  if (isObj(raw.album)) for (const [k, v] of Object.entries(raw.album)) { const n = nat(v); if (n && RARES.some(x => x.id === k)) d.album[k] = n; }
   if (isObj(raw.outfit)) for (const o of OUTFITS) if (raw.outfit[o.slot] === o.id) d.outfit[o.slot] = o.id;
   d.winStreak = Math.max(0, num(raw.winStreak) | 0);
   d.bestWinStreak = Math.max(d.winStreak, num(raw.bestWinStreak) | 0);
@@ -161,13 +180,16 @@ function sanitize(raw) {
     // pass 5: best = høyeste stopp som faktisk er vunnet (en håndredigert «best: 5000» uten stopp blir 0)
     d.tour.best = 0;
     if (isObj(raw.tour.stops)) for (const [k, v] of Object.entries(raw.tour.stops)) {
-      if (!/^\d+$/.test(k) || !isObj(v)) continue;
+      if (!/^[1-9]\d*$/.test(k) || +k > TOUR_STOP_MAX || !isObj(v)) continue;
       const st = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
       const m = cleanMastery(v.mastery); if (m.length) st.mastery = m;
       if (v.chest) st.chest = true;
       cleanRound(v, st);
       d.tour.stops[k] = st;
       if (st.stars > 0) d.tour.best = Math.max(d.tour.best, +k);
+    }
+    if (isObj(raw.tour.choice)) for (const [k, v] of Object.entries(raw.tour.choice)) {
+      if (/^[1-9]\d*$/.test(k) && +k <= TOUR_STOP_MAX && typeof v === 'string' && tourTwistOptions(+k).includes(v)) (d.tour.choice ||= {})[k] = v;
     }
   }
   if (isObj(raw.settings)) d.settings = { colorblind: !!raw.settings.colorblind, fast: !!raw.settings.fast, music: raw.settings.music !== false };
@@ -184,6 +206,7 @@ function sanitize(raw) {
   // antrekk: alt som var låst opp (med tersklene den gang) beholdes; eldre lagring uten outfitsOwned bruker de gamle tersklene
   if (Array.isArray(raw.outfitsOwned)) d.outfitsOwned = [...new Set(raw.outfitsOwned.filter(id => OUTFITS.some(o => o.id === id)))];
   else { const m = rawMedals(d); d.outfitsOwned = OUTFITS.filter(o => m >= (OLD_OUTFIT_MEDALS[o.id] ?? Infinity)).map(o => o.id); }   // alle lagrede id-er, som den gang
+  carryMedals(d, raw.medalsV);
   claimOutfits(d);
   // utstyr som ikke (lenger) er låst opp, tas av
   const okOut = new Set(unlockedOutfits(d).map(o => o.id));
@@ -195,7 +218,7 @@ function sanitize(raw) {
   d.birthdaysTotal = Math.max(num(raw.birthdaysTotal) | 0, d.birthdays.length);
   // ---- pass 6
   // kister: lagring fra før 15-regelen har åpnet `chests` kister etter 10-regelen; de beholdes, og nye kommer per 15
-  d.chestsOld = 'chestsOld' in raw ? Math.max(0, num(raw.chestsOld) | 0) : d.chests;
+  d.chestsOld = 'chestsOld' in raw ? Math.min(d.chests, nat(raw.chestsOld)) : d.chests;
   if (Array.isArray(raw.bdayKeys)) d.bdayKeys = raw.bdayKeys.filter(k => typeof k === 'string' && k.length < 80).slice(-BDAY_KEYS_MAX);
   if (isObj(raw.records)) d.records = cleanRecords(raw.records);
   // ---- pass 7
@@ -206,6 +229,9 @@ function sanitize(raw) {
       levelName: typeof raw.pip.last.levelName === 'string' ? raw.pip.last.levelName.slice(0, 60) : '', date: typeof raw.pip.last.date === 'string' ? raw.pip.last.date.slice(0, 10) : '' };
   }
   if (isObj(raw.lucky)) for (const [k, v] of Object.entries(raw.lucky)) { const n = Math.max(0, num(v) | 0); if (n && LUCKY_IDS.includes(k)) d.lucky[k] = Math.min(99999, n); }
+  // ---- pass 8
+  d.rev = nat(raw.rev, 1e15); d.epoch = nat(raw.epoch, 1e15);
+  if (isObj(raw.losses)) for (const [k, v] of Object.entries(raw.losses).slice(0, 200)) { const n = nat(v, 99); if (n && (LEVEL_IDS.has(k) || /^tour-\d{1,4}$/.test(k))) d.losses[k] = n; }
   return d;
 }
 // Rollos rekord (pass 6): beste vinnerrunde og om 3★-runden (par) er slått
@@ -215,18 +241,141 @@ function cleanRound(v, out) {
 }
 const cleanMastery = m => (Array.isArray(m) ? [...new Set(m.filter(x => typeof x === 'string' && x.length < 32))] : []);
 
+// pass 8: teksten vi selv skrev/leste sist, så save() slipper å tolke lagringen når ingen annen fane har rørt den
+let lastRaw = null, lastRev = 0, lastEpoch = 0;
+export const CORRUPT_KEY = 'skyv-v2-corrupt';
 export function load() {
-  let raw = null;
-  try { raw = JSON.parse(globalThis.localStorage?.getItem(KEY) || 'null'); } catch (e) { raw = null; }
+  let raw = null, txt = null;
+  try { txt = globalThis.localStorage?.getItem(KEY) ?? null; } catch (e) { txt = null; }
+  try { raw = JSON.parse(txt || 'null'); } catch (e) {
+    // uleselig lagring: ta vare på teksten før neste lagring skriver over den
+    raw = null; try { globalThis.localStorage.setItem(CORRUPT_KEY, txt); } catch (e2) { /* full/blokkert */ }
+  }
   const d = sanitize(raw);
   // en hette som ikke (lenger) er låst opp, faller tilbake til bjørn
   if (!unlockedHoods(d).includes(d.hood)) d.hood = 'bear';
   return d;
 }
 
+const replaceIn = (data, d) => { if (d === data) return; for (const k of Object.keys(data)) delete data[k]; Object.assign(data, d); };
+// Lagrer data. -> true/false. Har en annen fane lagret noe nyere (høyere rev), flettes det inn i `data` på stedet først
+// (mergeSaves), så ingen fremgang overskrives. Er alt nullstilt i en annen fane (høyere epoch), tar `data` over det tomme
+// spillet i stedet for å vekke de gamle dataene til live.
 export function save(data) {
-  try { globalThis.localStorage?.setItem(KEY, JSON.stringify(data)); return true; } catch (e) { return false; }
+  let ls = null, txt = null;
+  try { ls = globalThis.localStorage; txt = ls?.getItem(KEY) ?? null; } catch (e) { return false; }
+  if (!ls) return false;
+  if (txt && (txt !== lastRaw || lastRev > nat(data.rev, 1e15) || lastEpoch > nat(data.epoch, 1e15))) {
+    let raw = null; try { raw = JSON.parse(txt); } catch (e) { raw = null; }
+    if (isObj(raw)) {
+      const ep = nat(raw.epoch, 1e15), my = nat(data.epoch, 1e15);
+      if (ep > my) { replaceIn(data, sanitize(raw)); lastRaw = txt; lastRev = data.rev; lastEpoch = data.epoch; return true; }
+      if (ep === my && nat(raw.rev, 1e15) > nat(data.rev, 1e15)) replaceIn(data, mergeSaves(data, raw));
+    }
+  }
+  data.rev = nat(data.rev, 1e15) + 1; data.epoch = nat(data.epoch, 1e15);
+  try { const t = JSON.stringify(data); ls.setItem(KEY, t); lastRaw = t; lastRev = data.rev; lastEpoch = data.epoch; return true; } catch (e) { return false; }
 }
+
+// Fletter to lagringer til en ny (ingen av dem endres). Høyere epoch vinner helt. Ellers: beste stjerner/poeng/runde per
+// bane, unionen av alt som er samlet, og største verdi av tellere (aldri summer). Rene valg (hette, antrekk, innstillinger,
+// lyd, bursdag, vri-valg) kommer fra `mine`.
+export function mergeSaves(mine, theirs) {
+  const a = sanitize(mine), b = sanitize(theirs);
+  if (a.epoch !== b.epoch) return a.epoch > b.epoch ? a : b;
+  const o = a, mx = (x, y) => Math.max(num(x), num(y));
+  const maxMap = (x = {}, y = {}) => { const m = { ...x }; for (const [k, v] of Object.entries(y)) m[k] = mx(m[k], v); return m; };
+  const uni = (x = [], y = []) => [...new Set([...x, ...y])];
+  const rec = (x, y) => {
+    if (!x || !y) return x || y;
+    const z = { ...y, ...x, stars: mx(x.stars, y.stars), best: mx(x.best, y.best) };
+    const m = uni(x.mastery, y.mastery); if (m.length) z.mastery = m;
+    const rs = [x.round, y.round].filter(v => v > 0); if (rs.length) z.round = Math.min(...rs);
+    return z;                                   // beat, chest, encore: true fra en av dem følger med
+  };
+  const recs = (x, y) => { const m = { ...x }; for (const [k, v] of Object.entries(y)) m[k] = rec(m[k], v); return m; };
+  o.levels = recs(a.levels, b.levels);
+  o.tour = { ...a.tour, best: mx(a.tour.best, b.tour.best), stops: recs(a.tour.stops, b.tour.stops) };
+  const ch = { ...b.tour.choice, ...a.tour.choice }; if (Object.keys(ch).length) o.tour.choice = ch;
+  for (const [k, v] of Object.entries(b.daily)) {
+    const x = o.daily[k]; if (!x) { o.daily[k] = v; continue; }
+    const top = x.score >= v.score ? x : v;
+    o.daily[k] = { ...top, stars: mx(x.stars, v.stars), plays: mx(x.plays, v.plays) };
+  }
+  const sa = a.streak, sb = b.streak;
+  o.streak = (sa.last ?? '') === (sb.last ?? '') ? { count: mx(sa.count, sb.count), last: sa.last } : (sa.last ?? '') > (sb.last ?? '') ? sa : sb;
+  o.streakReward = [a.streakReward, b.streakReward].filter(Boolean).sort().at(-1) ?? null;
+  o.people = a.people.map((n, i) => mx(n, b.people[i]));
+  o.totalRescued = Math.max(a.totalRescued, b.totalRescued, o.people.reduce((x, y) => x + y, 0));
+  for (const k of ['chests', 'chestsOld', 'townMin', 'winStreak', 'bestWinStreak', 'rosterN', 'birthdaysTotal', 'rev']) o[k] = mx(a[k], b[k]);
+  for (const k of ['boosters', 'album', 'combosSeen', 'souvenirs', 'lucky', 'losses']) o[k] = maxMap(a[k], b[k]);
+  for (const k of ['seenIntro', 'storySeen']) o[k] = { ...b[k], ...a[k] };
+  o.town = { ...b.town, ...a.town, built: uni(a.town.built, b.town.built), spent: mx(a.town.spent, b.town.spent) };
+  if (a.town.decor || b.town.decor) o.town.decor = uni(a.town.decor, b.town.decor);
+  if (a.town.festivals || b.town.festivals) o.town.festivals = mx(a.town.festivals, b.town.festivals);
+  if (a.town.upgrades || b.town.upgrades) o.town.upgrades = maxMap(a.town.upgrades, b.town.upgrades);
+  o.outfitsOwned = uni(a.outfitsOwned, b.outfitsOwned);
+  const key = e => `${e.id}|${e.name}`, R = new Map([...b.roster, ...a.roster].map(e => [key(e), e]));
+  for (const e of b.roster) { const x = R.get(key(e)); if ((e.returns | 0) > (x.returns | 0)) R.set(key(e), { ...x, returns: e.returns }); }
+  o.roster = [...R.values()].sort((x, y) => x.id - y.id).slice(-ROSTER_MAX);
+  o.birthdays = [...new Map([...b.birthdays, ...a.birthdays].map(e => [JSON.stringify(e), e])).values()].sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0)).slice(-BIRTHDAYS_MAX);
+  o.bdayKeys = uni(b.bdayKeys, a.bdayKeys).slice(-BDAY_KEYS_MAX);
+  for (const [k, v] of Object.entries(b.records)) if (!(o.records[k]?.n >= v.n)) o.records[k] = v;
+  o.pip = (b.pip.caught | 0) > (a.pip.caught | 0) ? b.pip : a.pip;
+  o.playerBirthday = a.playerBirthday ?? b.playerBirthday;
+  claimOutfits(o);
+  return o;
+}
+
+// «Reset everything»: tomt spill med ny epoch (så en gammel fane ikke kan hente dataene tilbake), og alle andre
+// `skyv-`-nøkler fjernes (lagret spill, avis, tips, sett-flagg, tema). Lagres med en gang. -> de nye dataene
+export function freshReset() {
+  const d = defaults();
+  let old = 0;
+  try { old = nat(JSON.parse(globalThis.localStorage.getItem(KEY))?.epoch, 1e15); } catch (e) { old = 0; }
+  d.epoch = Math.max(Date.now(), old + 1);
+  try {
+    const ls = globalThis.localStorage, keys = [];
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (typeof k === 'string' && k.startsWith('skyv-') && k !== KEY) keys.push(k); }
+    for (const k of keys) ls.removeItem(k);
+  } catch (e) { /* blokkert lagring */ }
+  save(d);
+  return d;
+}
+
+// ---- et spill som pågår (pass 8): egen nøkkel, aldri i hovedlagringen.
+// run = {v, levelId (tall eller 't<n>'), attempt, snap (engine.snapshotGame), round, rounds, goals:[{type,color,have,n}],
+//        savedAt, buddy?, boostersSpent?: {kind: antall}, ext?: fri JSON (≤ 8 KB)}
+export const RUN_KEY = 'skyv-v2-run';
+export const RUN_V = 1, RUN_MAX = 200 * 1024, RUN_EXT_MAX = 8 * 1024;
+const runLevelOk = id => (typeof id === 'number' ? LEVEL_IDS.has(String(id)) : typeof id === 'string' && /^t[1-9]\d{0,3}$/.test(id) && +id.slice(1) <= TOUR_STOP_MAX);
+const safeJson = (v, max) => { try { const t = JSON.stringify(v); return t && t.length <= max ? JSON.parse(t, (k, x) => (k === '__proto__' ? undefined : x)) : undefined; } catch (e) { return undefined; } };
+function cleanRun(run) {
+  if (!isObj(run) || !runLevelOk(run.levelId) || !isObj(run.snap)) return null;
+  const snap = safeJson(run.snap, RUN_MAX); if (!isObj(snap)) return null;
+  const out = { v: RUN_V, levelId: run.levelId, attempt: nat(run.attempt, 1e6), snap, round: Math.max(1, nat(run.round, 999)), rounds: Math.max(1, nat(run.rounds, 999)),
+    goals: (Array.isArray(run.goals) ? run.goals : []).filter(g => isObj(g) && typeof g.type === 'string').slice(0, 8)
+      .map(g => ({ type: g.type.slice(0, 20), ...(Number.isInteger(g.color) ? { color: g.color } : {}), ...(typeof g.kind === 'string' ? { kind: g.kind.slice(0, 20) } : {}), have: nat(g.have), n: nat(g.n) })),
+    savedAt: nat(run.savedAt, 1e15) || Date.now() };
+  if (run.buddy != null) { const b = safeJson(run.buddy, 1000); if (b !== undefined) out.buddy = b; }
+  if (isObj(run.boostersSpent)) { out.boostersSpent = {}; for (const k of BOOSTER_KINDS) { const n = nat(run.boostersSpent[k], BOOSTER_MAX); if (n) out.boostersSpent[k] = n; } }
+  if (isObj(run.ext)) { const x = safeJson(run.ext, RUN_EXT_MAX); if (x) out.ext = x; }
+  return out;
+}
+export function saveRun(data, run) {
+  const r = cleanRun(run); if (!r) return false;
+  r.epoch = nat(data?.epoch, 1e15);
+  try { const t = JSON.stringify(r); if (t.length > RUN_MAX) return false; globalThis.localStorage.setItem(RUN_KEY, t); return true; } catch (e) { return false; }
+}
+// -> run eller null (ingen, ødelagt, for stor, eller fra før en nullstilling)
+export function loadRun(data) {
+  try {
+    const t = globalThis.localStorage?.getItem(RUN_KEY); if (!t || t.length > RUN_MAX) return null;
+    const raw = JSON.parse(t), r = raw?.v === RUN_V ? cleanRun(raw) : null;
+    return r && nat(raw.epoch, 1e15) === nat(data?.epoch, 1e15) ? r : null;
+  } catch (e) { return null; }
+}
+export function clearRun() { try { globalThis.localStorage?.removeItem(RUN_KEY); return true; } catch (e) { return false; } }
 
 export function starsTotal(data) {
   let s = 0;
@@ -274,7 +423,7 @@ export const PROJECTS = [
   { id: 'ferris', name: 'Ferris Wheel', cost: 450, chapter: 7, desc: 'The best view in town, as Mayor Puff says.', by: 'Mayor Puff' },
   { id: 'bridge', name: 'Lantern Bridge', cost: 700, chapter: 8, desc: 'Lamplighter Lou lights it every evening.', by: 'Lamplighter Lou' },
   { id: 'balloons', name: 'Balloon Port', cost: 850, chapter: 9, desc: 'Hot-air balloons for the travellers.', by: 'Tilly the Builder' },
-  { id: 'stage', name: 'Festival Stage', cost: 750, chapter: 10, desc: 'Where the big festival happens – and the Tour begins.', by: 'Mayor Puff' },
+  { id: 'stage', name: 'Festival Stage', cost: 750, chapter: 10, desc: 'Where the big festival happens. Bring a cushion.', by: 'Mayor Puff' },
   // pass 4: kapittel 11 «Snow Day»
   { id: 'rink', name: 'Ice Rink', cost: 600, chapter: 11, desc: 'A frozen meadow, woolly hats and hot cocoa at the edge.', by: 'Tilly the Builder' },
 ];
@@ -417,6 +566,21 @@ export function masteryHave(data, levelId) {
   const ok = offeredIds(n ? `tour-${n}` : levelId);
   return (Array.isArray(rec?.mastery) ? rec.mastery : []).filter(id => ok.has(id));
 }
+// Pass 8: noen oppgaver ble byttet ut (færre «Win without Undo»). En medalje tatt på en oppgave som er borte, gir i stedet
+// medaljen på plassen den nye oppgaven overtok – så ingen mister en medalje. V10_MEDALS = oppgavene før pass 8; for stopp uten
+// oppføring er det de lagrede id-ene selv. Kjøres én gang per lagring (data.medalsV).
+function carryMedals(d, from) {
+  if (from === MEDALS_V) return;
+  const one = (key, rec) => {
+    const M = Array.isArray(rec?.mastery) ? rec.mastery : []; if (!M.length) return;
+    const O = V10_MEDALS[key] ?? M.slice(0, 3), W = [...offeredIds(key)]; if (!W.length) return;
+    const gone = O.filter(id => !W.includes(id)), slots = W.filter(id => !O.includes(id));
+    const add = gone.map((id, i) => (M.includes(id) ? slots[i] : null)).filter(id => id && !M.includes(id));
+    if (add.length) rec.mastery = [...M, ...add];
+  };
+  for (const [k, v] of Object.entries(d.levels)) one(k, v);
+  for (const [k, v] of Object.entries(d.tour.stops)) one(`tour-${k}`, v);
+}
 // alle lagrede medalje-id-er (også de banen ikke tilbyr lenger) – bare til migrering av antrekk fra gamle terskler
 function rawMedals(data) {
   let n = 0;
@@ -451,22 +615,51 @@ export function recordWinStreak(data, won) {
   data.bestWinStreak = Math.max(data.bestWinStreak | 0, data.winStreak);
   return data.winStreak;
 }
-// level (valgfri, pass 6): ingen forhånds-spesial på opplæringsbaner (`noStreakBonus`: bane 4, 6, 8, 12, 13)
+// Pass 8: et tap senker rekka ett trinn (8+ → 5, 5–7 → 3, ellers 0) i stedet for å nulle den. -> den nye rekka
+export function stepDownStreak(data) {
+  const s = data.winStreak | 0;
+  data.winStreak = s >= 8 ? 5 : s >= 5 ? 3 : 0;
+  return data.winStreak;
+}
+// level (pass 6): ingen forhånds-spesial på leksjonsbaner (`noStreakBonus`) eller der den ikke gis (noSpecials, opplæring);
+// pass 8: baner som bare har lært bort noen spesialer (`level.specials`), gir den beste av dem
 export function startSpecialFor(streak, level) {
-  if (level?.noStreakBonus) return null;
+  if (level && typeof level === 'object' && (level.noStreakBonus || level.noSpecials || level.tutorial || level.daily)) return null;
   const s = streak | 0;
-  for (const [n, kind] of STREAK_SPECIALS) if (s >= n) return kind;
+  for (const [n, kind] of STREAK_SPECIALS) if (s >= n && !(Array.isArray(level?.specials) && !level.specials.includes(kind))) return kind;
   return null;
 }
 
 // ---- The Tour
-// Touren låses opp av bane 42 (slutten av kapittel 10), også etter at kapittel 11 (bane 43–48) kom til.
-export const TOUR_UNLOCK_LEVEL = 42;
+// Pass 8: Touren åpner etter kapittel 5 (bane 19). Den første regionen (stopp 1–10) bruker bare det spilleren har møtt til da;
+// resten av reisen åpner etter bane 42 som før. Har man alt vunnet et stopp lenger ute, er alt åpent.
+export const TOUR_UNLOCK_LEVEL = 19;
+export const TOUR_FULL_LEVEL = 42;
 export function tourUnlocked(data) {
-  return (data?.levels?.[TOUR_UNLOCK_LEVEL]?.stars | 0) > 0 || (data?.tour?.best | 0) > 0;
+  return (data?.levels?.[TOUR_UNLOCK_LEVEL]?.stars | 0) > 0 || (data?.levels?.[TOUR_FULL_LEVEL]?.stars | 0) > 0 || (data?.tour?.best | 0) > 0;
 }
+const tourFull = data => (data?.levels?.[TOUR_FULL_LEVEL]?.stars | 0) > 0 || (data?.tour?.best | 0) > TOUR_REGION1_LAST;
 export function tourNext(data) { return (data?.tour?.best | 0) + 1; }
-export function isTourStopUnlocked(data, n) { return tourUnlocked(data) && n >= 1 && n <= tourNext(data); }
+export function isTourStopUnlocked(data, n) { return tourUnlocked(data) && n >= 1 && n <= tourNext(data) && (n <= TOUR_REGION1_LAST || tourFull(data)); }
+// Venter neste stopp på hovedbanene? -> {n, level, text} | null (UI viser teksten i stedet for spill-knappen)
+export function tourGate(data) {
+  const n = tourNext(data);
+  if (!tourUnlocked(data)) return { n, level: TOUR_UNLOCK_LEVEL, text: `Clear level ${TOUR_UNLOCK_LEVEL} to set off on the Tour.` };
+  return isTourStopUnlocked(data, n) ? null : { n, level: TOUR_FULL_LEVEL, text: `The road past the seaside opens when you clear level ${TOUR_FULL_LEVEL}.` };
+}
+// Velg vei (pass 8): to vrier å velge mellom på et vanlig stopp -> [idA, idB] (A = stoppets egen); null på stopp 1 og festivaler.
+// Navn og tekst: levels.TOUR_TWISTS[id].
+export function tourChoice(data, n) { const o = tourTwistOptions(n); return o.length === 2 ? o : null; }
+export function tourTwistFor(data, n) { const o = tourTwistOptions(n), c = data?.tour?.choice?.[n]; return o.includes(c) ? c : o[0] ?? null; }
+export function setTourChoice(data, n, id) {
+  const o = tourTwistOptions(n); if (!o.includes(id)) return false;
+  const T = data.tour && typeof data.tour === 'object' ? data.tour : (data.tour = { best: 0, stops: {} });
+  if (id === o[0]) { if (T.choice) delete T.choice[n]; } else (T.choice ||= {})[n] = id;
+  return true;
+}
+// Stoppet slik spilleren har valgt det. Bruk denne (ikke tourLevel(n) direkte) når et stopp skal vises eller spilles.
+export function tourLevelFor(data, n) { return tourLevel(n, { twist: tourTwistFor(data, n) }); }
+
 export function recordTour(data, n, score, stars) {
   n = n | 0;
   const T = data.tour && typeof data.tour === 'object' ? data.tour : (data.tour = { best: 0, stops: {} });
@@ -476,6 +669,7 @@ export function recordTour(data, n, score, stars) {
   const res = { prevStars: cur.stars | 0, prevBest: cur.best | 0, newBest: won && score > (cur.best | 0), gainedStars: Math.max(0, (stars | 0) - (cur.stars | 0)), first: won && !(cur.stars > 0), chest: null, souvenir: null };
   T.stops[n] = { ...cur, stars: Math.max(cur.stars | 0, stars | 0), best: won ? Math.max(cur.best | 0, score) : cur.best | 0 };
   if (won) T.best = Math.max(T.best | 0, n);
+  noteLoss(data, `tour-${n}`, won);
   // pass 6: regionantrekk (2★ på alle stoppene i regionen) – res.outfits = nye antrekk-id-er
   res.outfits = (stars | 0) >= REGION_OUTFIT_STARS ? claimOutfits(data) : [];
   // festivalstopp (hvert 5.): en kiste første gang det vinnes
@@ -510,7 +704,46 @@ export function recordLevel(data, levelId, score, stars) {
   const res = { prevStars: cur.stars, prevBest: cur.best, newBest: won && score > cur.best, gainedStars: Math.max(0, stars - cur.stars) };
   // pass 6: resten av oppføringen (medaljer, rekordrunde) beholdes – før forsvant medaljene ved omspill
   data.levels[levelId] = { ...cur, stars: Math.max(cur.stars, stars | 0), best: won ? Math.max(cur.best, score) : cur.best };
+  noteLoss(data, levelId, won);
   return res;
+}
+
+// ---- tap på rad (pass 8): telles av recordLevel/recordTour. Etter HELP_AFTER tap på samme bane får man låne en Lifter gratis:
+// engine.newGame(level, {startSpecial: {kind, help: true}}). Aldri på opplæringsbaner (1–3). En seier nullstiller.
+export const HELP_AFTER = 3;
+const lossKey = id => (/^t\d+$/.test(String(id)) ? `tour-${String(id).slice(1)}` : String(id));
+function noteLoss(data, levelId, won) {
+  const L = isObj(data.losses) ? data.losses : (data.losses = {}), k = lossKey(levelId);
+  if (won) delete L[k]; else L[k] = Math.min(99, (L[k] | 0) + 1);
+}
+export function helpFor(data, levelId) {
+  const k = lossKey(levelId), n = tourStopOf(k);
+  if ((data?.losses?.[k] | 0) < HELP_AFTER) return null;
+  if (!n) { const lv = LEVELS.find(l => String(l.id) === k); if (!lv || lv.noSpecials || lv.tutorial || (Array.isArray(lv.specials) && !lv.specials.includes('bearer'))) return null; }
+  return 'bearer';
+}
+
+// ---- stjernemål og Encore (pass 8)
+export const starTargets = level => levelStarTargets(level);
+// Encore: banen med ett skyv mindre per runde (engine.encoreLevel). ENCORE_NO = baner den
+// gode boten taper minst annenhver gang slik (24 forsøk), og 26, der den menneskelige bare vinner 4–8 %.
+// Målt med 100 menneske- og 48 gode spill: 28 (19 %), 29 (15 %) og 37 (24 %, god 63 %) er også ute. Resten: ≥ 38 % / ≥ 75 %.
+export const ENCORE_NO = new Set([7, 19, 21, 26, 28, 29, 30, 36, 37]);
+export function encoreOk(level) {
+  return !!level && !level.daily && !level.tour && !level.encore && !level.tutorial && LEVEL_IDS.has(String(level.id)) && (level.moves | 0) >= 3 && !ENCORE_NO.has(level.id);
+}
+const levelById = id => LEVELS.find(l => String(l.id) === String(id)) ?? null;
+// -> {unlocked: 3 stjerner og encoreOk, done: vunnet (gullramme)}
+export function encoreState(data, levelId) {
+  const rec = data?.levels?.[levelId];
+  return { unlocked: (rec?.stars | 0) >= 3 && encoreOk(levelById(levelId)), done: !!rec?.encore };
+}
+// Kall bare når Encore-banen er VUNNET (ikke recordLevel). -> true første gang
+export function recordEncore(data, levelId) {
+  if (!encoreOk(levelById(levelId))) return false;
+  const rec = data.levels[levelId] || (data.levels[levelId] = { stars: 0, best: 0 });
+  if (rec.encore) return false;
+  rec.encore = true; return true;
 }
 
 export function todayStr(d = new Date()) {
@@ -542,7 +775,7 @@ export function recordDaily(data, date, score, stars, rounds) {
   if (data.streak.count >= 2 && data.streakReward !== date) {
     data.streakReward = date;
     const n = data.streak.count;
-    reward = n % 7 === 0 ? BOOSTER_KINDS.slice() : [BOOSTER_KINDS[n % 3]];
+    reward = n % 7 === 0 ? BOOSTER_KINDS.slice() : [BOOSTER_KINDS[n % BOOSTER_KINDS.length]];
     for (const k of reward) addBooster(data, k, 1);
   }
   // hold lagringen liten: bare de siste 60 dagene
@@ -553,14 +786,24 @@ export function recordDaily(data, date, score, stars, rounds) {
 
 // ---- hjelpemidler
 export function addBooster(data, kind, n = 1) {
-  if (!data.boosters) data.boosters = { hammer: 0, plus: 0, shuffle: 0 };
-  if (!(kind in BOOSTERS)) return;
+  if (!data.boosters) data.boosters = { hammer: 0, plus: 0, shuffle: 0, round: 0 };
+  if (!has(BOOSTERS, kind)) return;
   data.boosters[kind] = Math.max(0, Math.min(BOOSTER_MAX, (data.boosters[kind] | 0) + n));
 }
 export function useBooster(data, kind) {
   if (!data.boosters || !((data.boosters[kind] | 0) > 0)) return false;
   data.boosters[kind]--;
   return true;
+}
+// Pass 8: «One more round» etter et tap koster ett +1 Round; har man ingen, kan et hvilket som helst annet hjelpemiddel betale.
+// roundPayers(data) -> typene som kan betale nå (['round'] når man har en); payRound(data, kind?) -> typen som ble brukt | null.
+export function roundPayers(data) {
+  const B = data?.boosters ?? {};
+  return (B.round | 0) > 0 ? ['round'] : BOOSTER_KINDS.filter(k => (B[k] | 0) > 0);
+}
+export function payRound(data, kind) {
+  const ks = roundPayers(data), k = ks.includes('round') ? 'round' : ks.includes(kind) ? kind : null;
+  return k && useBooster(data, k) ? k : null;
 }
 // pass 6: kister åpnet etter 10-regelen (chestsOld) beholdes; deretter én per 15 stjerner over det de dekket
 export function chestsEarned(data) {
@@ -579,9 +822,10 @@ export function chestStarsAt(data, k) {
   const old = Math.max(0, data?.chestsOld | 0); k = Math.max(1, k | 0);
   return k <= old ? k * OLD_CHEST_EVERY : old * OLD_CHEST_EVERY + (k - old) * CHEST_EVERY;
 }
+// pass 8: fire typer i rotasjonen (+1 Round er med); hver tredje kiste har fortsatt ett ekstra
 export function chestItems(k) {
-  const rot = [['hammer', 'shuffle'], ['plus', 'hammer'], ['shuffle', 'plus']][(k - 1) % 3];
-  return k % 3 === 0 ? [...rot, 'plus'] : rot;
+  const rot = [['hammer', 'shuffle'], ['plus', 'round'], ['shuffle', 'hammer'], ['round', 'plus']][(k - 1) % 4];
+  return k % 3 === 0 ? [...rot, k % 2 ? 'plus' : 'round'] : rot;
 }
 export function claimChests(data) {
   const out = [];
@@ -596,10 +840,11 @@ export function claimChests(data) {
 }
 
 export function addRescued(data, removedByColor) {
+  let added = 0;                                  // legges til det gamle totalen, som aldri krymper (pass 8)
   if (Array.isArray(removedByColor)) removedByColor.forEach((n, i) => {
-    if (i < data.people.length) data.people[i] += Math.max(0, n | 0);
+    if (i < data.people.length) { const k = Math.max(0, n | 0); data.people[i] += k; added += k; }
   });
-  data.totalRescued = data.people.reduce((a, b) => a + b, 0);
+  data.totalRescued = Math.max((data.totalRescued || 0) + added, data.people.reduce((a, b) => a + b, 0));
   return data.totalRescued;
 }
 
@@ -629,33 +874,50 @@ export function recordCombos(data, combosSeen) {
 }
 export function combosSeenCount(data) { return COMBO_BOOK.filter(k => (data?.combosSeen?.[k] | 0) > 0).length; }
 
+// Pass 8: «combo of the chapter» – én oppskrift som mangler i boka og kan dannes i kapitlet (på banen, når den er gitt).
+// Den første i bokas rekkefølge, så den står til den er funnet. chapterId = kapittel eller 'tour'. -> {key, a, b, name} | null
+export function wantedCombo(data, chapterId, level = null) {
+  const ls = level ? [level] : chapterId === 'tour' ? [{ postman: true }] : LEVELS.filter(l => l.chapter === +chapterId);
+  const kinds = new Set();
+  for (const l of ls) if (!l.noSpecials) for (const k of l.specials ?? ['bearer', 'acrobat', 'conductor', 'circus', ...(l.postman ? ['postman'] : [])]) kinds.add(k);
+  for (const key of COMBO_BOOK) {
+    const [a, b] = key.split('+');
+    if ((data?.combosSeen?.[key] | 0) > 0 || !kinds.has(a) || !kinds.has(b)) continue;
+    return { key, a, b, name: COMBO_NAMES[key] };
+  }
+  return null;
+}
+
 const SOUVENIR_IDS = new Set(TOUR_SOUVENIRS.map(s => s.id));
 function souvenirOf(n) { try { const sv = tourLevel(n).souvenir; return sv ? { id: sv.id, item: sv.item } : null; } catch (e) { return null; } }
 export function souvenirCount(data) { return Object.values(data?.souvenirs || {}).filter(n => (n | 0) > 0).length; }
 
-// Pynt for byen når alle prosjektene er bygd: hver kan kjøpes én gang (hjelpere), og vises i byen (wave 2).
+// Pynt for byen når alle prosjektene er bygd (pass 8: `early` alt etter DECOR_EARLY_BUILT bygg): hver kan kjøpes én gang (hjelpere), og vises i byen (wave 2).
 export const DECORATIONS = [
-  { id: 'lamps', name: 'Street Lamps', cost: 300, desc: 'Lamplighter Lou finally has enough to light.' },
-  { id: 'benches', name: 'Benches', cost: 300, desc: 'For sitting, gossiping and feeding the ducks.' },
+  { id: 'lamps', name: 'Street Lamps', cost: 200, early: true, desc: 'Lamplighter Lou finally has enough to light.' },
+  { id: 'benches', name: 'Benches', cost: 150, early: true, desc: 'For sitting, gossiping and feeding the ducks.' },
   { id: 'flowerbeds', name: 'Flowerbeds', cost: 400, desc: 'Granny Knit approves of the tulips.' },
   { id: 'bunting', name: 'Bunting', cost: 400, desc: 'Every street, every colour, every day.' },
   { id: 'paint', name: 'Fresh Paint', cost: 500, desc: 'Every house in a brand-new colour.' },
   { id: 'statue', name: 'Hero Statue', cost: 600, desc: 'It looks a bit like you. Wearing a hood.' },
   { id: 'pond', name: 'Duck Pond', cost: 700, desc: 'Ducks not included. (Ducks arrive anyway.)' },
   { id: 'clock', name: 'Town Clock', cost: 800, desc: 'Always five minutes late, like Baker Bun.' },
-  { id: 'fireworks', name: 'Firework Tower', cost: 1000, desc: 'Sparkles every evening. No confetti, promise.' },
+  { id: 'fireworks', name: 'Firework Tower', cost: 1000, desc: 'Sparkles every evening. The ducks have filed a complaint.' },
   { id: 'treehouse', name: 'Treehouse', cost: 1200, desc: 'The best hiding place in town.' },
 ];
 const DECOR_BY_ID = Object.fromEntries(DECORATIONS.map(d => [d.id, d]));
+export const DECOR_EARLY_BUILT = 3;
+// pass 8: `openEarly` = de tidlige kan kjøpes; hver i `available` har `open` (kan kjøpes nå hvis man har råd)
 // -> {open: byen er ferdig (pynt og festival kan kjøpes), helpers, owned:[ids], available:[{…, canBuy}], festivals, festivalCost}
 export function decorState(data) {
-  const ts = townState(data), owned = Array.isArray(data?.town?.decor) ? data.town.decor.filter(id => DECOR_BY_ID[id]) : [];
-  return { open: !!ts.done, helpers: ts.helpers, owned, festivals: data?.town?.festivals | 0, festivalCost: FESTIVAL_COST,
-    available: DECORATIONS.filter(d => !owned.includes(d.id)).map(d => ({ ...d, canBuy: !!ts.done && ts.helpers >= d.cost })) };
+  const ts = townState(data), owned = Array.isArray(data?.town?.decor) ? data.town.decor.filter(id => has(DECOR_BY_ID, id)) : [];
+  const openEarly = !!ts.done || ts.built.length >= DECOR_EARLY_BUILT, isOpen = d => !!ts.done || (!!d.early && openEarly);
+  return { open: !!ts.done, openEarly, helpers: ts.helpers, owned, festivals: data?.town?.festivals | 0, festivalCost: FESTIVAL_COST,
+    available: DECORATIONS.filter(d => !owned.includes(d.id)).map(d => ({ ...d, open: isOpen(d), canBuy: isOpen(d) && ts.helpers >= d.cost })) };
 }
 export function buyDecoration(data, id) {
-  const st = decorState(data), d = DECOR_BY_ID[id];
-  if (!st.open || !d || st.owned.includes(id) || st.helpers < d.cost) return false;
+  const st = decorState(data), d = st.available.find(x => x.id === id);
+  if (!d || !d.open || st.owned.includes(id) || st.helpers < d.cost) return false;
   data.town.decor = [...st.owned, id];
   data.town.spent = (data.town.spent | 0) + d.cost;
   return true;
@@ -722,12 +984,29 @@ export function petFor(seed) {
 const FAVOURITES = ['cinnamon buns', 'puddles', 'the Ferris wheel', 'loud trumpets', 'warm socks', 'Baker Bun’s jam tarts', 'sliding sideways',
   'counting clouds', 'the carousel (third horse from the left)', 'bubble baths', 'Granny Knit’s scarves', 'fireworks (from far away)',
   'hot cocoa', 'dancing badly', 'snow angels', 'naps in the sun', 'pancakes shaped like hoods', 'the circus cannon'];
-const QUIRKS = ['Hums when nervous.', 'Says “wheee!” on every slide.', 'Has never once tied a shoelace.', 'Waves at pigeons.',
+// Pass 8: linjene er i første person (kortet viser dem i anførselstegn). Samme antall og rekkefølge som før, så frøene gir samme
+// personlighet. OLD_QUIRKS = tekstene fra før; modernLine() skriver om linjene i eldre lagringer.
+const OLD_QUIRKS = ['Hums when nervous.', 'Says “wheee!” on every slide.', 'Has never once tied a shoelace.', 'Waves at pigeons.',
   'Sleeps with one sock on.', 'Can’t whistle, tries anyway.', 'Collects shiny buttons.', 'Sneezes in threes.', 'Talks to the fountain.',
   'Walks backwards on Tuesdays.', 'Thinks the moon is a big biscuit.', 'Knows every bench in town by name.', 'Laughs at their own jokes. Loudly.',
   'Still a little dizzy.', 'Insists the hood is a hat.', 'Owns forty-two spoons.'];
-const PET_QUIRKS = { dog: p => `Never goes anywhere without ${p.name} the dog.`, cat: p => `${p.name} the cat owns them, not the other way round.`,
-  duck: p => `Walks ${p.name} the duck every morning. Quack.` };
+const QUIRKS = ['I hum when I’m nervous.', 'I say “wheee!” on every slide.', 'I’ve never once tied a shoelace.', 'I wave at pigeons. They never wave back.',
+  'I sleep with one sock on.', 'I can’t whistle. Listen!', 'I collect shiny buttons. Is that one loose?', 'I always sneeze in threes.', 'I talk to the fountain. It’s a good listener.',
+  'I walk backwards on Tuesdays.', 'The moon is a big biscuit. Prove me wrong.', 'I know every bench in town by name.', 'I laugh at my own jokes. Someone has to.',
+  'I’m still a little dizzy.', 'It’s not a hood. It’s a hat.', 'I own forty-two spoons. Ask me about spoons.'];
+const PET_QUIRKS = { dog: p => `${p.name} the dog comes everywhere with me. I think I’m the pet.`, cat: p => `${p.name} the cat owns me, not the other way round.`,
+  duck: p => `I walk ${p.name} the duck every morning. Quack.` };
+const OLD_PET = [[/^Never goes anywhere without (.+) the dog\.$/, 'dog'], [/^(.+) the cat owns them, not the other way round\.$/, 'cat'], [/^Walks (.+) the duck every morning\. Quack\.$/, 'duck']];
+function modernLine(line) {
+  const party = 'Had a birthday party on the board! ';
+  let t = line, pre = '';
+  if (t.startsWith(party)) { pre = 'I had a birthday party on the board! '; t = t.slice(party.length); }
+  const quirk = q => { const i = OLD_QUIRKS.indexOf(q); if (i >= 0) return QUIRKS[i]; for (const [re, k] of OLD_PET) { const m = re.exec(q); if (m) return PET_QUIRKS[k]({ name: m[1] }); } return null; };
+  const m = /^Loves (.+?)\. (.+)$/.exec(t);
+  if (m && FAVOURITES.includes(m[1])) { const q = quirk(m[2]); if (q) return `${pre}I love ${m[1]}. ${q}`; }
+  const rr = RARES.find(x => t.startsWith(x.title + '. ')); if (rr && quirk(t.slice(rr.title.length + 2))) return rr.says;
+  return line;
+}
 
 // "Level 12, Circus" / "Tour stop 7, Mossy Mill" / "the Daily puzzle"
 export function placeLabel(levelId, levelName) {
@@ -739,7 +1018,7 @@ export function placeLabel(levelId, levelName) {
 }
 function lineFor(seed, pet) {
   const r = rngFrom('line:' + seed);
-  const fav = `Loves ${r.pick(FAVOURITES)}.`;
+  const fav = `I love ${r.pick(FAVOURITES)}.`;
   return `${fav} ${pet ? PET_QUIRKS[pet.kind](pet) : r.pick(QUIRKS)}`;
 }
 
@@ -772,11 +1051,11 @@ export function recordRoster(data, { levelId, levelName = '', byColor = [], rare
   if (birthday && typeof birthday.name === 'string') {
     const s = base + '|bday', pet = petFor(s), r = rngFrom('col:' + s);
     add({ name: birthday.name, color: Number.isInteger(birthday.color) ? birthday.color : total ? pickColor(r, bc) : 0, pet, birthday: true,
-      line: `Had a birthday party on the board! ${lineFor(s, pet)}` });
+      line: `I had a birthday party on the board! ${lineFor(s, pet)}` });
   }
   for (const id of Array.isArray(rares) ? rares : []) {
     const rr = RARES.find(x => x.id === id); if (!rr) continue;
-    add({ name: rr.name, color: rr.color, rare: rr.id, line: `${rr.title}. ${rngFrom('rq:' + base + id).pick(QUIRKS)}` });
+    add({ name: rr.name, color: rr.color, rare: rr.id, line: rr.says });
   }
   const k = Math.min(ROSTER_PER_LEVEL, total);
   // pass 6: navn som står i listen nylig (siste 40) eller nettopp er gitt, trekkes på nytt (deterministisk)
@@ -806,7 +1085,7 @@ export function townFolk(data, n = 8) {
   for (let i = 0; out.length < n && i < Math.min(n, tot); i++) {
     const s = `old:${i}`, nm = nameFor(s), pet = petFor(s);
     out.push({ id: -1 - i, name: nm.name, nick: nm.nick, full: nm.full, color: pickColor(rngFrom('col:' + s), people), hood: data?.hood || 'bear',
-      levelId: null, levelName: '', where: 'One of the first folk you rescued!', line: lineFor(s, pet), pet, old: true });
+      levelId: null, levelName: '', where: 'One of your first rescues!', line: lineFor(s, pet), pet, old: true });
   }
   return out;
 }
@@ -853,7 +1132,7 @@ function cleanRoster(raw) {
     const pet = isObj(e.pet) && PET_KINDS.includes(e.pet.kind) && s(e.pet.name) ? { kind: e.pet.kind, name: s(e.pet.name) } : null;
     const lid = typeof e.levelId === 'number' || typeof e.levelId === 'string' ? e.levelId : null;
     const ent = { id: num(e.id) | 0, name: s(e.name), nick: s(e.nick) || null, color: Math.max(0, Math.min(5, num(e.color) | 0)),
-      hood: e.hood in HOOD_STARS ? e.hood : 'bear', levelId: lid, levelName: s(e.levelName, 60), where: s(e.where, 120), line: s(e.line, 200),
+      hood: has(HOOD_STARS, e.hood) ? e.hood : 'bear', levelId: lid, levelName: s(e.levelName, 60), where: s(e.where, 120), line: modernLine(s(e.line, 200)),
       pet, date: s(e.date, 10) };
     if (typeof e.rare === 'string' && RARES.some(r => r.id === e.rare)) ent.rare = e.rare;
     if (e.birthday) ent.birthday = true;
@@ -874,18 +1153,18 @@ function cleanBirthdays(raw) {
 export const UPGRADE_COST = [150, 300, 500];
 const U = (a, b, c) => [a, b, c].map(([name, desc], i) => ({ tier: i + 1, name, desc, cost: UPGRADE_COST[i] }));
 export const UPGRADES = {
-  houses: U(['Window Boxes', 'Geraniums on every sill. The bees approve.'], ['Chimney Smoke', 'Every chimney puffs a different shape. Mostly ducks.'], ['Rooftop Gardens', 'Tomatoes on the roof. Nobody knows how to water them.']),
+  houses: U(['Window Boxes', 'Geraniums on every sill. The bees approve.'], ['Chimney Smoke', 'Every chimney puffs a different shape. Today: ducks.'], ['Rooftop Gardens', 'Tomatoes on the roof. Nobody knows how to water them.']),
   bakery: U(['Bigger Oven', 'Twice the buns, half the patience.'], ['Cream Puff Cannon', 'Delivers to the whole street. Duck!'], ['Cinnamon Cloud', 'The smell now reaches the next village.']),
   square: U(['Fairy Lights', 'Strings of lights for dancing late.'], ['Dance Floor', 'Polished till it squeaks. Granny tested it.'], ['Maypole', 'Ribbons for everyone. Knots for some.']),
   garden: U(['Sunflowers', 'Taller than Tilly. She is not pleased.'], ['Greenhouse', 'Tomatoes in winter, gossip all year.'], ['Hedge Maze', 'Mayor Puff has been in there since Tuesday.']),
   circus: U(['Spotlights', 'Rollo insists they follow him around.'], ['Trapeze Show', 'Your album friends swing by for a show.'], ['Human Cannon', 'Lands in the fountain. Every time.']),
-  fountain: U(['Lily Pads', 'Frogs moved in within the hour.'], ['Dancing Jets', 'Squirts in time with the band. Mostly.'], ['Wishing Coins', 'Everyone wished for more cream puffs.']),
+  fountain: U(['Lily Pads', 'Frogs moved in within the hour.'], ['Dancing Jets', 'Squirts in time with the band. The tuba player is soaked.'], ['Wishing Coins', 'Everyone wished for more cream puffs.']),
   carousel: U(['Painted Horses', 'Third horse from the left got the gold paint.'], ['Music Box', 'Plays one tune. Forever.'], ['Double Decker', 'Twice the horses, twice the dizzy.']),
   bandstand: U(['Trumpet Section', 'The crate trumpets finally have players.'], ['Drum Kit', 'Baker Bun is not allowed near it.'], ['Night Concerts', 'Lanterns, lullabies and one very loud tuba.']),
   ferris: U(['Twinkle Lights', 'You can see it from the Tour.'], ['Cosy Gondolas', 'Blankets and cocoa in every car.'], ['Sky Picnic', 'Lunch at the top. Crumbs everywhere below.']),
   bridge: U(['More Lanterns', 'Lou counted 300. Then he lost count.'], ['Paper Boats', 'Wishes float down the river every evening.'], ['Glow Fish', 'Nobody ordered them. They just came.']),
   balloons: U(['Striped Balloons', 'Easier to spot in the clouds.'], ['Balloon Taxi', 'Short hops across town. Mind the chimneys.'], ['Moon Balloon', 'Rumour says it once got very close.']),
-  stage: U(['Big Curtains', 'Red velvet, slightly singed.'], ['Fireworks Rig', 'Sparkles every finale. No confetti, promise.'], ['Tour Bus', 'Painted with every stop you visited.']),
+  stage: U(['Big Curtains', 'Red velvet, slightly singed.'], ['Fireworks Rig', 'Sparkles every finale. Rollo is not allowed near the button.'], ['Tour Bus', 'Painted with every stop you visited.']),
   rink: U(['Skaters', 'Someone is always skating backwards.'], ['Cocoa Hut', 'Marshmallows by the handful.'], ['Ice Disco', 'A mirror ball on ice. Very slippery dancing.']),
 };
 // -> [{id, name (bygget), tier (0..3), tiers:[{tier,name,desc,cost}], next:{…, canBuy}|null}] for bygde prosjekter
@@ -915,6 +1194,8 @@ export function canBringBuddy(data, level) {
   return BOOSTER_KINDS.some(k => (data?.boosters?.[k] | 0) > 0);
 }
 // -> true hvis ett hjelpemiddel av typen ble brukt (ellers false, ingenting endres)
+// pass 8: spesialene som gir mening å ta med på banen (level.specials) – UI bør bare vise disse
+export const buddyKinds = level => BUDDY_KINDS.filter(k => !Array.isArray(level?.specials) || level.specials.includes(k));
 export function spendBuddy(data, boosterKind) { return BOOSTER_KINDS.includes(boosterKind) && useBooster(data, boosterKind); }
 
 // ---- Rollos rekord: beste vinnerrunde per bane/stopp. -> {prev, best, isRecord, par, beatPar, firstBeat}
@@ -997,7 +1278,8 @@ export function gazette(data, key = 1) {
   const chap = tour ? null : Math.max(1, num(key, 1) | 0);
   const ed = tour ? 20 + Math.floor(+tour[1] / 10) : chap;
   const r = rngFrom(`gazette:${key}:${data?.rosterN | 0}`);
-  const where = v => (v?.levelId != null ? placeLabel(v.levelId, v.levelName) : 'town');
+  // avisa kjenner stedsnavn, ikke banenummer: «a bystander at The Finale», «at Mossy Mill»
+  const where = v => String(v?.levelName || '').replace(/[!?.]+$/, '') || 'the town square';
   const inChap = id => chap != null && LEVELS.some(l => String(l.id) === String(id) && l.chapter === chap);
   const inTour = id => { const n = tourStopOf(id); return !!tour && n > +tour[1] - 10 && n <= +tour[1]; };
   const local = id => id != null && (inChap(id) || inTour(id));
@@ -1007,14 +1289,14 @@ export function gazette(data, key = 1) {
   if (R.rescued) add({ head: `LOCAL HERO RESCUES ${fmtN(R.rescued.n)} IN ONE ROUND`, sub: `Witnesses at ${where(R.rescued)} still dizzy.`, who: 'Mayor Puff', text: 'I have prepared a speech. It is eleven pages.' }, local(R.rescued.levelId));
   if (R.cascade?.n >= 3) add({ head: `CASCADE ×${R.cascade.n}! FIGURES FALL FOR HOURS`, sub: `“They just kept tumbling,” says a bystander at ${where(R.cascade)}.`, who: 'Granny Knit', text: 'I dropped three stitches watching it.' }, local(R.cascade.levelId));
   if (R.woken?.n >= 3) add({ head: `${R.woken.n} SLEEPERS WOKEN AT ONCE`, sub: 'Granny demands quiet. Nobody listens.', who: 'Granny Knit', text: 'Some of us were napping too, you know.' }, local(R.woken.levelId));
-  if (R.home?.n >= 2) add({ head: `${R.home.n} TRAVELLERS HOME IN ONE GO`, sub: 'Muddy boots everywhere, reports the Mayor.', who: 'Lamplighter Lou', text: 'I kept the lights on. Just in case.' }, local(R.home.levelId));
+  if (R.home?.n >= 2) add({ head: `${R.home.n} TRAVELLERS HOME IN ONE GO`, sub: 'Muddy boots everywhere, reports the Mayor.', who: 'Lamplighter Lou', text: 'I kept the lights on. And the kettle.' }, local(R.home.levelId));
   if (R.snow?.n >= 4) add({ head: `${R.snow.n} SNOWY SQUARES SWEPT IN A FLASH`, sub: 'Shovel sales plummet.', who: 'Tilly the Builder', text: 'I had just built a snow shovel rack. Typical.' }, local(R.snow.levelId));
   if (R.points?.n >= 1000) add({ head: `${fmtN(R.points.n)} POINTS IN ONE ROUND`, sub: `The scoreboard at ${where(R.points)} needed a ladder.`, who: 'Ringmaster Rollo', text: 'Pfft. I once scored a million. In a dream.' }, local(R.points.levelId));
   const ret = (Array.isArray(data?.roster) ? data.roster : []).filter(e => (e.returns | 0) > 0).sort((a, b) => (b.returns | 0) - (a.returns | 0))[0];
   if (ret) { const t = 1 + (ret.returns | 0); add({ head: `${ret.name.toUpperCase()} RESCUED FOR THE ${ordinalWord(t)} TIME`, sub: `${ret.name} is “considering a map”.`, who: 'Baker Bun', text: `I keep a cream puff ready for ${ret.name} now.` }, local(ret.levelId)); }
   const bds = (Array.isArray(data?.birthdays) ? data.birthdays : []);
   const bd = bds.filter(b => local(b.levelId)).at(-1) ?? bds.at(-1);
-  if (bd) add({ head: `BIRTHDAY PARTY ON THE BOARD!`, sub: `${bd.name}: “Best match of my life.”`, who: 'Baker Bun', text: 'The cake survived. Mostly.' }, local(bd.levelId));
+  if (bd) add({ head: `BIRTHDAY PARTY ON THE BOARD!`, sub: `${bd.name}: “Best match of my life.”`, who: 'Baker Bun', text: 'The cake survived. The candles did not.' }, local(bd.levelId));
   const cb = Object.entries(data?.combosSeen || {}).sort((a, b) => b[1] - a[1])[0];
   if (cb) add({ head: `${(COMBO_NAMES[cb[0]] || 'Super combo').toUpperCase()} SEEN ${cb[1]}× – EXPERTS BAFFLED`, sub: 'Ringmaster Rollo claims he invented it.', who: 'Ringmaster Rollo', text: 'I invented it. Write that down.' });
   const alb = albumCount(data);
@@ -1022,7 +1304,7 @@ export function gazette(data, key = 1) {
   if (alb >= 2) {
     const sub = alb >= 10 ? 'Album nearly full, says nobody in particular.' : alb >= 6 ? 'Lamplighter Lou has started a scrapbook.' : 'Lamplighter Lou is keeping a list. A short one.';
     const seen = met[r.int(Math.max(1, met.length))];
-    add({ head: `${alb} RARE FOLK SPOTTED IN TOWN`, sub, who: 'Lamplighter Lou', text: seen ? `I saw ${seen.name} at the bakery. Twice.` : 'I keep seeing someone in a funny hat. Twice.' });
+    add({ head: `${alb} RARE FOLK SPOTTED IN TOWN`, sub, who: 'Lamplighter Lou', text: seen ? `I saw ${seen.name} at the bakery. We both pretended to be buying bread.` : 'I keep seeing someone in a funny hat. It may be a mirror.' });
   }
   if ((data?.pip?.caught | 0) > 0) add({ head: data.pip.caught === 1 ? 'MISCHIEF KID PIP CAUGHT AT LAST' : `PIP CAUGHT ${data.pip.caught} TIMES – STILL GRINNING`, sub: 'He swapped the bakery sign with the barber’s. Again.', who: 'Baker Bun', text: 'Someone keeps swapping my buns for rolls.' }, local(data.pip.last?.levelId));
   if ((data?.bestWinStreak | 0) >= 3) add({ head: `${data.bestWinStreak} WINS IN A ROW`, sub: 'Town considers naming a bench after you.', who: 'Mayor Puff', text: 'A bench! With a plaque! Possibly a small one.' });
@@ -1030,7 +1312,7 @@ export function gazette(data, key = 1) {
   const proj = chap != null ? PROJECTS.find(p => p.chapter === chap) : null;
   if (proj) add(built.includes(proj.id)
     ? { head: `${proj.name.toUpperCase()} OPENS`, sub: `${proj.by} cuts the ribbon with a very big pair of scissors.`, who: proj.by, text: 'Best thing I ever built. Until the next one.' }
-    : { head: `PLANS FOR THE ${proj.name.toUpperCase()} UNVEILED`, sub: `${proj.by} has drawn it on a napkin. Twice.`, who: proj.by, text: 'All I need now is helpers. Lots of helpers.' }, true);
+    : { head: `PLANS FOR THE ${proj.name.toUpperCase()} UNVEILED`, sub: `${proj.by} has drawn it on a napkin. The napkin has been framed.`, who: proj.by, text: 'All I need now is helpers. Lots of helpers.' }, true);
   else if (built.length && tour) { const p = PROJECT_BY_ID[built[(ed * 7) % built.length]]; add({ head: `TOUR POSTCARD ARRIVES AT THE ${p.name.toUpperCase()}`, sub: '“Wish you were here,” it says. They are.', who: p.by, text: 'I pinned it up next to the others.' }); }
   const tail = { head: `${fmtN(data?.totalRescued | 0)} RESCUED SO FAR`, sub: 'The town is getting crowded – in a good way.', who: 'Tilly the Builder', text: 'More houses! I need more houses!' };
   // først lokale saker (tilfeldig rekkefølge), så globale i en rekkefølge som roterer med utgaven (ingen kopier av forrige)

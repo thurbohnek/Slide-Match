@@ -4,7 +4,7 @@
 // Kjør:  node game/js/levels.verify.mjs              alle baner + dagens brett
 //        node game/js/levels.verify.mjs 7 12         bare bane 7 og 12
 //        node game/js/levels.verify.mjs --daily=40   dagens brett over 40 datoer
-//        node game/js/levels.verify.mjs --seeds=96   flere frø per bane (standard 48)
+//        node game/js/levels.verify.mjs --seeds=96   flere frø per bane (standard 96)
 //
 // Botene ser bare det et menneske ser: treffene som står på brettet etter skyvene (ikke påfyll/kaskader).
 //  * «Menneske» (menneskelignende): tar ett skyv om gangen – det som ser best ut akkurat nå – med støy i vurderingen
@@ -50,16 +50,20 @@
 // snittet av de fire første vanlige stoppene må ligge minst 3 poeng over snittet av de fire siste (mål ≈ 90 → 75 %).
 //
 // Kjør bare Tour:  node game/js/levels.verify.mjs --tour=60     (antall frø: --seeds=)
+// Pass 8: den andre veien (tourTwistOptions(n)[1]; stopp 1 og festivaler er like):  --tour=60 --road=2
 
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import * as E from './engine.js';
-import { LEVELS, dailyLevel, CHAPTERS, DAILY, RARES, masteryFor, MASTERY_IDS, tourLevel, tourRegion } from './levels.js';
+import { LEVELS, dailyLevel, CHAPTERS, DAILY, RARES, masteryFor, MASTERY_IDS, tourLevel, tourRegion, tourTwistOptions } from './levels.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ARGS = process.argv.slice(2);
-const K_SEEDS = +(ARGS.find(a => a.startsWith('--seeds='))?.split('=')[1] ?? 48);
+const ROAD = +(ARGS.find(a => a.startsWith('--road='))?.split('=')[1] ?? 1);
+const tourK = K => Math.max(24, Math.round(K * 2 / 3));   // Menneske-spill per Tour-stopp; God spiller halvparten
+const roadLevel = (n, road = ROAD) => tourLevel(n, road === 2 ? { twist: tourTwistOptions(n)[1] } : {});
+const K_SEEDS = +(ARGS.find(a => a.startsWith('--seeds='))?.split('=')[1] ?? 96);   // pass 8: 48 → 96 (med 12 gode spill per Tour-stopp var hver tredje feil bare støy)
 
 // ------------------------------------------------------------------ felles
 export function shiftsFor(s) {
@@ -97,8 +101,8 @@ export function visibleValue(st, goals) {
     if (gr.sq >= 2) squares++;
     // pass 6: samme regel som motoren (specialKindFor) – også L/T-formen (gr.cross) gir en Circus
     // pass 7: P-formen (2×2 + en rekke på 3) er en Postmann fra leksjonsbanen og ut (level.postman)
-    const kind = noSp ? null : gr.sq >= 3 || gr.cross ? 'circus' : gr.maxRun >= 5 ? 'conductor' : gr.sq === 2 && gr.maxRun >= 3 && st.level?.postman ? 'postman'
-      : gr.sq === 2 ? 'acrobat' : gr.maxRun === 4 ? 'bearer' : null;
+    // pass 8: motorens egen regel, med banens `specials` (de læres én om gangen)
+    const kind = noSp ? null : E.specialKindFor(gr, st.level);
     if (kind) { created++; kinds[kind]++; }
     for (const [r, c] of gr.cells) {
       const t = g[r][c];
@@ -371,7 +375,7 @@ const IS_CLI = isMainThread && process.argv[1] && fileURLToPath(new URL('file://
 if (!isMainThread && workerData === 'levels.verify') {
   parentPort.on('message', job => {
     const res = job.type === 'level' ? verifyLevel(LEVELS.find(l => l.id === job.id), job.k)
-      : job.type === 'tour' ? verifyLevel(tourLevel(job.n), job.k) : verifyDaily(job.date);
+      : job.type === 'tour' ? verifyLevel(roadLevel(job.n, job.road), job.k) : verifyDaily(job.date);
     parentPort.postMessage({ type: job.type, res });
   });
 } else if (IS_CLI) {
@@ -435,7 +439,7 @@ if (!isMainThread && workerData === 'levels.verify') {
   { const d = dailyLevel('2026-12-09'); if (d.N !== 7 || d.C !== 5 || d.moves !== 3 || d.maxLen !== 2 || d.rounds !== 5) dataErr.push('dailyLevel følger ikke SPEC (7×7, 5 farger, 3 skyv, maks 2, 5 runder)'); }
 
   // ---- pass 3: mestring, sjeldne figurer, Tour-data
-  const tours = Array.from({ length: tourN }, (_, i) => tourLevel(i + 1));
+  const tours = Array.from({ length: tourN }, (_, i) => roadLevel(i + 1));
   for (const l of [...LEVELS, ...Array.from({ length: 40 }, (_, i) => tourLevel(i + 1))]) {
     const m = masteryFor(l), m2 = masteryFor(l);
     if (l.noMastery) { if (m.length) dataErr.push(`bane ${l.id}: noMastery, men masteryFor gir oppgaver`); continue; }
@@ -459,7 +463,7 @@ if (!isMainThread && workerData === 'levels.verify') {
   for (const l of tours) {
     const n = l.tour;
     try {
-      if (JSON.stringify(tourLevel(n)) !== JSON.stringify(l)) dataErr.push(`tour ${n}: ikke deterministisk`);
+      if (JSON.stringify(roadLevel(n)) !== JSON.stringify(l)) dataErr.push(`tour ${n}: ikke deterministisk`);
       if (l.id !== `tour-${n}` || l.chapter !== 'tour' || !!l.festival !== (n % 5 === 0)) dataErr.push(`tour ${n}: id/chapter/festival`);
       for (const k of ['name', 'intro', 'N', 'C', 'moves', 'maxLen', 'rounds', 'seed', 'goals', 'starRounds']) if (l[k] == null) dataErr.push(`tour ${n}: mangler ${k}`);
       if (l.goals.some(g => g.type === 'home') && l.doors) dataErr.push(`tour ${n}: reisende og dører`);
@@ -487,7 +491,7 @@ if (!isMainThread && workerData === 'levels.verify') {
     } catch (e) { dataErr.push(`tour ${n}: ${e.message}`); }
   }
   const jobs = levels.map(l => ({ type: 'level', id: l.id, k: K_SEEDS }));
-  for (const l of tours) jobs.push({ type: 'tour', n: l.tour, k: Math.max(24, Math.round(K_SEEDS / 2)) });
+  for (const l of tours) jobs.push({ type: 'tour', n: l.tour, road: ROAD, k: tourK(K_SEEDS) });
   if (dailyArg || (!ids.length && !onlyTour)) for (const date of dailyDates(dailyN)) jobs.push({ type: 'daily', date });
 
   const res = { level: new Map(), daily: [] };
@@ -579,13 +583,13 @@ if (!isMainThread && workerData === 'levels.verify') {
   }
   // ---- Tour
   if (tours.length) {
-    console.log(`\nTour-stopp 1–${tours.length} (Menneske ${Math.max(24, Math.round(K_SEEDS / 2))} frø):`);
+    console.log(`\nTour-stopp 1–${tours.length} ${ROAD === 2 ? ', vei 2 ' : ''}(Menneske ${tourK(K_SEEDS)} frø):`);
     console.log(pad('n', 4) + pad('navn', 20) + pad('N/C/s/L/r', 12) + pad('mål', 34) + pad('Menneske', 14) + pad('God', 12) + pad('★ God 1/2/3', 13) + 'status');
     const ord = [], fest = [];
     for (const l of tours) {
       const r = res.level.get(l.id), j = judge({ ...l, chapter: 99 }, r);
       const errs = j.errs.filter(e => !/^Menneske|^for lett/.test(e));
-      const [lo, hi] = l.festival ? [0.4, 0.78] : [0.62, 0.95];
+      const [lo, hi] = l.festival ? [0.4, 0.78] : [0.62, l.tour === 1 ? 1 : 0.95];   // pass 8: første stopp er en myk start, som kap. 1
       if (j.hr < lo) errs.push(`Menneske vinner ${Math.round(j.hr * 100)} % (krav ≥ ${Math.round(lo * 100)} %)`);
       if (j.hr > hi) errs.push(`for lett: Menneske vinner ${Math.round(j.hr * 100)} % (maks ${Math.round(hi * 100)} %)`);
       (l.festival ? fest : ord).push(j.hr); rate.set(l.id, j.hr);

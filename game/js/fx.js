@@ -112,7 +112,7 @@ export function createFx(boardEl) {
   function confetti(x, y, colors, n = 60, opts = {}) {
     if (destroyed) return;
     sized();
-    const u = unit(), cols = (colors && colors.length ? colors : ['#ef476f', '#ffc43d', '#1fc98e', '#3fa7f5', '#a46cf0']);
+    const u = unit(), cols = (colors && colors.length ? colors : ['#ef476f', '#ffc43d', '#1fc98e', '#48b7f8', '#9a5cf0']);
     n = Math.round(clamp(+n || 60, 1, 260) * (reducedMotion() ? 0.35 : 1));
     for (let i = 0; i < n; i++) {
       const p = part();
@@ -338,12 +338,18 @@ export function createFx(boardEl) {
     kick();
     return t;
   }
-  function floatText(x, y, html) {
+  // opts.score: et nytt poengtall får de eldre poengtallene til å blekne raskt (kaskader hopet dem opp)
+  function floatText(x, y, html, opts = {}) {
     if (destroyed) return;
     sized();
+    if (opts.score) for (let i = texts.length - 1; i >= 0; i--) {
+      const o = texts[i]; if (!o.score || o.out0 != null) continue;
+      if (o.age < 0) { o.age = 0; o.life = 0; } else if (o.age > .3) o.out0 = o.age;
+    }
     const el = document.createElement('div'); el.className = 'fx-float'; el.innerHTML = html;
     el.style.opacity = '0';
-    addText(el, x, y, 'float', reducedMotion() ? 700 : 1250);
+    const t = addText(el, x, y, 'float', reducedMotion() ? 700 : 1250);
+    if (t && opts.score) t.score = true;
   }
   function bubble(x, y, text, ms = 1400, opts = {}) {
     if (destroyed) return;
@@ -448,7 +454,7 @@ export function createFx(boardEl) {
       // sprett inn, stig rolig, blekne mot slutten
       const pop = t.age < 0.22 ? 0.55 + 0.45 * backOut(t.age / 0.22) : 1;
       const rise = easeOut(k) * (t.rise ?? FL_RISE());
-      const op = t.age < 0.08 ? t.age / 0.08 : 1 - smooth((k - 0.55) / 0.45);
+      const op = (t.age < 0.08 ? t.age / 0.08 : 1 - smooth((k - 0.55) / 0.45)) * (t.out0 != null ? 1 - smooth((t.age - t.out0) / 0.18) : 1);
       t.el.style.transform = `translate(${(t.x).toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
       t.el.style.opacity = op.toFixed(3);
     } else if (t.el.animate && !reducedMotion()) {
@@ -522,7 +528,7 @@ export function createFx(boardEl) {
     }
     // risting (sanntid, så den ikke blir seig i sakte film)
     if (shakeP) {
-      const k = (now - shakeT0) / shakeMs;
+      const k = Math.max(0, (now - shakeT0) / shakeMs);   // bildets tidsstempel kan være eldre enn starten (treg telefon): aldri over full styrke
       if (k >= 1) { shakeP = 0; host.style.translate = ''; }
       else {
         const a = shakeP * Math.pow(1 - k, 2), s = (now - shakeT0) / 1000, z = shakeSeed;

@@ -78,6 +78,7 @@ Poeng: `(20 × (fjernede brikker + deler) + bonus) × kaskade`. Spesialer i omr�
 selv danne nye komboer. Kassene/sovende/sta i området behandles som ved vanlige spesialer. `stats.combos` teller.
 
 ### Festparade (finale)
+> Pass 8: ingen kaskade-ganging og ingen superkombinasjoner i paraden; se «Pass 8 (English)».
 Vinnes banen før siste runde (ikke i «fortsett etter seier»-modus), blir gjenstående skyv – `(rounds - round + 1) × moves`,
 høyst 10 – til spesialer på tilfeldige (seedede: `state.rng.s ^ 0x5eedfe57`) ruter: 36 % bearer, 36 % acrobat, 20 % circus,
 8 % conductor. De går av én og én med musikk. Poeng: 15 per brikke + 60 per spesial (ingen kaskade-ganging, ingen komboer,
@@ -85,6 +86,7 @@ rolig påfyll). Poengene teller i poengsummen/rekorden, men **ikke** i stjernene
 Spilleren kan trykke hvor som helst for å hoppe over – resultatet er det samme (motoren har allerede regnet ut alt). `engine.finaleCount(state)`, `engine.finale(state)`.
 
 ### Hjelpemidler (tjenes – kjøpes aldri)
+> Pass 8: fire typer (også **+1 Round**), kiste for hver 15. stjerne; se «Pass 8 (English)» nederst.
 - **Hammer**: fjerner én figur (teller som reddet, 0 poeng). Spesial → utløses. Kasse knuses, sovende vekkes, sta mister sta-heten.
 - **+1 skyv**: ett ekstra skyv denne runden (høyst 3 per runde, `state.extraMoves`). Ubrukte ekstra skyv gir ikke +50.
 - **Stokk om**: blander brettet uten treff (kasser blir stående).
@@ -881,3 +883,80 @@ RNG, so no level outcome changes.
   consecutive editions differ; the chapter project "OPENS" or "PLANS … UNVEILED"; Pip headline.
 - Names: Pip, Bo, Gus removed from `FOLK_NAMES`; `recordRoster` also re-draws a nickname already used in the last 40.
 - Old saves load unchanged; the new fields default to `playerBirthday: null`, `pip: {caught: 0}`, `lucky: {}`.
+
+## Pass 8 (English): one special at a time, safe saves, resume, Encore, two roads on the Tour
+Where this section and an older one disagree, this one is right.
+
+### Engine – fixes
+- `undo` keeps a +1 Slide the player paid for, in every order (slide, hammer, shuffle; `extraMoves` and the +1 stay).
+  Snapshots clone `stats.boosterKinds`.
+- `dragPreview`: snow under a new special is no longer promised as cleared.
+- Victory Parade: cascades are flat (`{type:'cascade', level:1, flat:true}`, multiplier 1) and never form super combos.
+- `nearMiss` can name a Postman; `out.instead` = "instead of your last slide". `shiftText(shift)` → "sliding column 3 down",
+  "sliding row 2 right 3 steps", '' for null.
+
+### Engine – `level.specials`
+Allow-list of special kinds (absent = all). L4–5 `bearer`; L6–7 + `acrobat`; L8–11 + `conductor`; everything from L12
+(Postman from L22 as before). `specialKindFor(group, level)` is the one place that decides (round, preview, near miss, hint and
+bots): a shape whose kind is not allowed gives the best allowed kind it also qualifies for, else an ordinary match. The parade
+follows the list too. Free start specials step down to an allowed kind (or none); a buddy the player paid for is always placed.
+
+### Engine – start help, extra round, Encore, stars
+- `newGame(level, {startSpecial: {kind, help: true}})` works on `noStreakBonus` levels too.
+- `extraRound(state, kind = 'round')` notes the kind that paid.
+- `encoreLevel(level)` = same level, one slide fewer, `encore: true`, no medals.
+- `starTargets(level)` → `{three, two}` | null (levels.js, re-exported by store): the latest round to win in. `starsFor`,
+  `starRules` and the UI all use it.
+
+### Engine – `snapshotGame(state)` / `restoreGame(level, snap)`
+Plain JSON with the board, counters, layers and RNG states: the restored game plays on exactly as if it was never left. The undo
+stack starts empty. `restoreGame` returns null when the level data changed (`levelSig`), or anything in the snap is invalid
+(shape, types, ids, colours, kinds, unknown keys such as `constructor`). A lost game (`over && !won`) is accepted, for the
++1 Round offer.
+
+### Levels
+- `MASTERY_SET` replaces the medal tasks on some levels; `V10_MEDALS` holds the frozen v10 tasks (levels 4–48, stops 1–120).
+  "Win without Undo" is on at most 8 levels and the 8th stop of a Tour region. "Rows only" left L7. `carryMedals` (store) moves
+  a medal earned on a task that was swapped out to a task that replaced it, once per save (`data.medalsV`), so the count
+  per level never drops.
+- Twists: at most one of each per region, no fallback to No Undo; new `piggy` (slide bank) and `three` (three colours).
+  `tourTwistOptions(n)` → two ids (`[]` on stop 1 and festivals); `tourLevel(n, {twist})` builds that road. Without
+  `twist` it is the stop's own (first) road. Tuning: `TOUR_TUNE[n]` for the first road, `TOUR_TUNE_ALT[n]` for the second.
+- Region 1 (stops 1–10, `TOUR_REGION1_LAST`) only uses what chapters 1–5 taught.
+
+### Calibration (pass 8, D)
+- `levels.verify.mjs` now defaults to 96 human / 48 good games per level and 64 / 32 per Tour stop (about 8 minutes on 4 cores).
+  The second road of the Tour: `--tour=60 --road=2`. Tour stop 1 has no upper win limit (soft start, like chapter 1).
+- Retuned levels: 3, 7, 14, 23, 26, 27, 30, 36, 40, 48. L48 keeps 5 rounds and two slides, with a new board (more deep snow,
+  seed `storfrosten-v2-e4`): about 57 % for the human-like bot.
+- `TOUR_ALT_ROAD = {12: 'six', 14: 'pairs', 53: 'pairs', 58: 'piggy'}` fixes the second road where the drawn twist could not be tuned.
+- `ENCORE_NO` = 7, 19, 21, 26, 28, 29, 30, 36, 37. Rule: an Encore is offered only if the human-like bot wins ≥ 25 % and the good
+  bot ≥ 75 %.
+- `MASTERY_N`: 23 `chain3` 2, 44 `perfectRound` 2. Medal ids on the levels are unchanged.
+
+### Store – saves
+- `save(data)` writes `rev` (+1 per save) and `epoch`. If another tab saved a newer `rev`, it is merged INTO `data` first
+  (`mergeSaves(mine, theirs)`: best stars/score, unions, largest counter, never sums; choices from `mine`). A higher `epoch`
+  wins outright. Returns false only when storage fails. `freshReset()` = empty save with a new epoch, removes all other
+  `skyv-` keys. An unreadable save is copied to `skyv-v2-corrupt` before anything is written.
+- Loading clamps `chestsOld` to `chests`, Tour stops to 5,000, and only accepts own, known keys.
+- `saveRun / loadRun / clearRun`: key `skyv-v2-run` (max 200 KB), `{v, levelId (number | 't12'), attempt, snap, round, rounds,
+  goals, savedAt, buddy, boostersSpent, ext}`; `ext` = free JSON, max 8 KB. Null after a reset.
+
+### Store – boosters, streak, help
+- Fourth kind `round` (+1 Round); `PLAY_BOOSTERS` = the three for the button row. Old saves get
+  `max(1, ceil(plus / 3))` on top of everything they had. Chests rotate over four kinds, birthdays too.
+  `roundPayers(data)`, `payRound(data, kind)`: a player without `round` may pay with any kind.
+- `stepDownStreak(data)`: 8+ → 5, 5–7 → 3, below → 0. `startSpecialFor(streak, level)` respects `level.specials`.
+- `data.losses` counts losses in a row (levels and stops); `helpFor(data, id)` → `'bearer'` after 3 (never on 1–3).
+
+### Store – Tour, Encore, wanted combo, town
+- The Tour opens after level 19 (`TOUR_UNLOCK_LEVEL`); stop 11+ after level 42 (`TOUR_FULL_LEVEL`). A player whose furthest stop
+  is already past that keeps going. `tourGate(data)` → `{n, level, text}` | null.
+- `tourChoice`, `tourTwistFor`, `setTourChoice`, `tourLevelFor(data, n)`; the choice is in `data.tour.choice`. Stars and medals
+  belong to the stop, not the road.
+- `encoreOk(level)` (3+ slides, not a tutorial, not in `ENCORE_NO`), `encoreState(data, id)` → `{unlocked, done}`,
+  `recordEncore(data, id)`; `data.levels[id].encore`.
+- `wantedCombo(data, chapterId | 'tour', level?)` → one undiscovered recipe that can form there, or null.
+- Street Lamps (200) and Benches (150) can be bought from 3 buildings (`decorState().openEarly`, `available[i].open/early`).
+- Townsfolk lines are in the first person; `modernLine` updates lines in old rosters. The Gazette names places, not level numbers.

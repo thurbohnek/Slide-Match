@@ -17,7 +17,8 @@ import * as lines from './gags.js';
 const vibrate = p => { try { navigator.vibrate?.(p); } catch (e) {} };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-const audio = createAudio();
+// opts.band: når musikkpaviljongen er bygd, får byens låt en tuba (leses hver takt)
+const audio = createAudio({ band: () => { try { return !!ui.data?.town?.built?.includes('bandstand'); } catch (e) { return false; } } });
 const root = document.getElementById('app');
 // sjeldne figurer: figures må vite hvilket utseende hver id har
 try { if (Array.isArray(levels.RARES)) figures.setRares?.(levels.RARES); } catch (e) { console.warn(e); }
@@ -29,12 +30,23 @@ const GAME_MOODS = new Set(['meadow', 'garden', 'circus', 'night', 'market', 'st
 function moodFor(level) {
   if (!level) return 'home';
   if (level.winter) return 'snow';
-  if (level.tour) return 'stroll';
+  if (level.rehearsal) return 'circus';
+  if (level.tour) return tourMood(level);
   if (level.daily) return 'meadow';
   const ch = level.chapter | 0;
   // pass 7: kapittel 2 har sin egen stemning («garden») – L1–9 var én og samme løkke
-  return ch <= 1 ? 'meadow' : ch === 2 ? 'garden' : ch === 3 || ch === 8 ? 'circus' : ch <= 5 ? 'night' : ch <= 7 ? 'market' : ch <= 10 ? 'stroll' : 'snow';
+  return ch <= 1 ? 'meadow' : ch === 2 ? 'garden' : ch === 3 || ch === 8 ? 'circus' : ch <= 5 ? 'night' : ch <= 7 ? 'market' : ch === 9 ? 'stroll' : ch === 10 ? 'garden' : 'snow';
 }
+// pass 8: Touren hadde én låt («stroll») på 40 stopp på rad – nå én per region, og sirkuset på festivalene
+const TOUR_MOODS = { seaside: 'market', orchard: 'garden', mountains: 'meadow', oldtown: 'stroll', frost: 'snow', meadows: 'garden' };
+function tourMood(level) {
+  if (level.festival) return 'circus';
+  let id = level.region;
+  try { id = id || levels.tourRegion?.(level.tour)?.id; } catch (e) {}
+  return TOUR_MOODS[id] || 'stroll';
+}
+// starten i løkka (A / B / A' / C) følger banen og forsøket; introen bruker samme tall, så låten går rett videre inn i spillet
+const sectionFor = (level, attempt) => ((level.tour | 0) || (level.id | 0)) + (attempt | 0);
 function musicSettings() { try { audio.music?.enable?.(settings().music !== false); } catch (e) {} }
 
 // ---- bursdag: store.birthdayFor (≈1 av 8 starter, egen tilfeldighet – rører aldri brettets) velger navn og figur
@@ -129,7 +141,120 @@ function setPaused(s, reason, on) {
   for (const an of s.flyAnims) { try { want ? an.pause() : an.play(); } catch (e) {} }
   try { audio.pause?.(want); } catch (e) {}
 }
-document.addEventListener('visibilitychange', () => { if (session) setPaused(session, 'hidden', document.hidden); });
+document.addEventListener('visibilitychange', () => {
+  if (session && document.hidden) keepSafe(session, false);
+  if (session) setPaused(session, 'hidden', document.hidden);
+});
+addEventListener('pagehide', () => { if (session) keepSafe(session, true); });
+
+// ---- pass 8: spillet som pågår lagres (store.saveRun, egen nøkkel) og kan fortsettes etter en omlasting.
+// Lagres med en gang runden er REGNET UT (før avspillingen), etter hvert hjelpemiddel, og når fanen skjules/lukkes – alltid med
+// tilfeldighetens tilstand, så en omlasting aldri gir en ny sjanse på en dårlig runde. Skyvene i den påbegynte runden ligger som
+// en liste (ext.slides) og gjøres om igjen, så de fortsatt kan angres.
+const runLevelId = level => (level.tour ? 't' + level.tour : level.id);
+// all lagring går via ui.persist: fletter med en annen fane, og sier fra én gang hvis lagring ikke virker
+const saveData = () => (ui.data ? (typeof ui.persist === 'function' ? ui.persist() : store.save?.(ui.data)) : false);
+const storedRun = () => { try { return (ui.data && store.loadRun?.(ui.data)) || null; } catch (e) { return null; } };
+const isRunOf = (run, level) => !!run && String(run.levelId) === String(runLevelId(level)) && !!run.ext?.encore === !!level.encore;
+const spentAny = s => Object.values(s.spent).some(n => n > 0);
+const runnable = s => !!s && !s.recorded && !s.level.daily && !s.level.rehearsal && !!ui.data && typeof store.saveRun === 'function' && typeof engine.snapshotGame === 'function';
+// tilstanden før rundens (angrebare) skyv, og skyvene selv
+function runBase(state) {
+  const st = engine.cloneState(state), slides = [];
+  if (st.over) return { st, slides };
+  for (let g = 0; g < 40; g++) {
+    const u = st.undoStack[st.undoStack.length - 1];
+    if (!u || u.snap || !u.shift) break;
+    const sh = { ...u.shift };
+    if (!engine.undo(st, { count: false })) return { st: engine.cloneState(state), slides: [] };
+    slides.unshift(sh);
+  }
+  return { st, slides };
+}
+const offBoard = (s, id) => { try { return !s.state.grid.some(row => row.some(t => t && t.id === id)); } catch (e) { return false; } };
+function saveRunNow(s) {
+  if (!runnable(s) || !(s.played || spentAny(s))) return false;
+  try {
+    const { st, slides } = runBase(s.state), snap = engine.snapshotGame(st);
+    if (!snap) return false;
+    const gp = engine.goalProgress(s.state).map(g => ({ type: g.type, color: g.color, kind: g.kind, have: Math.min(g.have, g.n), n: g.n }));
+    const b = s.birthday, f = s.friend;
+    const ext = { slides, hints: s.hintsLeft | 0, pips: s.pipsSaved | 0, pipCaught: s.pipCaught, friends: [...s.albumed], twist: s.level.twist?.id, encore: s.level.encore ? 1 : undefined,
+      lucky: s.luckyRec || undefined, perfect: s.perfectShown ? 1 : undefined, dry: s.dry | 0, nudged: s.nudged ? 1 : undefined,
+      bday: b ? { id: b.id, name: b.name, color: b.color, key: b.key, done: !!s.bdayDone, due: !s.bdayDone && !!s.bdayRound && offBoard(s, b.id) } : undefined,
+      friend: f ? { id: f.id, name: f.name, times: f.times, rosterId: f.rosterId, done: !!f.done, due: !f.done && !!s.friendRound && offBoard(s, f.id) } : undefined };
+    if (s.near) { try { if (JSON.stringify(s.near).length < 3000) ext.near = s.near; } catch (e) {} }
+    const ok = !!store.saveRun(ui.data, { v: 1, levelId: runLevelId(s.level), attempt: s.attempt, snap, round: s.state.round, rounds: s.state.rounds ?? s.level.rounds, goals: gp, savedAt: Date.now(),
+      ...(s.buddy ? { buddy: { kind: s.buddy.kind, booster: s.buddy.booster || null } } : {}), boostersSpent: { ...s.spent }, ext });
+    if (ok) s.wrote = true;
+    return ok;
+  } catch (e) { console.warn(e); return false; }
+}
+const clearRunOf = level => { try { if (isRunOf(storedRun(), level)) store.clearRun?.(ui.data); } catch (e) { console.warn(e); } };
+// det som er avgjort, men som ennå bare skal feires i avspillingen (bursdagsgave, venn reddet igjen): gi det stille
+function settlePending(s) {
+  if (!s || s.dead || s.level.rehearsal) return;
+  const gone = id => offBoard(s, id);
+  const b = s.birthday, f = s.friend;
+  if (b && !s.bdayDone && !s.bdayHammered && s.bdayRound && gone(b.id)) {
+    s.bdayDone = true;
+    try { if (!birthdayDone(s.level, b)) { store.recordBirthday?.(ui.data, { name: b.name, levelId: s.level.id ?? levelIdOf(s.level), levelName: s.level.name || '', key: bdayKey(s.level, b) }); markBirthday(s.level, b); saveData(); } } catch (e) { console.warn(e); }
+  }
+  if (f && !f.done && s.friendRound && gone(f.id)) friendRescued(s, {});
+}
+// skjult fane / siden lukkes: lagre det som er. closing: siden forsvinner, så ventende gaver gis nå
+function keepSafe(s, closing) {
+  if (!s || s.dead) return;
+  try { if (closing) settlePending(s); saveRunNow(s); } catch (e) { console.warn(e); }
+}
+// spillet forlates (ikke Restart): lagre, eller gi tilbake en buddy som aldri kom i bruk
+function leaveSession(s) {
+  if (!s || s.dead || s.recorded || s.level.rehearsal) { if (s) settlePending(s); return; }
+  settlePending(s);
+  const u = !s.played ? unusedBuddy(s, s.level) : null, onlyBuddy = u && u.booster && Object.entries(s.spent).every(([k, n]) => n === (k === u.booster ? 1 : 0));
+  if (s.played || (spentAny(s) && !onlyBuddy)) { saveRunNow(s); return; }
+  if (onlyBuddy) { refundBuddy(u); s.spent = {}; }
+  // ingenting spilt: et eldre, halvferdig spill på en annen bane får plassen sin tilbake
+  if (s.wrote) { try { if (s.prevRun) store.saveRun(ui.data, s.prevRun); else clearRunOf(s.level); } catch (e) { console.warn(e); } }
+}
+// banen et lagret spill hører til: slik den ble spilt (Tour-vri, Encore)
+function levelsForRun(run, given) {
+  const out = [], x = run.ext || {}, m = /^(?:t|tour-)(\d+)$/.exec(String(run.levelId));
+  const add = f => { try { const l = f(); if (l) out.push(l); } catch (e) {} };
+  if (given) add(() => given);
+  if (m) { if (x.twist) add(() => levels.tourLevel(+m[1], { twist: x.twist })); add(() => levels.tourLevel(+m[1])); }
+  else { add(() => levels.LEVELS.find(l => String(l.id) === String(run.levelId))); }
+  if (x.encore && typeof engine.encoreLevel === 'function') return out.map(l => (l.encore ? l : engine.encoreLevel(l)));
+  return out;
+}
+// kan ikke fortsettes (banen er endret i en oppdatering): alt som ble brukt på spillet gis tilbake
+function dropRun(run) {
+  try { store.clearRun?.(ui.data); } catch (e) {}
+  let n = 0;
+  for (const [k, v] of Object.entries(run?.boostersSpent || {})) if (v > 0) { try { store.addBooster(ui.data, k, v); n += v; } catch (e) {} }
+  if (n) { try { saveData(); } catch (e) {} }
+  ui.toast?.(n ? 'This level has changed since you left, so it starts fresh. Your boosters are back in the bag.' : 'This level has changed since you left, so it starts fresh.', 4200);
+}
+function restoreRun(run, given) {
+  for (const level of levelsForRun(run, given)) {
+    let state = null;
+    try { state = engine.restoreGame?.(level, run.snap) || null; } catch (e) { state = null; }
+    if (!state || (state.over && state.won)) continue;
+    for (const sh of Array.isArray(run.ext?.slides) ? run.ext.slides : []) { try { if (!sh || !engine.applyShift(state, sh.axis, sh.idx, sh.steps)) break; } catch (e) { break; } }
+    return { level, state };
+  }
+  return null;
+}
+function savedRunInfo() {
+  const run = storedRun(); if (!run) return null;
+  const level = levelsForRun(run)[0];
+  return level ? { level, levelId: run.levelId, round: run.round, rounds: run.rounds, goals: run.goals || [], savedAt: run.savedAt, run } : null;
+}
+function resumeRun() {
+  const i = savedRunInfo(); if (!i) return false;
+  startLevel(i.level, { run: i.run });
+  return !!session && !!session.resumed;
+}
 
 
 // ---- skjermleser: én setning etter hver runde (engine.summarizeRound + målframdrift), via ui.announce
@@ -152,7 +277,7 @@ function roundSpeech(sum, state) {
     const gp = engine.goalProgress(state).filter(g => !g.done && g.type !== 'score');
     for (const g of gp.slice(0, 3)) text += ` ${Math.min(g.have, g.n)} of ${g.n} ${goalNoun(g)}.`;
   } catch (e) {}
-  if (!state.over) text += ` Round ${state.round} of ${state.level?.rounds ?? '?'}.`;
+  if (!state.over) text += state.level?.rehearsal ? ` Round ${state.round}.` : ` Round ${state.round} of ${state.rounds ?? state.level?.rounds ?? '?'}.`;
   return text;
 }
 function announce(text) { try { ui.announce?.(text); } catch (e) {} }
@@ -168,7 +293,7 @@ document.addEventListener('keydown', e => {
   const onBtn = t && t.closest && t.closest('button,a,[role=button]');
   const k = e.key;
   if (k === 'Enter' && !onBtn) { if (s.running || s.state.over || s.board.busy) return; e.preventDefault(); runRound(); }
-  else if (k === 'z' || k === 'Z' || (k === 'Backspace' && !onBtn)) { if (s.running || s.board.busy) return; e.preventDefault(); undoMove(); announce(`Undone. ${s.state.movesLeft} ${s.state.movesLeft === 1 ? 'slide' : 'slides'} left.`); }
+  else if (k === 'z' || k === 'Z' || (k === 'Backspace' && !onBtn)) { if (s.running || s.board.busy) return; e.preventDefault(); if (undoMove()) announce(`Undone. ${s.state.movesLeft} ${s.state.movesLeft === 1 ? 'slide' : 'slides'} left.`); else announce(s.level.noUndo ? 'No Undo at this stop.' : 'Nothing to undo.'); }
   else if (k === 'h' || k === 'H') { if (s.running || s.state.over || s.board.busy) return; e.preventDefault();
     if (onHint() === false) { announce('No hint available.'); return; }
     const sh = s.hinted && s.hinted.shift;
@@ -212,7 +337,7 @@ function mayTalk(s, kind = '', ms = 1700) {
 const SPECIAL_INFO = {
   bearer: 'New: the *Lifter* – clears its column when matched',
   acrobat: 'New: the *Acrobat* – clears its row when matched',
-  conductor: 'New: the *Conductor* – clears every figure of its color when matched',
+  conductor: 'New: the *Conductor* – clears every hood of his colour when matched',
   circus: 'New: the *Circus* – clears everything around it when matched',
   postman: 'New: the *Postman* – match him and he rides to the spot where you need help most, and clears around it',
 };
@@ -330,14 +455,8 @@ function newThingEvent(s, ev) {
     const fresh = ids.filter(id => !done.has(id));
     if (!fresh.length) return true;
     fresh.forEach(id => done.add(id));
-    let rec = null;
-    for (const _ of fresh) {
-      try { if (typeof store.recordPipCaught === 'function' && ui.data) rec = store.recordPipCaught(ui.data, { levelId: levelIdOf(s.level), levelName: s.level.name || '' }); } catch (e) { console.warn(e); }
-    }
-    try { store.save?.(ui.data); } catch (e) {}
-    s.pipCaught = { n: (s.pipCaught?.n | 0) + fresh.length, count: rec?.count | 0, first: !!rec?.first, line: rec?.line || '' };
     if (cell0) bubbleOn(s, null, cell0[0], cell0[1], lines.extraLine?.('pipCaughtBubble', seed), 120, 1300);
-    s.pipLine = lines.extraLine?.('pipCaught', seed) || 'Pip is caught!';
+    if (!s.hammering) s.pipLine = lines.extraLine?.('pipCaught', seed) || 'Pip is caught!';
     try { audio.friend?.(2); } catch (e) {}
     return true;
   }
@@ -348,6 +467,21 @@ function newThingEvent(s, ev) {
     return false;          // brettet / målikonene får den også
   }
   return false;
+}
+// pass 8 (bugs #4): fangsten lagres når runden er regnet ut, ikke idet hammeren treffer – hammer + Angre ga en ny fangst hver gang.
+// Motorens egen teller (stats.pips) er sannheten, og den følger med når hammeren angres.
+function commitPips(s, stats) {
+  const n = (stats?.pips | 0) - (s.pipsSaved | 0); if (n <= 0) return;
+  let rec = null;
+  for (let k = 0; k < n; k++) { try { if (typeof store.recordPipCaught === 'function' && ui.data) rec = store.recordPipCaught(ui.data, { levelId: levelIdOf(s.level), levelName: s.level.name || '' }); } catch (e) { console.warn(e); } }
+  s.pipsSaved = stats.pips | 0;
+  s.pipCaught = { n: (s.pipCaught?.n | 0) + n, count: rec?.count | 0, first: !!(s.pipCaught?.first || rec?.first), line: rec?.line || '' };
+  try { saveData(); } catch (e) {}
+}
+// sjeldne figurer hammeren tok: i albumet først når hammeren ikke lenger kan angres
+function commitHammerRares(s) {
+  for (const id of s.hammerRares) if ((s.state.stats?.rares || []).includes(id)) { try { if (ui.isNewFriend?.(id)) s.albumed.add(id); } catch (e) {} }
+  s.hammerRares.clear();
 }
 const QUIP_EVENTS = { wake: 1, stubborn: 1, guard: 1, home: 1, snowman: 1, crate: 1, umbrella: 1 };
 function eventQuip(s, ev) {
@@ -544,7 +678,7 @@ function friendRescued(s, info = {}) {
   const f = s.friend; if (!f || f.done) return;
   f.done = true;
   let n = info.times | 0 || (f.times | 0) + 1;
-  try { if (typeof store.recordReturn === 'function' && ui.data) { const r = store.recordReturn(ui.data, info.rosterId ?? f.rosterId); if (r > 0) n = r; store.save?.(ui.data); } } catch (e) { console.warn(e); }
+  try { if (typeof store.recordReturn === 'function' && ui.data) { const r = store.recordReturn(ui.data, info.rosterId ?? f.rosterId); if (r > 0) n = r; saveData(); } } catch (e) { console.warn(e); }
   f.times = n;
   s.friendLine = lines.friendLine('again', f.name, n, (s.state.round | 0) * 7 + n);
 }
@@ -571,12 +705,12 @@ function introduceTools(s) {
   const el = s.gameEl;
   const bulb = s.hintBtnOn && el?.querySelector?.('.hint-btn:not([hidden])');
   if (bulb && !seen().introHint) {
-    markSeen('introHint'); infoHint(s, `💡 Stuck? The bulb shows a good slide – ${s.hintsLeft | 0} hints per level.`, 4200);
+    markSeen('introHint'); infoHint(s, 'Stuck? Tap the bulb for a good slide.', 4200);
     s.toolsT = later(s, () => introduceTools(s), 6000);         // én forklaring om gangen
     return;
   }
   const boost = !s.level.daily && el?.querySelector?.('.boosters .booster');
-  if (boost && !seen().introBoost) { markSeen('introBoost'); infoHint(s, 'Boosters below: Hammer removes one figure, +1 Slide adds a slide, Shuffle mixes the board.', 5200); }
+  if (boost && !seen().introBoost) { markSeen('introBoost'); infoHint(s, 'Stuck? The boosters below can help.', 5200); }
 }
 
 const attempts = {};                    // bane -> antall starter i denne økta (0 = første forsøk)
@@ -588,16 +722,16 @@ function buddyFor(level, b) {
   if (!b || level.daily || level.noSpecials || (Array.isArray(level.tutorial) && level.tutorial.length)) return null;
   const kind = b.kind;
   if (!SPECIAL_NAME[kind] || kind === 'circus' || kind === 'postman') return null;
+  let bk = b.booster || null;
   if (!b.paid) {
-    let bk = b.booster;
     try {
-      if (!bk) { const ks = ['hammer', 'plus', 'shuffle']; bk = ks.slice().sort((x, y) => (ui.boosterCount?.(y) | 0) - (ui.boosterCount?.(x) | 0))[0]; }
+      if (!bk) { const ks = ['hammer', 'plus', 'shuffle', 'round']; bk = ks.slice().sort((x, y) => (ui.boosterCount?.(y) | 0) - (ui.boosterCount?.(x) | 0))[0]; }
       if (!(ui.boosterCount?.(bk) > 0)) return null;
-      if (typeof store.spendBuddy === 'function' && ui.data) { if (!store.spendBuddy(ui.data, bk)) return null; store.save?.(ui.data); }
+      if (typeof store.spendBuddy === 'function' && ui.data) { if (!store.spendBuddy(ui.data, bk)) return null; saveData(); }
       else if (!ui.spendBooster?.(bk)) return null;
     } catch (e) { return null; }
   }
-  return { kind, booster: b.booster || null, ...(Number.isInteger(b.r) && Number.isInteger(b.c) ? { r: b.r, c: b.c } : { r: -1, c: -1 }) };
+  return { kind, booster: bk, ...(Number.isInteger(b.r) && Number.isInteger(b.c) ? { r: b.r, c: b.c } : { r: -1, c: -1 }) };
 }
 const levelKey = level => (level.daily ? 'daily:' + (level.date || level.id) : level.tour ? 'tour:' + level.tour : 'lv:' + level.id);
 // pass 7 (bugs #3): Restart av samme bane mens buddyen ennå ikke er brukt (spesialen står fortsatt på brettet):
@@ -613,11 +747,25 @@ function unusedBuddy(prev, level) {
 }
 function refundBuddy(b) {
   if (!b || !b.booster) return;
-  try { if (typeof store.addBooster === 'function' && ui.data) { store.addBooster(ui.data, b.booster, 1); store.save?.(ui.data); } } catch (e) { console.warn(e); }
+  try { if (typeof store.addBooster === 'function' && ui.data) { store.addBooster(ui.data, b.booster, 1); saveData(); } } catch (e) { console.warn(e); }
+}
+// neste forsøk på banen: 0 første gang i økta – men ligger det et lagret spill der, er det forsøket alt brukt (nye påfyll)
+function nextAttempt(level) {
+  const k = levelKey(level);
+  if (attempts[k] != null) return attempts[k] + 1;
+  const run = storedRun();
+  return isRunOf(run, level) ? (run.attempt | 0) + 1 : 0;
 }
 function startLevel(level, opts = {}) {
   opts = opts && typeof opts === 'object' ? opts : {};
-  const carry = unusedBuddy(session, level);
+  if (level && level.rehearsal && !opts.stage) return startRehearsal();
+  // fortsett et lagret spill (store.loadRun): samme brett, samme tilfeldighet, samme antall hint
+  let run = opts.run ? (typeof opts.run === 'object' && opts.run.snap ? opts.run : storedRun()) : null, back = null;
+  if (run) { back = restoreRun(run, level); if (back) level = back.level; else { dropRun(run); run = null; } }
+  const ext = (run && run.ext) || {};
+  const carry = run ? null : unusedBuddy(session, level);
+  // Restart midt i spillet: det halvferdige spillet er forlatt
+  if (!run && session && !session.dead && !session.recorded && levelKey(session.level) === levelKey(level)) clearRunOf(level);
   endSession();
   let req = opts.buddy || (opts.startSpecial && typeof opts.startSpecial === 'object' ? opts.startSpecial : null);
   if (carry) {
@@ -627,23 +775,40 @@ function startLevel(level, opts = {}) {
   }
   const buddy = buddyFor(level, req);
   if (carry && req && req.paid && !buddy) refundBuddy(carry);                           // kunne ikke plasseres: tilbake
-  const streakSp = startSpecialFor(level);
-  const startSpecial = buddy && streakSp ? [buddy, streakSp] : buddy || streakSp;
+  // etter tre tap på rad på banen: en gratis Lifter (store.helpFor) – ellers rekkas spesial
+  let help = null;
+  if (!run && !level.daily && !level.encore && !level.rehearsal && !(Array.isArray(level.tutorial) && level.tutorial.length)) { try { help = store.helpFor?.(ui.data, levelIdOf(level)) || null; } catch (e) { help = null; } }
+  const streakSp = level.encore || level.rehearsal ? null : startSpecialFor(level);
+  const startList = [buddy, streakSp, help ? { kind: help, help: true } : null].filter(Boolean);
+  const startSpecial = startList.length > 1 ? startList : startList[0] || null;
   // nytt forsøk på samme bane (Again / Restart): samme startbrett, men nye påfyll (engine: opts.attempt)
   const key = levelKey(level);
-  const attempt = attempts[key] = attempts[key] == null ? 0 : attempts[key] + 1;
-  const state = engine.newGame(level, { continueAfterWin: !!level.continueAfterWin, attempt, ...(startSpecial ? { startSpecial } : {}), ...(opts.lucky != null ? { lucky: opts.lucky } : {}) });
-  const s = { level, state, startSpecial, buddy, attempt, friends: new Set(), board: null, fx: null, timers: new Set(), dead: false, running: false, near: null, pauseWhy: new Set(), paused: false, flyAnims: new Set() };
+  const attempt = attempts[key] = run ? run.attempt | 0 : nextAttempt(level);
+  const state = back ? back.state : engine.newGame(level, { continueAfterWin: !!level.continueAfterWin, attempt, ...(startSpecial ? { startSpecial } : {}), ...(opts.lucky != null ? { lucky: opts.lucky } : {}) });
+  const s = { level, state, startSpecial, buddy, attempt, friends: new Set(), board: null, fx: null, timers: new Set(), dead: false, running: false, near: null, pauseWhy: new Set(), paused: false, flyAnims: new Set(),
+    // pass 8: lagring av spillet som pågår (saveRunNow) og det som er brukt av hjelpemidler i det
+    resumed: !!run, recorded: false, played: !!run, wrote: !!run, spent: run ? { ...(run.boostersSpent || {}) } : buddy ? (carry && carry.booster ? { [carry.booster]: 1 } : buddy.booster ? { [buddy.booster]: 1 } : {}) : {},
+    prevRun: null, albumed: new Set(Array.isArray(ext.friends) ? ext.friends : []), hammerRares: new Set(), pipsSaved: run ? (ext.pips ?? state.stats?.pips) | 0 : 0, pipCaught: ext.pipCaught || undefined, dry: ext.dry | 0, nudged: !!ext.nudged };
+  if (run) {
+    s.buddy = run.buddy && run.buddy.kind ? { ...run.buddy } : null;
+    s.continued = (state.extraRounds | 0) > 0; s.near = ext.near || null; s.luckyRec = ext.lucky || null; s.perfectShown = !!ext.perfect;
+    for (const id of s.albumed) s.friends.add(id);
+  } else if (!level.rehearsal) { const r = storedRun(); if (r && !isRunOf(r, level)) s.prevRun = r; }
   session = s;
   const g = ui.game(level, state);
   const { boardEl } = g;
   s.gameEl = g.el || boardEl.closest('.screen') || root;
+  if (run) {
+    const bd = ext.bday && ext.bday.done ? { name: ext.bday.name, color: ext.bday.color, key: ext.bday.key } : null;
+    if (typeof ui.resumed === 'function') { try { ui.resumed(state, { friends: [...s.albumed], birthday: bd }); } catch (e) { console.warn(e); } }
+    else if (state.stats && Array.isArray(state.stats.rares)) for (const id of s.albumed) { const i = state.stats.rares.indexOf(id); if (i >= 0) state.stats.rares.splice(i, 1); }   // alt i albumet: ikke tell dem to ganger
+  }
   // opplæringen vises til banen er klart én gang
   const tut = Array.isArray(level.tutorial) && level.tutorial.length ? level.tutorial : null;
   const cleared = (() => { try { return (ui.data?.levels?.[level.id]?.stars | 0) > 0; } catch (e) { return false; } })();
   s.tutorial = tut && !cleared ? tut : null;
   // pass 7: banen starter et sted i løkka (A / B / A' / C) etter bane + forsøk, så åpningsropet ikke er det man hører mest
-  try { audio.music?.set?.(moodFor(level), { section: ((level.tour | 0) || (level.id | 0)) + attempt }); } catch (e) {}
+  try { audio.music?.set?.(moodFor(level), { section: sectionFor(level, attempt) }); } catch (e) {}
   s.board = createBoard(boardEl, {
     audio,
     // kjæledyr: store.petFor(seed) -> {kind, name}|null (pets.js har en reserve)
@@ -668,8 +833,11 @@ function startLevel(level, opts = {}) {
     rareInfo(id) {
       const r = rareById(id);
       let isNew = false;
+      if (s.level.rehearsal) return { name: r?.name || null, title: r?.title || null, isNew: false };
+      if (s.hammering) { s.hammerRares.add(id); return { name: r?.name || null, title: r?.title || null, isNew: !s.friends.has(id) && !(ui.data?.album?.[id] > 0) }; }
       if (!s.friends.has(id)) {
         try { isNew = typeof ui.isNewFriend === 'function' ? !!ui.isNewFriend(id) : !(ui.data?.album && ui.data.album[id]); } catch (e) { isNew = false; }
+        if (isNew) s.albumed.add(id);
         s.friends.add(id);
       }
       return { name: r?.name || null, title: r?.title || null, isNew };
@@ -677,7 +845,11 @@ function startLevel(level, opts = {}) {
     // pass 7 (idé #22): B1 kaller onDizzy({axis, idx, loops, tileIds?, sneeze?}) når en linje er dratt rundt 3+ ganger i
     // ett drag – figurene er svimle (B1 tegner), her: en replikk over en av dem (+ et nys av og til)
     onDizzy(info) { if (session === s) { try { dizzyTalk(s, info || {}); } catch (e) { console.warn(e); } } },
-    onShift(sh) { if (session === s) { ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); try { shiftQuip(s, sh); } catch (e) { console.warn(e); } } },
+    // langt trykk på en figur: ui viser hva den er (C1)
+    onInspect(tile, r, c, pos) { if (session === s && !s.running) { try { ui.inspect?.(tile, r, c, pos); } catch (e) { console.warn(e); } } },
+    onShift(sh) { if (session === s) {
+      if (s.mayorCut) { if (performance.now() - s.mayorCut < 6000) { s.talkUntil = 0; mayTalk(s, 'comment', 2600); say(s, lines.extraLine('mayorCutAfter', s.level.id | 0), 'info', 'Mayor Puff'); } s.mayorCut = 0; }
+      ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); try { shiftQuip(s, sh); } catch (e) { console.warn(e); } } },
     onChange() { if (session === s) { ui.updateHud(s.state); updateCoach(s); armAutoHint(s); } },
     // låst linje: første gang per bane forklares kassene / vaktene; tom for skyv: si hva man gjør nå
     onRefuse(r) {
@@ -728,44 +900,58 @@ function startLevel(level, opts = {}) {
   s.board.setLook(lookNow());
   s.board.setState(state);
   // bursdag: festhatt og ballong på én figur, og en kort beskjed når brettet har landet
-  s.birthday = birthdayFor(level, attempt, state, s.tutorial);
+  const onGrid = id => state.grid.some(row => row.some(t => t && t.id === id));
+  s.birthday = level.rehearsal ? null : !run ? birthdayFor(level, attempt, state, s.tutorial) : ext.bday ? { id: ext.bday.id, name: String(ext.bday.name || 'Dot'), color: ext.bday.color, ...(ext.bday.key ? { key: String(ext.bday.key) } : {}) } : null;
+  if (run && s.birthday && ext.bday.done) s.bdayDone = true;
+  if (run && s.birthday && !s.bdayDone && !ext.bday.due && !onGrid(s.birthday.id)) s.birthday = null;      // gikk ut gjennom en dør
   // gaven gis én gang noensinne per (bane, bursdag): allerede feiret (også før en omlasting) -> ingen fest denne gangen
-  if (s.birthday && birthdayDone(level, s.birthday)) s.birthday = null;
-  if (s.birthday) {
+  if (s.birthday && !s.bdayDone && birthdayDone(level, s.birthday)) s.birthday = null;
+  if (run && s.birthday && !s.bdayDone && !onGrid(s.birthday.id)) {
+    // reddet i runden siden ble lastet på nytt i: gaven kommer nå
+    const bd = s.birthday; later(s, () => birthdayRescued(s, bd), 1500);
+  } else if (s.birthday && !s.bdayDone) {
     // fargen huskes nå – brikken er borte når den reddes (byens liste viser riktig farge)
     try { for (const row of state.grid) for (const t of row) if (t && t.id === s.birthday.id) s.birthday.color = t.color; } catch (e) {}
     try { s.board.setBirthday?.(s.birthday); } catch (e) { console.warn(e); }
     // med Party Hat-antrekket har alle festhatt: pek på ballongen i stedet
     const of = lookNow().outfit, hats = of && (typeof of === 'string' ? of === 'partyhat' : Object.values(of).includes('partyhat'));
-    later(s, () => infoHint(s, `🎂 ${s.birthday.name}’s birthday – rescue them! (${hats ? 'the one with the big balloon' : 'the one in the party hat'})`, 3600), 1400);
+    if (!run) later(s, () => infoHint(s, `🎂 ${s.birthday.name}’s birthday – rescue them! (${hats ? 'the one with the big balloon' : 'the one in the party hat'})`, 3600), 1400);
   }
   // en navngitt venn kommer tilbake (A #10: store.returningFriend) – B1 viser navnelappen (board.setFriend)
-  s.friend = returningFriendFor(s, level, attempt);
+  if (run) {
+    const f = ext.friend;
+    if (f && f.name) {
+      s.friend = { id: f.id, name: String(f.name), times: f.times | 0, rosterId: f.rosterId, done: !!f.done };
+      if (!f.done) { if (onGrid(f.id)) { try { s.board.setFriend?.({ tileId: f.id, name: s.friend.name, times: s.friend.times, rosterId: f.rosterId }); } catch (e) { console.warn(e); } } else if (f.due) friendRescued(s, {}); else s.friend = null; }
+    } else s.friend = null;
+  } else s.friend = level.rehearsal ? null : returningFriendFor(s, level, attempt);
   try { s.board.dropIn?.(); } catch (e) { console.warn(e); }          // figurene faller inn (brettet «vokser» ikke fram)
   ui.updateHud(state, { instant: true });
   updateCoach(s);
   // streak-bonus: kort beskjed og et glimt på spesialen som står klar
-  if (state.startSpecial && !s.tutorial) {
+  if (state.startSpecial && !s.tutorial && !run) {
     const all = Array.isArray(state.startSpecials) && state.startSpecials.length ? state.startSpecials : [state.startSpecial];
     later(s, () => {
       for (const sp of all) {
         const nm = SPECIAL_NAME[sp.kind] || 'special';
-        infoHint(s, sp.buddy ? (carry ? `Your buddy stayed for the restart: ${aName(nm)} ready to go!` : `Your buddy is here: ${aName(nm)} ready to go!`) : `Win streak bonus: you start with ${aName(nm)}!`, 3200);
+        infoHint(s, sp.help ? lines.extraLine('helpLifter', (level.id | 0) + attempt) : sp.buddy ? (carry ? `Your buddy stayed for the restart: ${aName(nm)} ready to go!` : `Your buddy is here: ${aName(nm)} ready to go!`) : `Win streak bonus: you start with ${aName(nm)}!`, 3200);
         try { const p = s.board.cellCenter(sp.r, sp.c); s.fx.sparkle?.(p.x, p.y, ['#fff6c2', '#f4a72c'], 18, { power: .7 }); } catch (e) {}
       }
       audio.star?.(1);
     }, 500);
   }
   // Ringmaster Rollos rekord (A #9: parFor) – en liten erting på kronebaner og Tour-stopp
-  s.par = parFor(level);
+  s.par = level.encore || level.rehearsal ? null : parFor(level);
   // første gang lyspæra og hjelpemidlene dukker opp: én linje som forklarer dem (newplayer #6)
-  later(s, () => introduceTools(s), 2600);
+  if (!level.rehearsal) later(s, () => introduceTools(s), 2600);
   // pass 7: lykke-brett, Tour-vri, Pip, ivrige siste figurer, spillerens bursdag – kunngjøringer når brettet har landet
-  try { announceStart(s); } catch (e) { console.warn(e); }
+  if (!run && !level.rehearsal) { try { announceStart(s); } catch (e) { console.warn(e); } }
+  try { extrasAtStart(s); } catch (e) { console.warn(e); }
   // hint: 3 per forsøk (level.hints kan overstyre); ui tegner knappen og kaller onHint
   s.hintsLeft = Math.max(0, (level.hints ?? 3) | 0);
-  try { ui.hintButton?.(s.tutorial ? { hidden: true } : { left: s.hintsLeft, onHint: () => onHint() }); } catch (e) { console.warn(e); }
-  s.hintBtnOn = !s.tutorial;
+  if (run && Number.isFinite(ext.hints)) s.hintsLeft = Math.min(s.hintsLeft, Math.max(0, ext.hints | 0));
+  try { ui.hintButton?.(s.tutorial || level.rehearsal ? { hidden: true } : { left: s.hintsLeft, onHint: () => onHint() }); } catch (e) { console.warn(e); }
+  s.hintBtnOn = !s.tutorial && !level.rehearsal;
   // rundeoppsummeringen forsvinner når spilleren tar i brettet
   s.board.el.addEventListener('pointerdown', () => {
     if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} }
@@ -773,6 +959,27 @@ function startLevel(level, opts = {}) {
     if (s.hinted) s.hinted.textGone = true;
   });
   armAutoHint(s);
+  if (run) {
+    if (state.over) { s.running = true; s.board.setInputEnabled(false); ui.setBusy(true); later(s, () => finishGame(s, 0, 0), 900); }        // siden ble lastet på nytt mens «One more round?» sto åpen
+    else later(s, () => { if (!s.running) infoHint(s, `Welcome back! Round ${state.round} of ${state.rounds ?? level.rounds}.`, 2600); }, 700);
+  }
+}
+// pass 8: borgermesteren som blir avbrutt, bestemors strikkepinner, og oppskriften Combo Book mangler
+let mayorCutSaid = false;
+function extrasAtStart(s) {
+  const level = s.level, who = commentatorOf(level);
+  if (!level.rehearsal && !level.daily && typeof store.wantedCombo === 'function' && typeof s.board.setWanted === 'function') {
+    let w = null; try { w = store.wantedCombo(ui.data, level.tour ? 'tour' : level.chapter, level); } catch (e) { w = null; }
+    try { s.board.setWanted(w ? { a: w.a, b: w.b } : null); } catch (e) { console.warn(e); }
+  }
+  if (level.rehearsal || s.tutorial || s.resumed) return;
+  const seed = (level.id | 0) * 5 + (level.tour | 0) + (s.attempt | 0);
+  const fresh = () => !s.running && s.state.round === 1 && !(s.state.undoStack || []).length;
+  if (who === 'Mayor Puff' && !mayorCutSaid && !level.daily && (s.attempt > 0 || (ui.data?.levels?.[level.id]?.stars | 0) > 0 || level.tour) && Math.random() < .4) later(s, () => {
+    if (!fresh() || s.board.dragging || !mayTalk(s, 'comment', 3000)) return;
+    if (say(s, lines.extraLine('mayorCut', seed), 'info', 'Mayor Puff')) { mayorCutSaid = true; s.mayorCut = performance.now(); }
+  }, 3400);
+  if (who === 'Granny Knit') later(s, () => { if (fresh() && !s.board.dragging) audio.needle?.(); }, 20000);
 }
 
 // ---- pass 7: kunngjøringer ved start
@@ -791,7 +998,7 @@ function announceStart(s) {
   // lykke-brett (A: state.lucky = {id, name, by, text}) – den som står bak sier det, et lite gave-pling, og det huskes
   const L = st.lucky;
   if (L && L.id && !s.tutorial) {
-    try { if (typeof store.recordLucky === 'function' && ui.data) { s.luckyRec = store.recordLucky(ui.data, L.id); store.save?.(ui.data); } } catch (e) { console.warn(e); }
+    try { if (typeof store.recordLucky === 'function' && ui.data) { s.luckyRec = store.recordLucky(ui.data, L.id); saveData(); } } catch (e) { console.warn(e); }
     later(s, () => {
       const line = lines.extraLine?.(lines.LUCKY_KIND?.[L.id], seed) || L.text || '';
       if (mayTalk(s, 'comment', 3400) && !say(s, `${L.name} ${line}`.trim(), 'big', L.by || 'Mayor Puff')) infoHint(s, `🍀 ${L.name} ${L.text || ''}`.trim(), 3800);
@@ -922,7 +1129,6 @@ function armAutoHint(s) {
 // ---- målikoner som flyr fra brettet til målet sitt i HUD (alle måltyper unntatt redning – den tar ui.rescueFly – og poeng).
 // Tallet i HUD teller opp idet ikonet lander (ui.goalPulse). Redusert bevegelse / ingen mål-ikon: telles straks.
 const LIVE_KEYS = ['painted', 'home', 'guards', 'umbrellas', 'woken', 'crates', 'chains', 'squares', 'specials', 'snow', 'snowmen', 'linked', 'combos', 'pips'];
-const GOAL_KEY = { paint: 'painted', home: 'home', guard: 'guards', umbrella: 'umbrellas', wake: 'woken', crate: 'crates', chain: 'chains', square: 'squares', special: 'specials', snow: 'snow', snowman: 'snowmen' };
 const reducedMo = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 // eget lag for målikonene: i spill-skjermen, under arkene (meny, fortsett: z 40) – aldri oppå pausemenyen
 function flyLayer(s) {
@@ -973,7 +1179,7 @@ function goalFly(s, type, pts, apply) {
       const an = el.animate(kf, { duration: 640 + Math.min(240, Math.hypot(dx, dy) * .3), easing: 'linear', fill: 'both' });
       s.flyAnims.add(an);
       if (s.paused) an.pause();
-      const land = () => { s.flyAnims.delete(an); el.remove(); if (s.dead) return; apply(n); hudLive(s); try { ui.goalPulse?.(gi); } catch (e) {} if (k === 0) audio.pop?.(); };
+      const land = () => { s.flyAnims.delete(an); el.remove(); if (s.dead) return; apply(n); hudSoon(s); try { ui.goalPulse?.(gi); } catch (e) {} if (k === 0) audio.pop?.(); };
       an.onfinish = land; an.oncancel = land;
     }, 90 + k * 90);
   });
@@ -1049,6 +1255,8 @@ function trackStart(s, st) {
     linked: S0.linked | 0, combos: S0.combos | 0, pips: S0.pips | 0, made: { ...(S0.made || {}) },
     paint: Array.isArray(st.paint) ? st.paint.map(row => row.slice()) : null };
 }
+// flere ikoner kan lande i samme bilde: én HUD-oppdatering per bilde (perf)
+function hudSoon(s) { if (s.hudRaf) return; s.hudRaf = requestAnimationFrame(() => { s.hudRaf = 0; if (!s.dead) hudLive(s); }); }
 function hudLive(s, score) {
   const L = s.live, B = s.before; if (!B) return;
   const F = s.state.stats, fin = F.removedByColor;
@@ -1066,6 +1274,86 @@ function hudLive(s, score) {
 async function runRound() {
   const s = session;
   if (!s || s.running || s.state.over || s.board.busy) return;
+  // en uventet feil skal aldri låse brettet
+  try { await playRound(s); } catch (e) { console.error(e); recoverRound(s); }
+}
+function recoverRound(s) {
+  if (!s || s.dead || session !== s) return;
+  s.before = null; s.live = null; offTap(s);
+  try { audio.parade?.(false); } catch (e) {}
+  try { s.board.setState(s.state); } catch (e) { console.warn(e); }
+  if (s.state.over) { finishGame(s, 0, 300); return; }
+  saveRunNow(s);
+  try { ui.updateHud(s.state, { busy: false }); s.board.setInputEnabled(true); } catch (e) { console.warn(e); }
+  s.running = false;
+}
+// pass 8: utfallet er endelig -> lagre ALT med en gang, før noe spilles av (bugs #1: ~7 s der en seier kunne gå tapt).
+// Paraden regnes på en kopi; mens ui.record leser, har state sluttverdiene, og så settes den tilbake til avspillingen
+// (engine.finale er deterministisk, så paraden som vises, er nøyaktig den som ble lagret).
+function recordNow(s) {
+  if (s.recorded || s.level.rehearsal) return;
+  const st = s.state, over = st.over; if (!over) return;
+  s.recorded = true;
+  let fin = null;
+  try { if (st.won && engine.finaleCount(st) > 0) { fin = engine.cloneState(st); engine.finale(fin); } } catch (e) { console.warn(e); fin = null; }
+  commitPips(s, (fin || st).stats);
+  if (st.won && !s.level.daily && !s.level.encore) {
+    try { if (typeof store.recordBestRound === 'function' && ui.data) s.bestRec = store.recordBestRound(ui.data, levelIdOf(s.level), (st.wonRound ?? st.round - 1) | 0, s.level); } catch (e) { console.warn(e); }
+    try { recordFeats(s, st); } catch (e) { console.warn(e); }
+  }
+  const keep = fin ? { ...st } : null;
+  try { if (fin) Object.assign(st, fin); ui.record?.(s.level, st); }
+  catch (e) { console.error(e); }
+  finally { if (keep) { for (const k of Object.keys(st)) if (!(k in keep)) delete st[k]; Object.assign(st, keep); } }
+  try { saveData(); } catch (e) {}
+  clearRunOf(s.level);
+}
+// ett mål til rundens slutt: kan spilleren få kjøpe én runde til?
+const boosterKinds = () => Object.keys(store.BOOSTERS || { hammer: 1, plus: 1, shuffle: 1 });
+function canOffer(s) {
+  if (!s.state.over || s.state.won || s.level.daily || s.level.rehearsal || s.continued) return false;
+  try { return boosterKinds().some(k => ui.boosterCount(k) > 0) && (ui.canContinue ? ui.canContinue(s.state) !== false : true); } catch (e) { return false; }
+}
+// betal for én runde til: +1 Round, eller hjelpemiddelet spilleren valgte
+function payRound(s, pick) {
+  let kind = typeof pick === 'string' ? pick : ui.boosterCount('round') > 0 ? 'round' : 'plus';
+  if (typeof store.payRound === 'function') { kind = store.payRound(ui.data, kind); if (kind) { try { saveData(); } catch (e) {} } }
+  else if (!ui.spendBooster(kind)) kind = null;
+  if (kind) spend(s, kind);
+  return kind;
+}
+function spend(s, kind, n = 1) { s.spent[kind] = Math.max(0, (s.spent[kind] | 0) + n); }
+// spillet er over (vunnet, eller tapt): tilbud om én runde til, så resultatet
+async function finishGame(s, offerWait, resultWait) {
+  const { state, board } = s;
+  if (canOffer(s)) {
+    await swait(s, offerWait);
+    if (s.dead || session !== s) return;
+    setPaused(s, 'sheet', true);
+    const pick = await ui.offerContinue(state).finally(() => setPaused(s, 'sheet', false));
+    if (s.dead || session !== s) return;
+    const kind = pick && canOffer(s) ? payRound(s, pick) : null;
+    if (kind && engine.extraRound(state, kind)) {
+      s.continued = true;
+      saveRunNow(s);
+      audio.star?.(2);
+      ui.updateHud(state, { busy: false });
+      ui.toast(`One more round with ${state.moves} ${state.moves === 1 ? 'slide' : 'slides'} – good luck!`);
+      board.setInputEnabled(true);
+      s.running = false;
+      return;
+    }
+  }
+  recordNow(s);
+  if (!state.won && !s.level.daily) lossComment(s, state);
+  later(s, () => {
+    const won = !!state.won;
+    const showNear = !won || starsOf(state) < 3 || s.level.daily;
+    ui.result({ level: s.level, state, nearMiss: showNear ? s.near : null, ...(s.rollo ? { rollo: s.rollo } : {}),
+      ...(s.pipCaught ? { pip: s.pipCaught } : {}), ...(state.lucky ? { lucky: { ...state.lucky, ...(s.luckyRec || {}) } } : {}), ...(s.friend ? { friend: { name: s.friend.name, count: s.friend.count | 0, rescued: !!s.friend.done } } : {}) });
+  }, resultWait);
+}
+async function playRound(s) {
   if (s.board.picking) { s.board.cancelPick(); }
   s.running = true;
   const { state, board, fx } = s;
@@ -1082,17 +1370,28 @@ async function runRound() {
   s.roundQuip = false; s.lastLine = null;
   board.setInputEnabled(false);
   ui.setBusy(true);
+  if (s.rehBar) paintRehearsal(s);
   audio.whoosh?.();
 
   s.before = before;
   trackStart(s, before);
+  commitHammerRares(s);
+  s.bdayRound = !!s.birthday && state.grid.some(row => row.some(t => t && t.id === s.birthday.id));
+  s.friendRound = !!s.friend && state.grid.some(row => row.some(t => t && t.id === s.friend.id));
   const res = engine.resolveRound(state);
+  s.played = true;
+  if (s.level.rehearsal) { state.won = false; state.wonRound = null; state.over = false; rehearsalRound(s, before); }
+  // rørte runden noen av målene? (to tørre runder på rad: ett gratis puff)
+  s.moved = goalMoved(before, state); s.dry = s.moved ? 0 : (s.dry | 0) + 1;
+  if (state.over && !canOffer(s)) recordNow(s);
+  else { commitPips(s, state.stats); saveRunNow(s); }
   s.perfectNow = false; s.friendLine = null; s.talkUntil = 0;
   onTap(s, 'round');
   await board.playEvents(perfectFilter(s, res, state), { fx, audio, quips: false }).catch(e => console.warn(e));
   offTap(s);
   if (s.dead) return;
-  s.before = null; s.live = null;
+  s.before = null; s.live = null; s.bdayRound = s.friendRound = false;
+  if (!state.over) saveRunNow(s);              // nye venner i albumet / gaver fra avspillingen er med
   // spesialer som ble laget mens avspillingen ble hoppet over, forklares nå
   for (const ev of res.events) if (ev.type === 'specialCreated') explainSpecial(s, ev.kind);
 
@@ -1157,35 +1456,12 @@ async function runRound() {
     } catch (e) { console.warn(e); }
   }, 30);
 
-  // tapt: et ærlig tilbud om å fortsette, bare hvis man har tjent et «+1 skyv»
-  if (state.over && !state.won && !s.level.daily && !s.continued && ui.boosterCount('plus') > 0 && (ui.canContinue ? ui.canContinue(state) !== false : true)) {
-    await swait(s, (700 + bubbles.length * 420) * PACE());
-    if (s.dead || session !== s) return;
-    setPaused(s, 'sheet', true);
-    const yes = await ui.offerContinue(state).finally(() => setPaused(s, 'sheet', false));
-    if (s.dead || session !== s) return;
-    if (yes && ui.spendBooster('plus') && engine.extraRound(state)) {
-      s.continued = true;
-      audio.star?.(2);
-      ui.updateHud(state, { busy: false });
-      ui.toast(`One more round with ${state.moves} ${state.moves === 1 ? 'slide' : 'slides'} – good luck!`);
-      board.setInputEnabled(true);
-      s.running = false;
-      return;
-    }
-  }
-
-  if (state.over && !state.won && !s.level.daily) lossComment(s, state);
   if (state.over) {
-    later(s, () => {
-      const won = !!state.won;
-      const showNear = !won || starsOf(state) < 3 || s.level.daily;
-      ui.result({ level: s.level, state, nearMiss: showNear ? s.near : null, ...(s.rollo ? { rollo: s.rollo } : {}),
-        ...(s.pipCaught ? { pip: s.pipCaught } : {}), ...(state.lucky ? { lucky: { ...state.lucky, ...(s.luckyRec || {}) } } : {}), ...(s.friend ? { friend: { name: s.friend.name, count: s.friend.count | 0, rescued: !!s.friend.done } } : {}) });
-    }, (finale ? 700 : 300 + bubbles.length * 420 + 1500) * PACE());
+    await finishGame(s, (700 + bubbles.length * 420) * PACE(), (finale ? 700 : 300 + bubbles.length * 420 + 1500) * PACE());
   } else {
     board.setInputEnabled(true);
     s.running = false;
+    if (s.rehBar) paintRehearsal(s);
     updateCoach(s);
     // opplæringsbaner: etter opplæringsrunden kommer lyspæra (og auto-hint) fram
     if (s.tutorial && !s.hintBtnOn) { s.hintBtnOn = true; try { ui.hintButton?.({ left: s.hintsLeft, onHint: () => onHint() }); } catch (e) { console.warn(e); } later(s, () => introduceTools(s), 3200); }
@@ -1209,8 +1485,27 @@ async function runRound() {
     }
     else if (cm) later(s, () => { if (!s.running && session === s) say(s, cm.text, cm.mood); }, 380);
     later(s, () => eagerCheck(s), 3000);
+    if (s.dry >= 2 && !s.nudged) later(s, () => nudge(s), 2900);
     armAutoHint(s);
   }
+}
+// pass 8 (gameplay 6): økte noen av målene som sto igjen?
+function goalMoved(before, state) {
+  try {
+    const a = engine.goalProgress(before), z = engine.goalProgress(state);
+    return !a.length || a.every(g => g.done) || z.some((g, i) => !a[i].done && g.have > a[i].have);
+  } catch (e) { return true; }
+}
+// to runder uten framgang på målene: ett gratis tips om det målet som henger mest etter (én gang per forsøk)
+function nudge(s) {
+  if (!s || s.dead || session !== s || s.running || s.nudged || s.state.over || s.tutorial) return;
+  if (s.board.dragging || hintStanding(s) || performance.now() < (s.hintBusyUntil || 0)) { later(s, () => nudge(s), 1500); return; }
+  let g = null;
+  try { g = engine.goalProgress(s.state).filter(x => !x.done && x.type !== 'score').sort((a, b) => a.have / a.n - b.have / b.n)[0] || null; } catch (e) { g = null; }
+  const text = g && lines.nudgeLine?.(g.type);
+  if (!text) return;
+  s.nudged = true;
+  infoHint(s, text, 5200);
 }
 // tapt: kommentatoren sier noe som passer (ikke jubel) – «nesten» bare når det faktisk var nært
 function lossComment(s, state) {
@@ -1230,7 +1525,7 @@ function perfectFilter(s, res, state) {
   if (k < 0) return evs;
   const log = Array.isArray(state.log) ? state.log[state.log.length - 1] : null;
   const used = log?.movesUsed | 0, casc = log?.cascades | 0;
-  const ok = !s.perfectShown && (used >= 3 || (used >= 2 && casc >= 3));
+  const ok = !s.perfectShown && s.moved !== false && (used >= 3 || (used >= 2 && casc >= 3));
   if (ok) { s.perfectShown = true; s.perfectNow = true; return evs; }
   const out = evs.slice(); out[k] = { ...evs[k], perfect: false };
   return out;
@@ -1251,7 +1546,9 @@ function roundComment(s, state, res, before, sum) {
       var lastOpen = now.some(g => !g.done);
     } catch (e) { goalsDone = 0; }
     const lastRound = (state.rounds ?? state.level?.rounds ?? 0) - state.round === 0;
-    if (n('combos')) { kind = 'combo'; mood = 'big'; }
+    // ingen jubel for en runde som ikke rørte målene (men en superkombo er alltid verdt et ord)
+    if (s.moved === false && !n('combos')) { kind = lastRound && lastOpen ? 'last' : (seed >>> 2) % 3 === 0 ? 'quiet' : null; mood = kind === 'last' ? 'near' : 'info'; }
+    else if (n('combos')) { kind = 'combo'; mood = s.moved === false ? 'good' : 'big'; }
     else if (s.perfectNow) { kind = 'perfect'; mood = 'big'; }
     else if (n('cascades') >= 4) { kind = 'cascade'; mood = 'big'; }
     else if (n('bestChain') >= 3) { kind = 'chain'; mood = 'big'; }
@@ -1303,17 +1600,9 @@ function recordFeats(s, state) {
 // banen er vunnet: Rollos rekord (slått / tangert) eller en seierslinje som passer (rask / på oppløpet)
 function winTalk(s, state, before) {
   const r = (state.wonRound ?? before.round) | 0, rounds = (state.rounds ?? s.level.rounds) | 0;
-  let par = s.par, rb = null;
+  const rb = s.bestRec || null;                    // lagret av recordNow
+  const par = rb && rb.par && s.par ? rb.par : s.par;
   s.wonTalk = true;
-  // beste vinnerrunde (A #9) og rekorder til Town Gazette (A #13)
-  try {
-    if (typeof store.recordBestRound === 'function' && ui.data && !s.level.daily) {
-      rb = store.recordBestRound(ui.data, levelIdOf(s.level), r, s.level);
-      if (rb && rb.par && s.par) par = rb.par;
-    }
-  } catch (e) { console.warn(e); }
-  try { recordFeats(s, state); } catch (e) { console.warn(e); }
-  try { store.save?.(ui.data); } catch (e) {}
   if (par && r > 0 && r <= par) {
     const beaten = r < par;
     s.rollo = { par, round: r, beaten, matched: !beaten, first: !!rb?.firstBeat, record: !!rb?.isRecord, prev: rb?.prev | 0 };
@@ -1330,19 +1619,93 @@ function winTalk(s, state, before) {
   const kind = r >= rounds || (state.extraRounds | 0) > 0 ? 'winClose' : rounds - r >= 2 ? 'winQuick' : 'winMid';
   if (mayTalk(s, 'comment', 3000)) later(s, () => say(s, lines.commentLine(kind, commentatorOf(s.level), r * 5 + (s.level.id | 0)), 'big'), 250);
 }
+
+// ═══ pass 8: øvingsscenen («Rehearsal stage») – ingen mål, ingen rundegrense, ingenting lagres utenom nye oppskrifter i Combo Book.
+// Hver runde kan spilleren sette ut inntil to spesialer han har møtt.
+const REH_KINDS = ['bearer', 'acrobat', 'conductor', 'circus', 'postman'], REH_LEVEL = { bearer: 4, acrobat: 6, conductor: 8, circus: 12 }, REH_MAX = 2;
+function rehearsalKinds() {
+  const d = ui.data || {}, won = n => (d.levels?.[n]?.stars | 0) > 0;
+  const inBook = k => Object.keys(d.combosSeen || {}).some(x => (d.combosSeen[x] | 0) > 0 && x.split('+').includes(k));
+  return REH_KINDS.filter(k => !!seen()['sp-' + k] || inBook(k) || (REH_LEVEL[k] && won(REH_LEVEL[k])));
+}
+function startRehearsal() {
+  const kinds = rehearsalKinds(); if (!kinds.length) return false;
+  startLevel({ id: 'rehearsal', rehearsal: true, name: 'Rehearsal Stage', chapter: 0, N: 7, C: 5, moves: 4, maxLen: 3, rounds: 9999, goals: [], stars: [0, 0, 0], seed: 'rehearsal-' + ((Math.random() * 1e9) | 0),
+    continueAfterWin: true, hints: 0, rareChance: 0, noStreakBonus: true, noLucky: true, noMastery: true, noLastFew: true, noEager: true, postman: kinds.includes('postman') }, { stage: true });
+  const s = session; if (!s || !s.level.rehearsal) return false;
+  s.placeLeft = REH_MAX;
+  const bar = document.createElement('div'); bar.className = 'rh-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Place a special figure');
+  Object.assign(bar.style, { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'wrap', margin: '0 0 8px' });
+  bar.innerHTML = `<small class="rh-n" aria-live="polite" style="font-size:14px;font-weight:700;flex-basis:100%;text-align:center"></small>` + kinds.map((k, i) => {
+    let svg = ''; try { svg = figures.tileSvg({ color: (i * 2 + 1) % 5, kind: k, id: 11 + i }, { face: 'happy' }, 0, { look: lookNow() }); } catch (e) { svg = ''; }
+    return `<button type="button" class="btn small rh-k" data-k="${k}" aria-label="Place ${aName(SPECIAL_NAME[k])}" title="${SPECIAL_NAME[k]}" style="flex:1 1 0;min-width:0;max-width:92px;height:68px;padding:3px 0;letter-spacing:-.3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12px;line-height:1.1"><svg viewBox="0 -14 100 114" style="width:44px;height:46px" aria-hidden="true">${svg}</svg><span>${SPECIAL_NAME[k]}</span></button>`; }).join('');
+  const dock = s.gameEl.querySelector('.dock'); if (dock) dock.insertBefore(bar, dock.querySelector('.controls')); s.rehBar = bar;
+  const boost = s.gameEl.querySelector('.dock .boosters'); if (boost) boost.style.display = 'none';      // øving: hjelpemidlene i sekken skal ikke brukes her
+  // HUD-en: ingen runder å telle ned og ingen mål å forklare
+  for (const x of s.gameEl.querySelectorAll('[data-act=rules], [data-m=rules]')) x.style.display = 'none';
+  const tag = s.gameEl.querySelector('.hud-title small'); if (tag) tag.textContent = 'Just for fun';
+  bar.addEventListener('click', e => { const k = e.target.closest('[data-k]')?.dataset.k; if (k) placeSpecial(s, k); });
+  paintRehearsal(s);
+  return true;
+}
+function paintRehearsal(s) {
+  if (!s.rehBar) return;
+  s.rehBar.querySelector('.rh-n').textContent = s.placeLeft > 0 ? (s.placeLeft === REH_MAX ? 'Place two specials, then slide them together' : 'Place one more special') : 'Now slide them together!';
+  for (const x of s.rehBar.querySelectorAll('.rh-k')) { x.disabled = s.placeLeft <= 0 || s.running; x.setAttribute('aria-pressed', String(s.placing === x.dataset.k)); }
+}
+async function placeSpecial(s, kind) {
+  if (s.dead || session !== s || s.running || s.board.busy || s.placeLeft <= 0) return;
+  if (s.board.picking) { const same = s.placing === kind; s.board.cancelPick(); await Promise.resolve(); if (same) return; }
+  s.board.finishDrag?.();
+  s.placing = kind; paintRehearsal(s);
+  hint(s, `Tap a figure to make it ${aName(SPECIAL_NAME[kind])}`, 0, { kind: 'place', cancel: () => s.board.cancelPick() });
+  const cell = await s.board.pickTile();
+  if (s.dead || session !== s) return;
+  if (s.placing === kind) s.placing = null;
+  if (s.hintKind === 'place') hint(s, null);
+  if (cell && !s.running) {
+    const st = s.state, t = st.grid[cell.r]?.[cell.c];
+    if (t && t.kind === 'normal') {
+      t.kind = kind; st.undoStack = [];                      // skyvene så langt blir stående (Angre ville tatt spesialen bort igjen)
+      s.placeLeft--;
+      s.board.setState(st); ui.updateHud(st); audio.star?.(1);
+      try { const p = s.board.cellCenter(cell.r, cell.c); s.fx.sparkle?.(p.x, p.y, ['#fff6c2', '#f4a72c'], 14, { power: .6 }); } catch (e) {}
+      announce(`${SPECIAL_NAME[kind]} placed.`);
+    }
+  }
+  paintRehearsal(s);
+}
+// etter hver runde: nye oppskrifter inn i Combo Book (bare de som mangler – ingen tellere pumpes opp her)
+function rehearsalRound(s, before) {
+  const was = before.stats?.combosSeen || {}, now = s.state.stats?.combosSeen || {}, add = {};
+  for (const k of Object.keys(now)) if ((now[k] | 0) > (was[k] | 0) && !((ui.data?.combosSeen?.[k] | 0) > 0)) add[k] = 1;
+  s.placeLeft = REH_MAX;
+  if (!Object.keys(add).length || typeof store.recordCombos !== 'function' || !ui.data) return;
+  try {
+    const got = store.recordCombos(ui.data, add) || []; saveData();
+    const names = Object.keys(add).map(k => store.COMBO_NAMES?.[k] || k);
+    if (got.length || names.length) later(s, () => { ui.toast?.(`New in the Combo Book: ${names.join(', ')}!`, 3400); audio.friend?.(2); }, 1200);
+  } catch (e) { console.warn(e); }
+}
 const starsOf = st => { try { return engine.starsFor(st); } catch (e) { return 0; } };
 
+// -> true når noe ble angret
 function undoMove() {
-  const s = session; if (!s || s.running || s.board.busy) return;
+  const s = session; if (!s || s.running || s.board.busy) return false;
   // pass 7: Tour-vri «No Undo, +1 slide» – si det vennlig i stedet for å gjøre ingenting
-  if (s.level.noUndo || s.state.level?.noUndo) { try { ui.toast?.('No Undo at this stop – you got an extra slide instead!', 2400); } catch (e) {} return; }
+  if (s.level.noUndo || s.state.level?.noUndo) { try { ui.toast?.('No Undo at this stop – you got an extra slide instead!', 2400); } catch (e) {} return false; }
   s.board.finishDrag?.();
+  if (!engine.canUndo(s.state)) return false;
   if (!s.board.undo()) { engine.undo(s.state) && s.board.setState(s.state); }
   // angret hammer/stokking: hjelpemiddelet kommer tilbake
   const lu = s.state.lastUndo;
   if (lu && (lu.kind === 'hammer' || lu.kind === 'shuffle') && !lu.refunded) {
     lu.refunded = true;
-    try { if (typeof store.addBooster === 'function' && ui.data) { store.addBooster(ui.data, lu.kind, 1); store.save(ui.data); } ui.setBusy?.(false, s.state); } catch (e) { console.warn(e); }
+    try { if (typeof store.addBooster === 'function' && ui.data) { store.addBooster(ui.data, lu.kind, 1); saveData(); }
+      spend(s, lu.kind, -1);
+      if (!saveRunNow(s) && s.wrote) clearRunOf(s.level);          // hjelpemiddelet er tilbake: det lagrede brettet må også være det
+      ui.setBusy?.(false, s.state); } catch (e) { console.warn(e); }
+    if (lu.kind === 'hammer') { s.hammerRares.clear(); s.pipDone = null; }
     hint(s, lu.kind === 'hammer' ? 'Hammer undone – you got it back' : 'Shuffle undone – you got it back', 2000, { kind: 'info' });
   }
   // hint + angre (bugs #3): den viste hånda / «Now this one!» hører til et skyv som nå er angret – fjern begge.
@@ -1350,12 +1713,13 @@ function undoMove() {
   if (s.hinted || s.hintKind === 'hint' || s.board.hinting) { s.hinted = null; try { s.board.hideHint?.(); } catch (e) {} if (s.hintKind === 'hint') hint(s, null); }
   // angret hammer på bursdagsbarnet: festhatten tilbake
   if (s.bdayHammered && !s.bdayDone && s.birthday && lu && lu.kind === 'hammer') { s.bdayHammered = false; try { s.board.setBirthday?.(s.birthday); } catch (e) {} }
-  if (s.friend && s.friend.done && lu && lu.kind === 'hammer') { try { s.board.setFriend?.(s.friend); } catch (e) {} }
+  if (s.friend && !s.friend.done && lu && lu.kind === 'hammer') { try { s.board.setFriend?.({ ...s.friend, tileId: s.friend.id }); } catch (e) {} }
   audio.whoosh?.();
   ui.updateHud(s.state);
   updateCoach(s);
   armAutoHint(s);
   try { undoQuip(s); } catch (e) { console.warn(e); }
+  return true;
 }
 
 // ---- hjelpemidler
@@ -1375,15 +1739,17 @@ async function playExtra(s, events) {
 }
 async function useBooster(kind) {
   const s = session;
-  if (!s || s.state.over || s.level.daily) return;
+  if (!s || s.state.over || s.level.daily || s.level.rehearsal) return;
   if (kind === 'hammer' && s.board.picking) { s.board.cancelPick(); return; }   // nytt trykk avbryter
   if (s.running || s.board.busy) return;
-  if (ui.boosterCount(kind) <= 0) { ui.toast(`None left. Earn more from chests (every ${(+store.CHEST_EVERY | 0) || 10}th star).`, 3200); return; }
+  if (ui.boosterCount(kind) <= 0) { ui.toast(`None left. Earn more from chests (every ${(+store.CHEST_EVERY | 0) || 15}th star).`, 3200); return; }
+  if (kind === 'round') { ui.toast('+1 Round waits in your bag. You can use it if you run out of rounds.', 3000); return; }
   s.board.finishDrag?.();
   if (kind === 'plus') {
     if (!engine.canUseBooster(s.state, 'plus')) { ui.toast('Max three extra slides per round.'); return; }
     if (!ui.spendBooster('plus')) return;
     engine.addMove(s.state);
+    spend(s, 'plus'); saveRunNow(s);
     audio.star?.(1); vibrate(12);
     ui.updateHud(s.state);
     ui.toast('+1 slide this round');
@@ -1404,6 +1770,7 @@ async function useBooster(kind) {
     if (!res) return;
     if (s.birthday && !s.bdayDone && hitId === s.birthday.id) later(s, () => birthdayRescued(s, { name: s.birthday.name, hammer: true }), 700);
     ui.spendBooster('hammer');
+    spend(s, 'hammer'); saveRunNow(s);
     s.hammering = true;                       // bursdag/venn: hammeren teller ikke som redning
     try { await playExtra(s, res.events); } finally { s.hammering = false; }
     return;
@@ -1412,6 +1779,7 @@ async function useBooster(kind) {
     const res = engine.shuffleBoard(s.state, { undoable: true });
     if (!res) return;
     ui.spendBooster('shuffle');
+    spend(s, 'shuffle'); saveRunNow(s);
     await playExtra(s, res.events);
   }
 }
@@ -1444,10 +1812,19 @@ const ui = createUI(root, {
   // pass 7 (idé #27): er det spillerens bursdag i dag? (C2: byfest, C1: hilsen)
   playerBirthday: () => playerBirthdayToday(),
   startLevel,
+  // pass 8: spillet som pågår, øvingsscenen, og musikken en bane får (introen starter den samme låta)
+  savedRun: savedRunInfo,
+  resumeRun,
+  // forlate spillet uten spørsmål når brettet kan hentes fram igjen (eller når det ikke er noe å miste)
+  canResume() { const s = session; if (!s || s.level.rehearsal || !s.played || s.recorded) return true; if (saveRunNow(s)) return true; const r = storedRun(); return !!r && isRunOf(r, s.level); },
+  startRehearsal,
+  rehearsalKinds,
+  moodFor: level => ({ mood: moodFor(level), section: sectionFor(level, level && level.rehearsal ? 0 : nextAttempt(level)) }),
   onRun: runRound,
   onUndo: undoMove,
   onBooster: useBooster,
   onLeaveGame() {
+    try { leaveSession(session); } catch (e) { console.warn(e); }
     endSession();
     // tilbake til menyene: hjemmemusikken (med mindre ui allerede har valgt f.eks. 'town')
     setTimeout(() => { try { if (!session && GAME_MOODS.has(audio.music?.mood?.())) audio.music.set('home'); } catch (e) {} }, 0);
@@ -1467,4 +1844,4 @@ musicSettings();
 try { if (!audio.music?.mood?.()) audio.music?.set?.('home'); } catch (e) {}
 
 // for testing i konsollen
-window.__skyv = { engine, ui, get session() { return session; }, audio, wait, lines: LINES_API, startLevel };
+window.__skyv = { engine, ui, get session() { return session; }, audio, wait, lines: LINES_API, startLevel, resumeRun, startRehearsal, saveRun: () => session && saveRunNow(session) };

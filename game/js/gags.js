@@ -564,6 +564,8 @@ export const COMMENT_SHARED = {
 export const COMMENT_OWN = {
   'Mayor Puff': {
     start: ['As mayor, I approve of this level.', 'I have prepared a short speech. It’s eleven pages.', 'Citizens! Slide responsibly.', 'I hereby declare this level … open!'],
+    perfect: ['Perfect! I had nothing to do with it. I’ll mention that I did.', 'A perfect round! Somebody fetch the good ribbon.'],
+    bigRound: ['So many new citizens! I’ll need a bigger speech.', 'The town hall is running out of name tags!'],
     combo: ['A super combo! I declare a holiday!', 'This calls for a statue. Of me, watching it.', 'Put it in the town charter!'],
     cascade: ['Order! Order! … Oh, never mind, keep going!', 'Like my speeches – it just keeps going!', 'I did not approve this many falls. I love it.'],
     chain: ['Holding hands? Very civic.', 'A chain! Like my mayoral chain, but friendlier.'],
@@ -580,12 +582,14 @@ export const COMMENT_OWN = {
   },
   'Granny Knit': {
     start: ['Off you go, dear. Wrap up warm.', 'Mind the slides, dear, they’re slippery.', 'I’ll knit while you play. Don’t mind the clicking.', 'Have you eaten? You look peckish. Play first.'],
+    perfect: ['Not a loose thread, dear.', 'Neat as a new pair of socks.'],
+    bigRound: ['So many of them! I’ll need more wool.', 'What a crowd, dear. Hats for everyone!'],
     combo: ['Oh my! My knitting flew off!', 'Goodness! I dropped forty stitches!', 'Now that’s a pattern I’ve never seen!'],
-    cascade: ['Like a dropped ball of yarn!', 'Tumbling like my grandchildren down the stairs.', 'Oh, they do keep coming, don’t they?'],
+    cascade: ['Like a dropped ball of yarn!', 'Tumbling like kittens in a wool basket!', 'Oh, they do keep coming, don’t they?'],
     chain: ['Holding hands – just like we did at the dances.', 'A lovely chain. Like crochet!'],
     specials: ['Such fancy ones! Do they need scarves?', 'Oh, those special ones are dressed for a party.'],
     goal: ['Well done, dear. Have a biscuit.', 'That one’s finished – like a good sock.'],
-    last: ['Last round, dear. No rushing.', 'Last round. I’ve got tea ready either way.', 'Final row – just like knitting. Steady hands.'],
+    last: ['Last round, dear. No rushing.', 'Last round. I’ve got tea ready either way.', 'Last row, dear. Steady hands.'],
     quiet: ['Take your time. Patterns need patience.', 'Hmm, a knotty one. Unpick it slowly.'],
     winQuick: ['Done already? Your tea isn’t even cool!', 'Quick as a knitting needle, you are.'],
     winClose: ['Oh, my heart! Just in time, dear.', 'Phew. I nearly dropped a stitch.'],
@@ -596,8 +600,10 @@ export const COMMENT_OWN = {
   },
   'Baker Bun': {
     start: ['Nobody tell me about the cream puffs.', 'Ovens are hot, figures are ready!', 'I’ve baked a lucky bun for this one.', 'Let’s cook up something sweet!'],
+    perfect: ['Not a crumb left over!', 'Weighed, measured, perfect!'],
+    bigRound: ['That’s a full tray of friends!', 'They’ll all want buns. I’d better get baking!'],
     combo: ['Hot out of the oven!', 'That combo rose like a soufflé!', 'Chef’s kiss! Mwah!'],
-    cascade: ['That rose like a soufflé!', 'Like flour everywhere! Delicious chaos!', 'Layers on layers – like a good croissant!'],
+    cascade: ['Oh, the whole tray is sliding!', 'Like flour everywhere! Delicious chaos!', 'Layers on layers – like a good croissant!'],
     chain: ['Linked like a string of sausages!', 'Holding hands – like a pretzel!'],
     specials: ['Specials of the day!', 'Fresh specials! Get them while they’re hot!'],
     goal: ['Done! Like a perfect crust.', 'Out of the oven and onto the shelf!'],
@@ -605,15 +611,17 @@ export const COMMENT_OWN = {
     quiet: ['Let the dough rest. Then slide.', 'Hmm. A recipe needs thinking.'],
     winQuick: ['Done before the buns were! Impressive.', 'Quick bake! Golden brown!'],
     winClose: ['Pulled out just before it burned!', 'Phew – saved the batch!'],
-    winMid: ['Baked to perfection!', 'Well done – the medium-well kind!'],
+    winMid: ['Baked to perfection!', 'Golden on the outside, brilliant on the inside!'],
     lossNear: ['Nearly baked! A few more minutes, next time.', 'So close! The dough just needs another go.'],
     lossSad: ['Bit of a flop. Even soufflés fall.', 'Burnt that one. Fresh batch?'],
     hint: ['Secret recipe, just for you:', 'Here’s the baker’s tip:'],
   },
   'Tilly the Builder': {
     start: ['Hard hats on, everyone!', 'Measure twice, slide once!', 'Let’s build something great!', 'Tools ready. Figures ready. Go!'],
+    perfect: ['Every nail used. Every single one.', 'Perfectly level. I checked.'],
+    bigRound: ['We’re going to need a bigger house!', 'So many! I’ll fetch the long benches.'],
     combo: ['Now that’s solid work!', 'Load-bearing combo! Structurally sound!', 'I couldn’t have built that better myself!'],
-    cascade: ['Like dominoes – beautiful!', 'Collapse in a good way!', 'Controlled demolition! My favourite!'],
+    cascade: ['Like dominoes – beautiful!', 'Falling down – on purpose!', 'Controlled demolition! My favourite!'],
     chain: ['A solid chain! Strong as steel.', 'Linked up like scaffolding!'],
     specials: ['Specialist crew on site!', 'The experts have arrived!'],
     goal: ['Job done! Next job!', 'Built! Signed off!'],
@@ -628,6 +636,8 @@ export const COMMENT_OWN = {
   },
   'Ringmaster Rollo': {
     start: ['Roll up, roll up!', 'Ladies and gentlemen … the main event!', 'Under the big top: YOU!', 'The show must go on – starting now!'],
+    perfect: ['Flawless! I’ll be charging extra for that one.', 'Not one foot wrong! Bravo!'],
+    bigRound: ['Standing room only tonight!', 'A full house! I love a full house!'],
     combo: ['The crowd goes WILD!', 'Bravo! Encore! ENCORE!', 'That trick belongs in my circus!'],
     cascade: ['A flying trapeze of figures!', 'Hold on to your hats!', 'And the crowd gasps!'],
     chain: ['A human pyramid – sideways!', 'The famous holding-hands act!'],
@@ -644,6 +654,8 @@ export const COMMENT_OWN = {
   },
   'Lamplighter Lou': {
     start: ['Lamps are lit. Ready when you are.', 'Evening, friend. Let’s light it up.', 'I’ll keep a lamp on for you.', 'Nice and steady. Here we go.'],
+    perfect: ['Every lamp lit. Not one match wasted.', 'Steady as a flame. Perfect.'],
+    bigRound: ['So many faces in the light tonight.', 'I’ll leave the lamps on for all of them.'],
     combo: ['Now THAT lights up the evening.', 'Brighter than every lamp in town!', 'Fireworks without the fire!'],
     cascade: ['One lamp lights the next …', 'Like lamps going on down the street.', 'Glowing all the way down!'],
     chain: ['A string of lights!', 'Linked like fairy lights. Lovely.'],
@@ -661,7 +673,9 @@ export const COMMENT_OWN = {
 };
 export const TOWNSFOLK6 = Object.keys(COMMENT_OWN);
 export function commentLine(kind, who, seed = 0, vars) {
-  const own = COMMENT_OWN[who]?.[kind] || [], arr = [...own, ...(COMMENT_SHARED[kind] || [])];
+  // pass 8: figurens egne, ubrukte linjer først, så de felles – ellers fikk Tilly «textbook» og Granny «VIPs»
+  const own = COMMENT_OWN[who]?.[kind] || [], left = own.filter(l => !usedLines6.has(l));
+  const arr = left.length ? left : [...own, ...(COMMENT_SHARED[kind] || [])];
   return arr.length ? fill(freshLine(arr, seed), vars) : '';
 }
 export function lineCount() {
@@ -834,16 +848,40 @@ export const EXTRA_LINES = {
   postmanSay: ['Special delivery!', 'Sign here, please!', 'Parcel for you!', 'Express post!', 'Mind the bike!'],
   // Tour: vri på stoppet
   twist: ['Twist of the stop: {twist}!', 'Today’s twist: {twist}. Keep your hat on!', 'This stop has a twist: {twist}.'],
+  // pass 8: Mayor Puff blir avbrutt av det første skyvet (main: mayorSpeech)
+  mayorCut: ['Dear citizens, on this historic occa–', 'My friends, page one of forty: when I was a young ma–', 'It is with great pleasure that I hereby anno–'],
+  mayorCutAfter: ['… I’ll start again later.', '… fine. The short version: hooray.', '… nobody ever hears page two.'],
+  // pass 8: gratis hjelp etter tre tap, og et puff når to runder på rad ikke rører målene
+  helpLifter: ['Tricky one! Here’s a Lifter to get you going.', 'The town sent a Lifter to help. No charge!', 'A free Lifter, with love from the town.'],
   // svimmel (rad/kolonne dratt rundt 3+ ganger)
-  dizzy: ['Whoa … again!', 'The board is spinning!', 'Which way is up?', 'I need a sit down.', 'Wheee … urp.', 'Again! No – wait – no!', 'My hood is on backwards!', 'Stop the ride, I want to get off!'],
+  dizzy: ['Whoa … again!', 'The board is spinning!', 'Which way is up?', 'I need a sit-down.', 'Wheee … urp.', 'Again! No – wait – no!', 'My hood is on backwards!', 'Stop the ride, I want to get off!'],
   dizzySneeze: ['Aaa … CHOO!', 'Ah … ah … ACHOO!', 'Sorry – dizzy sneeze!'],
   // ivrige siste figurer (engine state.eager / hop)
   eagerIntro: ['The last ones are eager! They’ll hop into any match right next to them.'],
   eagerHop: ['Wait for me!', 'Me too! Me too!', 'Coming!', 'Hop!', 'Don’t leave without me!'],
   // spillerens bursdag (store.isPlayerBirthday)
   playerBdayGreet: ['Happy birthday! The whole town is wearing party hats today.', 'It’s your birthday! Cake in the square after this level.', 'Happy birthday to you! Even the guards are smiling today.', 'Birthday alert! Everybody, party hats ON.'],
-  playerBdayRollo: ['It’s your birthday, so … fine. The record is yours today. Happy birthday!', 'A birthday present from the Ringmaster: my record. Don’t get used to it!', 'Happy birthday! I concede. Just today. Just this once.'],
+  playerBdayRollo: ['It’s your birthday, so … fine. The record is yours today. Happy birthday!', 'My record, gift-wrapped. Don’t get used to it!', 'Happy birthday! I concede. Just today. Just this once.'],
 };
+// pass 8: ett puff mot målet når to runder på rad ikke har flyttet noe mål (main: nudge). Nøkkel = måltype.
+export const NUDGE = {
+  chain: 'Tip: a chain needs two colours matched end to end – line up two groups that touch.',
+  link: 'Tip: figures hold hands when two matches of different colours touch. Line them up end to end.',
+  square: 'Tip: a square is four of one colour in a 2×2 block. Look for three that already sit together.',
+  special: 'Tip: four in a line or more makes a special figure. Look for three with one gap.',
+  combo: 'Tip: slide two special figures next to each other for a super combo.',
+  wake: 'Tip: match right next to the sleepers to wake them.',
+  crate: 'Tip: match right next to a crate to smash it.',
+  paint: 'Tip: squares are chalked where you make matches – aim for the bare spots.',
+  home: 'Tip: travellers go home at the bottom row. Slide their column down.',
+  guard: 'Tip: match right next to a guard to send him off.',
+  umbrella: 'Tip: put a figure with an umbrella into a match to pop it.',
+  snow: 'Tip: match on top of the snow to clear it.',
+  snowman: 'Tip: match right next to a snowman to melt him.',
+  pip: 'Tip: watch Pip’s arrow, and match next to the spot he hops to.',
+  rescue: 'Tip: matches of the goal’s colour count most right now.',
+};
+export const nudgeLine = type => NUDGE[type] || '';
 export function extraLine(kind, seed = 0, vars) {
   const arr = EXTRA_LINES[kind];
   return arr && arr.length ? fill(freshLine(arr, seed), vars) : '';

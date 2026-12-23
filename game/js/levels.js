@@ -9,6 +9,8 @@
 // `noSpecials: true` = motoren lager ingen spesialfigurer (og ingen Festparade) – kapittel 1–2, før de introduseres.
 // `tutorial: [{text, axis, idx, steps}]` = guidede skyv på et fast brett (bane 1–3 og kjede-opplæringen). Hvert trinn er
 // et lovlig skyv; etter siste trinn gir «Done» et treff (sjekkes i levels.verify.mjs). steps > 0 = høyre/ned.
+// `specials: [...]` (pass 8) = bare disse spesialfigurene kan dannes på banen (engine.specialKindFor): de læres én om gangen –
+// Lifter bane 4–5, + Acrobat 6–7, + Conductor 8–11, Circus fra bane 12, Postmann fra bane 22 (`postman`).
 // `teach` sier hva som er nytt (baneintroen viser det): 'shift' | 'match' | 'long' | 'cascade' | 'unused' | 'square' |
 // 'chain' | 'bearer' | 'acrobat' | 'conductor' | 'circus' | 'sleep' | 'stubborn' | 'crate' | 'door' | 'mix' |
 // 'paint' | 'home' | 'umbrella' | 'bank' | 'void' | 'guard' (kapittel 9–10) | 'snow' | 'snowman' (kapittel 11).
@@ -52,6 +54,7 @@ export const CHAPTERS = [
     story: [
       { who: 'Mayor Puff', text: 'The stubborn ones finally agreed on something: they want a carousel.' },
       { who: 'Ringmaster Rollo', text: 'Round and round – it is basically a very slow circus.' },
+      { who: 'Lamplighter Lou', text: 'There’s a road past the last lamp, to the seaside. Pack a hood – the Tour is open!' },
     ] },
   { id: 6, name: 'Crates', intro: 'Crates lock their row and column until smashed.',
     story: [
@@ -77,8 +80,8 @@ export const CHAPTERS = [
   { id: 10, name: 'Odd Shapes', intro: 'Boards with holes in them, and guards who block whole rows.',
     story: [
       { who: 'Mayor Puff', text: 'Even the guards are smiling. The town is complete – almost.' },
-      { who: 'Ringmaster Rollo', text: 'Every town needs a Festival Stage. And every stage needs a Tour!' },
-      { who: 'Lamplighter Lou', text: 'Pack your hoods, everyone. The road is calling.' },
+      { who: 'Ringmaster Rollo', text: 'Every town needs a Festival Stage. And our Tour needs a longer road!' },
+      { who: 'Lamplighter Lou', text: 'Past the seaside, the road goes on and on. I checked. My feet hurt.' },
     ] },
   { id: 11, name: 'Snow Day', intro: 'Snow covers the town! Match on snowy squares to clear them, and melt the snowmen.', winter: true,
     story: [
@@ -139,12 +142,12 @@ export const LEVELS = [
       { text: 'Slide this column down one step: four blues in a row!', axis: 'col', idx: 2, steps: 1 },
       { text: 'One slide left! Move this row one step right: two more matches.', axis: 'row', idx: 1, steps: 1 },
     ],
-    goals: [{ type: 'score', n: 1500 }], starRounds: [4, 3],
+    goals: [{ type: 'score', n: 1400 }], starRounds: [4, 3],
   },
   {
-    id: 4, chapter: 1, name: 'The Lifter', teach: 'bearer', noStreakBonus: true,
+    id: 4, chapter: 1, name: 'The Lifter', specials: ['bearer'], teach: 'bearer', noStreakBonus: true,
     intro: 'Four in a row becomes the Lifter. When he joins a new match, he carries his whole column away!',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'baereren',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'baereren',
     layout: [
       '. . . . . .',
       '. . 1 . . .',
@@ -153,18 +156,18 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'special', n: 9 }], starRounds: [4, 2],
+    goals: [{ type: 'special', n: 11 }], starRounds: [4, 3],
   },
   {
-    id: 5, chapter: 1, name: 'One Big Slide', teach: 'long',
+    id: 5, chapter: 1, name: 'One Big Slide', specials: ['bearer'], teach: 'long',
     intro: 'Just one slide per round here – but it can go up to three steps. Pick it well!',
     N: 6, C: 4, moves: 1, maxLen: 3, rounds: 7, seed: 'kombo-1',
-    goals: [{ type: 'rescue', color: 3, n: 17 }], starRounds: [4, 3],
+    goals: [{ type: 'rescue', color: 3, n: 18 }], starRounds: [5, 4],
   },
 
   // ------------------------------------------------------------------ 2 Kvadrater og spesialer
   {
-    id: 6, chapter: 2, name: 'The Acrobat', teach: 'acrobat', noStreakBonus: true,
+    id: 6, chapter: 2, name: 'The Acrobat', specials: ['bearer', 'acrobat'], teach: 'acrobat', noStreakBonus: true,
     intro: 'Four alike in a square (2×2) is a match too – and it becomes the Acrobat. When she joins a match, she flips across and clears her whole row!',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'firkanten-v1',
     layout: [
@@ -175,17 +178,17 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'square', n: 9 }], starRounds: [5, 4],
+    goals: [{ type: 'square', n: 10 }], starRounds: [5, 4],
   },
   {
-    id: 7, chapter: 2, name: 'Save Your Slides', teach: 'unused',
+    id: 7, chapter: 2, name: 'Save Your Slides', specials: ['bearer', 'acrobat'], teach: 'unused',
     intro: 'Unused slides are worth 50 points each. Use them all, with a match for every slide, and the round is perfect: +100!',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'spar-skyv-v4',
-    goals: [{ type: 'score', n: 3200 }], starRounds: [5, 4],
+    goals: [{ type: 'score', n: 3000 }], starRounds: [5, 4],
   },
   {
-    id: 8, chapter: 2, name: 'The Conductor', teach: 'conductor', noStreakBonus: true,
-    intro: 'Five in a row becomes the Conductor. When he joins a match, he takes everyone of his color along! One long slide per round – up to four steps.',
+    id: 8, chapter: 2, name: 'The Conductor', specials: ['bearer', 'acrobat', 'conductor'], teach: 'conductor', noStreakBonus: true,
+    intro: 'Five in a row becomes the Conductor. When he joins a match, everyone in the same hood colour comes along! One long slide per round – up to four steps.',
     N: 7, C: 5, moves: 1, maxLen: 4, rounds: 8, seed: 'dirigenten-v3',
     layout: [
       '. . . . . . .',
@@ -199,7 +202,7 @@ export const LEVELS = [
     goals: [{ type: 'rescue', color: 2, n: 22 }], starRounds: [7, 5],
   },
   {
-    id: 9, chapter: 2, name: 'The Plaza', hard: true, teach: 'square',
+    id: 9, chapter: 2, name: 'The Plaza', specials: ['bearer', 'acrobat', 'conductor'], hard: true, teach: 'square',
     intro: 'Two long slides per round – up to three steps each. The bigger the square, the bigger the bonus!',
     N: 7, C: 4, moves: 2, maxLen: 3, rounds: 6, seed: 'torget',
     goals: [{ type: 'square', n: 9 }, { type: 'rescue', color: 1, n: 31 }], starRounds: [5, 4],
@@ -207,8 +210,8 @@ export const LEVELS = [
 
   // ------------------------------------------------------------------ 3 Kjeder og sirkus
   {
-    id: 10, chapter: 3, name: 'Hand in Hand', teach: 'chain', hintAfterTutorial: true,
-    intro: 'Two matches of different colors end to end in the same line hold hands: a chain! Every figure holding hands counts. Line up both before you tap “Done”.',
+    id: 10, chapter: 3, name: 'Hand in Hand', specials: ['bearer', 'acrobat', 'conductor'], teach: 'chain', hintAfterTutorial: true,
+    intro: 'Two matches in different colours, end to end in one line, hold hands: a chain! Everyone holding hands counts.',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 9, seed: 'hand-i-hand',
     layout: [
       '0 3 2 2 3 2',
@@ -222,13 +225,13 @@ export const LEVELS = [
       { text: 'Slide this column down one step: three reds.', axis: 'col', idx: 2, steps: 1 },
       { text: 'Now slide this column up: three yellows join hands with the reds!', axis: 'col', idx: 5, steps: -1 },
     ],
-    goals: [{ type: 'link', n: 18 }], starRounds: [4, 2],
+    goals: [{ type: 'link', n: 20 }], starRounds: [4, 2],
   },
   {
-    id: 11, chapter: 3, name: 'Conga Line', teach: 'chain',
-    intro: 'Four short slides per round – one step each. Line up two colors end to end before you tap “Done”. Every figure in a chain joins the conga!',
+    id: 11, chapter: 3, name: 'Conga Line', specials: ['bearer', 'acrobat', 'conductor'], teach: 'chain',
+    intro: 'Four short slides per round – one step each. Line up two colours end to end before you tap “Done”. Every figure in a chain joins the conga!',
     N: 6, C: 4, moves: 4, maxLen: 1, rounds: 9, seed: 'langdans-v4',
-    goals: [{ type: 'link', n: 25 }], starRounds: [3, 2],
+    goals: [{ type: 'link', n: 27 }], starRounds: [3, 2],
   },
   {
     id: 12, chapter: 3, name: 'Circus!', teach: 'circus', noStreakBonus: true,
@@ -275,7 +278,7 @@ export const LEVELS = [
       '. . . . 0z .',
       '. . . . . .',
     ],
-    goals: [{ type: 'wake', n: 4 }, { type: 'rescue', color: 0, n: 22 }], starRounds: [4, 3],
+    goals: [{ type: 'wake', n: 4 }, { type: 'rescue', color: 0, n: 23 }], starRounds: [4, 3],
   },
   {
     id: 15, chapter: 4, name: 'Rise and Shine', teach: 'sleep',
@@ -325,7 +328,7 @@ export const LEVELS = [
   },
   {
     id: 18, chapter: 5, name: 'Mule Gang', teach: 'pip',
-    intro: 'A gang of mules in the middle – and Pip the Mischief Kid in the striped hood! Every round he swaps places with a neighbour (the arrow shows where). Match right next to him twice to catch him. Five short slides per round.',
+    intro: 'A gang of mules in the middle – and Pip, the Mischief Kid! He swaps places every round; the arrow shows where. Match next to him twice to catch him.',
     N: 7, C: 5, moves: 5, maxLen: 1, rounds: 10, seed: 'stabukker',
     layout: [
       '. . . . . . .',
@@ -403,7 +406,7 @@ export const LEVELS = [
   {
     id: 23, chapter: 6, name: 'Locked In', hard: true, teach: 'crate',
     intro: 'Nine crates lock almost everything. Two long slides per round – start with the few lines you can slide.',
-    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 7, seed: 'last-inne',
+    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 7, seed: 'last-inne-e5',
     layout: [
       '. . . . . . .',
       '. 0k . 2k . 1k .',
@@ -413,7 +416,7 @@ export const LEVELS = [
       '. 2k . 1k . 3k .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 22 }], starRounds: [6, 5],
+    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 25 }], starRounds: [6, 5],
   },
 
   // ------------------------------------------------------------------ 7 Dører
@@ -425,7 +428,7 @@ export const LEVELS = [
     goals: [{ type: 'rescue', color: 2, n: 19 }], starRounds: [4, 3],
   },
   {
-    id: 25, chapter: 7, name: 'Drafty', teach: 'door',
+    id: 25, chapter: 7, name: 'Draughty', teach: 'door',
     intro: 'Doors every which way. Bring in new figures and rescue the yellows. One long slide per round!',
     N: 7, C: 5, moves: 1, maxLen: 4, rounds: 6, seed: 'gjennomtrekk',
     doors: { rows: [1, 5], cols: [3] },
@@ -445,14 +448,14 @@ export const LEVELS = [
       '. 2z . . . 4z .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 5 }, { type: 'link', n: 20 }], starRounds: [3, 2],
+    goals: [{ type: 'wake', n: 4 }, { type: 'link', n: 21 }], starRounds: [3, 2],
   },
 
   // ------------------------------------------------------------------ 8 Alt sammen
   {
     id: 27, chapter: 8, name: 'Carnival', teach: 'mix',
     intro: 'Sleepers, stubborn ones, crates – and Pip is back, swapping places all over the carnival. Here we go!',
-    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 9, seed: 'karneval',
+    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 9, seed: 'karneval-e3',
     layout: [
       '. . . p . . .',
       '. 2z . 0k . 0s .',
@@ -483,7 +486,7 @@ export const LEVELS = [
   },
   {
     id: 29, chapter: 8, name: 'Circus Night', teach: 'mix',
-    intro: 'Six colors and a circus in every corner. Four slides per round – make special figures and let them pop!',
+    intro: 'Six colours and a circus in every corner. Four slides per round – make special figures and let them pop!',
     N: 8, C: 6, moves: 4, maxLen: 2, rounds: 6, seed: 'sirkusnatt',
     layout: [
       '5C . . . . . . 1C',
@@ -500,7 +503,7 @@ export const LEVELS = [
   {
     id: 30, chapter: 8, name: 'The Finale', hard: true, teach: 'mix',
     intro: 'Everything at once: crates, doors, sleepers and stubborn ones. Show the town what you’ve got!',
-    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 9, seed: 'finalen',
+    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 9, seed: 'finalen-e9',
     doors: { rows: [], cols: [0, 7] },
     layout: [
       '. . . . . . . .',
@@ -512,7 +515,7 @@ export const LEVELS = [
       '. 4z . . . . 2z .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 35 }], starRounds: [8, 6],
+    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 36 }], starRounds: [8, 7],
   },
   // ------------------------------------------------------------------ 9 Ute på tur (paint, home, umbrella, bank)
   {
@@ -575,18 +578,18 @@ export const LEVELS = [
   {
     id: 36, chapter: 9, name: 'Parade Route', hard: true, teach: 'mix',
     intro: 'Chalk the whole parade route while the travellers march home. Save slides for the big moments!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'paraderuta-d1', bank: 2,
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'paraderuta-e7', bank: 2,
     layout: [
       '. h . . . h .',
       '. . . . . . .',
       '. . u . u . .',
-      '. . . . . . .',
+      '. s . . . s .',
       '. . u . u . .',
       '. . . . . . .',
       '. . . . . . .',
     ],
     travellers: { max: 2, total: 4 },
-    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [6, 5],
   },
 
   // ------------------------------------------------------------------ 10 Rare former (void, guard, mix)
@@ -623,7 +626,7 @@ export const LEVELS = [
   },
   {
     id: 39, chapter: 10, name: 'On Guard', teach: 'guard',
-    intro: 'Guards block their whole row (columns still slide). Make a match right next to a guard and off he goes! And look who sneaked past the guards: Pip.',
+    intro: 'Guards block their whole row. Make a match right next to a guard and off he goes! And look who sneaked past them: Pip.',
     N: 7, C: 5, moves: 2, maxLen: 3, rounds: 8, seed: 'vaktpost',
     layout: [
       '. . . . . . .',
@@ -639,7 +642,7 @@ export const LEVELS = [
   {
     id: 40, chapter: 10, name: 'Hourglass', teach: 'void',
     intro: 'A narrow waist and a guard on duty. Two long slides per round – chalk the hourglass from top to bottom!',
-    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 7, seed: 'timeglass-v3',
+    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 7, seed: 'timeglass-e4',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -765,18 +768,18 @@ export const LEVELS = [
   {
     id: 48, chapter: 11, name: 'The Big Freeze', hard: true, teach: 'mix', winter: true,
     intro: 'Deep snow from wall to wall, snowmen everywhere and guards stamping their feet. Only two slides per round – make them count. The whole town is watching!',
-    N: 8, C: 5, moves: 2, maxLen: 3, rounds: 5, seed: 'storfrosten-v2-d1', bank: 1,
+    N: 8, C: 5, moves: 2, maxLen: 3, rounds: 5, seed: 'storfrosten-v2-e4', bank: 1,
     layout: [
       '. . . . . . . .',
-      '. m .* .* .* .* m .',
-      '. .* .** .** .** .** .* .',
-      '. g .** . . .** . .',
-      '. . .** . . .** g .',
-      '. .* .** .** .** .** .* .',
-      '. m .* .* .* .* m .',
+      '. m . . . . m .',
+      '. .** .** .** .** .** .** .',
+      '. g .** .* .* .** . .',
+      '. . .** .* .* .** g .',
+      '. .** .** .** .** .** .** .',
+      '. m .** .** .** .** m .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [5, 4],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [4, 3],
   },
 ];
 // Pass 7: Postmannen finnes fra leksjonsbanen (POSTMAN_FROM) og ut (og i Touren); før den er P-formen en Akrobat som før.
@@ -813,19 +816,20 @@ export function dailyLevel(dateStr) {
 // Sjeldne figurer dukker av og til opp i påfyllet (engine.js, egen RNG-strøm). De matcher som en vanlig figur av sin
 // farge og havner i albumet når de reddes. `chapters` / `goal` sier hvor de kan dukke opp (engine.rarePoolFor):
 // en sjelden figur er med hvis banen er i ett av kapitlene ELLER har et mål av typen `goal`. Tour: alle.
+// says (pass 8) = figuren selv, i første person (kortet i byen viser det i anførselstegn)
 export const RARES = [
-  { id: 'gus', name: 'Grandpa Gus', title: 'Tells the longest stories', color: 2, chapters: [1, 2], look: 'grandpa', hint: 'Takes his walks in the first chapters' },
-  { id: 'bo', name: 'Baby Bo', title: 'Rides along in a carrier', color: 4, goal: 'wake', look: 'baby', hint: 'Often seen near sleepers' },
-  { id: 'twins', name: 'Tik & Tak', title: 'Always two of them', color: 1, goal: 'chain', look: 'twins', hint: 'Loves levels with chains' },
-  { id: 'pip', name: 'Chef Crumble', title: 'Bakes for the circus', color: 0, chapters: [3], look: 'chef', hint: 'Appears in chapter 3' },
-  { id: 'bea', name: 'Doc Bea', title: 'Makes house calls', color: 0, chapters: [4, 5], look: 'doctor', hint: 'Checks on sleepy and stubborn folks (chapters 4–5)' },
-  { id: 'spark', name: 'Spark', title: 'The town electrician', color: 1, goal: 'crate', look: 'helmet', hint: 'Shows up where crates are smashed' },
-  { id: 'wim', name: 'Captain Wim', title: 'Sails through every door', color: 3, chapters: [7], look: 'captain', hint: 'Appears in chapter 7' },
-  { id: 'max', name: 'DJ Max', title: 'Plays at every party', color: 4, chapters: [8], look: 'dj', hint: 'Appears at the big party (chapter 8)' },
-  { id: 'lulu', name: 'Lulu', title: 'Fastest skates in town', color: 3, chapters: [11], goal: 'home', look: 'skates', hint: 'Rolls with the travellers, skates on Snow Day' },
-  { id: 'rose', name: 'Nana Rose', title: 'Grows the flower garden', color: 5, goal: 'paint', look: 'flowerhat', hint: 'Likes chalked squares' },
-  { id: 'hops', name: 'Sir Hops', title: 'A gentleman with a monocle', color: 5, chapters: [9], goal: 'score', look: 'monocle', hint: 'Appears in chapter 9 and on points boards' },
-  { id: 'owl', name: 'Professor Owl', title: 'Knows every odd shape', color: 2, chapters: [10], goal: 'guard', look: 'professor', hint: 'Appears in chapter 10 and near guards' },
+  { id: 'gus', name: 'Grandpa Gus', title: 'Tells the longest stories', color: 2, chapters: [1, 2], look: 'grandpa', says: 'I tell the longest stories. This is the short version.', hint: 'Takes his walks in the first chapters' },
+  { id: 'bo', name: 'Baby Bo', title: 'Rides along in a carrier', color: 4, goal: 'wake', look: 'baby', says: 'Goo. (That means thank you.)', hint: 'Often seen near sleepers' },
+  { id: 'twins', name: 'Tik & Tak', title: 'Always two of them', color: 1, goal: 'chain', look: 'twins', says: 'There are two of us. No, wait – yes. Two.', hint: 'Loves levels with chains' },
+  { id: 'pip', name: 'Chef Crumble', title: 'Bakes for the circus', color: 0, chapters: [3], look: 'chef', says: 'I bake for the circus. The lions prefer éclairs.', hint: 'Appears in chapter 3' },
+  { id: 'bea', name: 'Doc Bea', title: 'Makes house calls', color: 0, chapters: [4, 5], look: 'doctor', says: 'I make house calls. Mostly for cake.', hint: 'Checks on sleepy and stubborn folks (chapters 4–5)' },
+  { id: 'spark', name: 'Spark', title: 'The town electrician', color: 1, goal: 'crate', look: 'helmet', says: 'I fixed the lamps. All but the one that hums.', hint: 'Shows up where crates are smashed' },
+  { id: 'wim', name: 'Captain Wim', title: 'Sails through every door', color: 3, chapters: [7], look: 'captain', says: 'I sail through every door. Knocking is for landlubbers.', hint: 'Appears in chapter 7' },
+  { id: 'max', name: 'DJ Max', title: 'Plays at every party', color: 4, chapters: [8], look: 'dj', says: 'I play at every party. Especially the ones I’m not invited to.', hint: 'Appears at the big party (chapter 8)' },
+  { id: 'lulu', name: 'Lulu', title: 'Fastest skates in town', color: 3, chapters: [11], goal: 'home', look: 'skates', says: 'I have the fastest skates in town. Stopping is still a work in progress.', hint: 'Rolls with the travellers, skates on Snow Day' },
+  { id: 'rose', name: 'Nana Rose', title: 'Grows the flower garden', color: 5, goal: 'paint', look: 'flowerhat', says: 'I grow the flower garden. The bees and I have an agreement.', hint: 'Likes chalked squares' },
+  { id: 'hops', name: 'Sir Hops', title: 'A gentleman with a monocle', color: 5, chapters: [9], goal: 'score', look: 'monocle', says: 'One simply must polish one’s monocle before a slide.', hint: 'Appears in chapter 9 and on points boards' },
+  { id: 'owl', name: 'Professor Owl', title: 'Knows every odd shape', color: 2, chapters: [10], goal: 'guard', look: 'professor', says: 'I know every odd shape. That cloud is a dodecahedron.', hint: 'Appears in chapter 10 and near guards' },
 ];
 
 // ------------------------------------------------------------------ pass 3: mestring (tre valgfrie oppgaver per bane)
@@ -887,10 +891,11 @@ function countMod(level, ch) {
   for (const row of level.layout ?? []) for (const tok of String(row).trim().split(/\s+/)) if (new RegExp(`^[0-9]?${ch}\\**$`).test(tok)) n++;
   return n;
 }
-export function masteryFor(level) {
-  if (!level || level.daily || level.noMastery) return [];
+// Hvilke oppgaver som passer en bane: {style, fit, feats, z, k, gd, sm, doorLines}
+function medalPools(level) {
   const goals = new Set((level.goals ?? []).map(g => g.type));
-  const sp = !level.noSpecials, cells = liveCells(level), rounds = level.rounds | 0, moves = level.moves | 0;
+  const can = k => !level.noSpecials && (!level.specials || level.specials.includes(k));
+  const sp = !level.noSpecials, rounds = level.rounds | 0, moves = level.moves | 0;
   const sr = level.starRounds;
   const style = ['noUndo'];
   if (rounds >= 6 && Array.isArray(sr) && rounds - 2 >= sr[1]) style.push('fastWin');
@@ -906,7 +911,8 @@ export function masteryFor(level) {
   if (doorLines > 0) fit.push('doorOut');
   if (sp && level.teach === 'combo') fit.push('combo2');
   const feats = [];
-  if (sp) feats.push('superCombo', 'conductor');
+  if (sp) feats.push('superCombo');
+  if (can('conductor')) feats.push('conductor');
   if (sp && !goals.has('special') && !goals.has('square')) feats.push('specials');   // ruter lager akrobater av seg selv
   if (sp && moves >= 2 && rounds >= 6 && !level.hard) feats.push('parade');            // toppbaner vinnes sjelden tidlig
   if (moves >= 4) feats.push('perfectRound');
@@ -914,14 +920,48 @@ export function masteryFor(level) {
   feats.push('bigRound');
   if (level.N >= 6 && (goals.has('square') || (level.C | 0) <= 4)) feats.push('squares3');
   if (!level.doors && !level.hard && !goals.has('home') && !goals.has('square') && !level.layout?.some(r => /[kg#]/.test(r))) feats.push(hashStr(`axis:${level.id}`) % 2 ? 'onlyRows' : 'onlyCols');
-  const r = rngOf(`mastery:${level.id}`);
-  const take = (list, n) => { const a = list.slice(), out = []; while (a.length && out.length < n) out.push(a.splice(r.int(a.length), 1)[0]); return out; };
-  const ids = [...take(style, 1), ...take(fit, 1)];
-  ids.push(...take(feats.filter(id => !ids.includes(id)), 3 - ids.length));
-  // pass 6: omkalibreringen endret runder/frø på noen baner; oppgavene der er låst til de gamle, så ingen mister medaljer
-  if (MASTERY_PIN[level.id]) ids.splice(0, ids.length, ...MASTERY_PIN[level.id]);
-  // reservefyll (skal ikke trengs): alltid nøyaktig tre
-  for (const id of ['noUndo', 'bigRound', 'fastWin']) if (ids.length < 3 && !ids.includes(id)) ids.push(id);
+  return { style, fit, feats, z, k, gd, sm, doorLines };
+}
+// Pass 8: oppgavene før pass 8, per bane og Tour-stopp 1–120 (bokstav = plass i MASTERY_IDS). store.carryMedals flytter en
+// medalje på en oppgave som er borte til oppgaven som overtok plassen. Skal aldri endres.
+export const V10_MEDALS = Object.fromEntries(('4:agi 5:aij 6:cis 7:agq 8:cgr 9:afi 10:adg 11:adg 12:ads 13:cit 14:aik 15:ahk 16:cfk 17:cfi 18:adj 19:cik 20:ajl 21:ahl 22:agl 23:cfl 24:adp 25:ajp 26:agp 27:cdk 28:cjl 29:cgk 30:cjp 31:adj 32:cdm 33:cir 34:cds 35:aem 36:cdm 37:chj 38:cfm 39:ajo 40:cfg 41:cms 42:afo 43:ais 44:adn 45:ajq 46:adn 47:cik 48:afn t1:cfi t2:adj t3:agk t4:cgh t5:cil t6:agi t7:cgl t8:agm t9:cgh t10:cfo t11:adh t12:ago t13:adg t14:cdj t15:cdf t16:cij t17:ajq t18:agi t19:cdk t20:agj t21:akr t22:agj t23:cgl t24:cms t25:ahp t26:agm t27:adi t28:aio t29:cds t30:adj t31:cdp t32:cgs t33:cdg t34:aei t35:cik t36:ade t37:ckq t38:cej t39:afl t40:cjm t41:agi t42:ajn t43:ain t44:adn t45:afn t46:agi t47:agn t48:anq t49:adn t50:cin t51:afs t52:adp t53:agn t54:cgp t55:cjl t56:aip t57:ajl t58:afm t59:adp t60:ago t61:ajr t62:ago t63:adf t64:cdi t65:afp t66:ces t67:agn t68:agj t69:cdk t70:cfg t71:cgk t72:agj t73:adn t74:afm t75:aip t76:adm t77:aeh t78:ago t79:anq t80:agj t81:adi t82:aiq t83:adj t84:adj t85:ajk t86:agj t87:ajn t88:cgq t89:cjl t90:cgm t91:cdl t92:cfm t93:agn t94:ado t95:cdg t96:ago t97:aep t98:cij t99:ajn t100:agi t101:adj t102:anr t103:ajn t104:aen t105:cgn t106:agi t107:aen t108:adn t109:agn t110:adn t111:cfp t112:ado t113:adn t114:aip t115:afg t116:cdp t117:cip t118:aip t119:adn t120:agi').split(' ').map(x => { const [k, v] = x.split(':'); return [k.replace('t', 'tour-'), [...v].map(c => MASTERY_IDS[c.charCodeAt(0) - 97])]; }));
+// Pass 8: «Win without Undo» straffer utforsking – nå bare på åtte baner. De andre oppgavene på banen er de samme som før.
+const NO_UNDO = 'noUndo';
+export const MASTERY_SET = {
+  4: ['fastWin', 'bigRound', 'squares3'], 5: ['noUndo', 'bigRound', 'specials'], 6: ['fastWin', 'superCombo', 'parade'], 7: ['superCombo', 'bigRound', 'squares3'],
+  9: ['superCombo', 'chain3', 'conductor'], 11: ['superCombo', 'bigRound', 'specials'], 12: ['superCombo', 'chain3', 'parade'], 15: ['bigRound', 'squares3', 'wakeRound'],
+  18: ['superCombo', 'perfectRound', 'specials'], 21: ['squares3', 'specials', 'crateRound'], 22: ['superCombo', 'bigRound', 'crateRound'],
+  24: ['superCombo', 'perfectRound', 'doorOut'], 25: ['conductor', 'specials', 'doorOut'], 35: ['superCombo', 'perfectRound', 'homeRound'],
+  42: ['chain3', 'conductor', 'guardRound'], 43: ['superCombo', 'conductor', 'parade'], 44: ['superCombo', 'perfectRound', 'meltRound'],
+  46: ['superCombo', 'conductor', 'meltRound'], 48: ['superCombo', 'chain3', 'meltRound'],
+};
+// Tour: oppgavene hører til stoppet, ikke til vrien man velger (tourLevel(n) uten valg avgjør). «Win without Undo» bare på det
+// åttende stoppet i en region; en oppgave som ikke lenger passer stoppet, byttes med en som gjør det.
+const TOUR_MEDALS = new Map();
+function tourMedals(n) {
+  if (TOUR_MEDALS.has(n)) return TOUR_MEDALS.get(n);
+  const lv = tourLevel(n), p = medalPools(lv), all = [...p.style, ...p.fit, ...p.feats], r = rngOf(`mastery:tour-${n}`);
+  const take = (list, k) => { const a = list.slice(), out = []; while (a.length && out.length < k) out.push(a.splice(r.int(a.length), 1)[0]); return out; };
+  let ids = V10_MEDALS[`tour-${n}`]?.slice();
+  if (!ids) { ids = [...take(p.style, 1), ...take(p.fit, 1)]; ids.push(...take(p.feats.filter(id => !ids.includes(id)), 3 - ids.length)); }
+  const keepNoUndo = (n - 1) % TOUR_REGION_SIZE === 7 && !lv.noUndo;
+  const ok = id => (id === NO_UNDO ? keepNoUndo : all.includes(id));
+  const used = new Set(ids.filter(ok)), r2 = rngOf(`medal8:${n}`);
+  ids = ids.map(id => {
+    if (ok(id)) return id;
+    const pool = [...p.fit, ...p.feats.filter(x => x !== 'onlyRows' && x !== 'onlyCols')].filter(x => !used.has(x) && (x !== 'chain3' || lv.moves >= 3));   // to skyv per runde: nesten aldri kjeder
+    const pick = pool.length ? pool[r2.int(pool.length)] : ['bigRound', 'superCombo', 'conductor', 'specials'].find(x => !used.has(x));
+    used.add(pick); return pick;
+  });
+  if (TOUR_MEDALS.size > 400) TOUR_MEDALS.clear();
+  TOUR_MEDALS.set(n, ids);
+  return ids;
+}
+export function masteryFor(level) {
+  if (!level || level.daily || level.noMastery) return [];
+  const cells = liveCells(level), rounds = level.rounds | 0, moves = level.moves | 0;
+  const { z, k, gd, sm, doorLines } = medalPools(level);
+  const ids = (level.tour ? tourMedals(level.tour) : MASTERY_SET[level.id] ?? V10_MEDALS[level.id] ?? ['superCombo', 'bigRound', 'specials']).slice();
   const order = id => MASTERY_IDS.indexOf(id);
   return ids.sort((a, b) => order(a) - order(b)).map(id => {
     const t = { id };
@@ -944,18 +984,11 @@ export function masteryFor(level) {
   });
 }
 export const BIG_ROUND_FACTOR = 0.5;
+// (Pass 8: MASTERY_PIN er borte – alle oppgavene er nå låst i V10_MEDALS/MASTERY_SET.)
 // Pass 6: terskler per bane der formelen ble gratis (> 95 % av bot-seirene) eller nesten umulig (< 4 %) etter
 // omkalibreringen på det ekte brettet. Bare tallet endres – oppgavene (id-ene) er de samme, så ingen mister medaljer.
-export const MASTERY_PIN = { 9: ['noUndo', 'chain3', 'conductor'], 37: ['fastWin', 'squares3', 'specials'], 43: ['noUndo', 'conductor', 'parade'],
-  48: ['noUndo', 'chain3', 'meltRound'], 'tour-2': ['noUndo', 'superCombo', 'specials'], 'tour-28': ['noUndo', 'conductor', 'guardRound'],
-  'tour-36': ['noUndo', 'superCombo', 'perfectRound'],
-  // pass 7 (D): nye skyv-former (4×2) og færre runder endret utvalget – låst til oppgavene fra før pass 7
-  12: ['noUndo', 'superCombo', 'parade'], 17: ['fastWin', 'chain3', 'conductor'], 29: ['fastWin', 'bigRound', 'wakeRound'], 47: ['fastWin', 'conductor', 'wakeRound'],
-  'tour-6': ['noUndo', 'bigRound', 'conductor'], 'tour-9': ['fastWin', 'bigRound', 'squares3'], 'tour-10': ['fastWin', 'chain3', 'guardRound'],
-  'tour-11': ['noUndo', 'superCombo', 'squares3'], 'tour-13': ['noUndo', 'superCombo', 'bigRound'], 'tour-22': ['noUndo', 'bigRound', 'specials'],
-  'tour-48': ['noUndo', 'meltRound', 'onlyRows'] };
-export const MASTERY_N = { 7: { bigRound: 30 }, 18: { specials: 13 }, 21: { crateRound: 6 }, 23: { crateRound: 7 }, 27: { wakeRound: 2 },
-  29: { bigRound: 42 }, 35: { perfectRound: 3 }, 37: { squares3: 2 }, 40: { bigRound: 28, chain3: 2 },
+export const MASTERY_N = { 7: { bigRound: 30, squares3: 3 }, 9: { chain3: 2 }, 18: { specials: 13 }, 21: { crateRound: 6, specials: 8 }, 23: { chain3: 2, crateRound: 7 }, 27: { wakeRound: 2 },
+  29: { bigRound: 42 }, 35: { perfectRound: 3 }, 44: { perfectRound: 2 }, 37: { squares3: 2 }, 40: { bigRound: 28, chain3: 2 }, 42: { chain3: 2 },
   // pass 7 (D): etter omkalibreringen (nye skyv-former, festbrett med tre farger)
   31: { specials: 14 }, 38: { chain3: 2 }, 48: { chain3: 2 } };
 
@@ -966,6 +999,13 @@ export const ROLLO = 'Ringmaster Rollo';
 export function parFor(level) {
   const sr = level?.starRounds;
   return !level || level.daily || !Array.isArray(sr) ? null : sr[1] | 0 || null;
+}
+// Pass 8: én sannhet for stjernerundene (motorens starsFor/starRules, store og UI): siste runde å vinne i for 3 og 2
+// stjerner -> {three, two} | null (dagens brett / uten starRounds).
+export function starTargets(level) {
+  const sr = level?.starRounds;
+  if (!level || level.daily || !Array.isArray(sr)) return null;
+  return { three: sr[1] | 0, two: sr[0] | 0 };
 }
 export const isRolloLevel = level => !!(level && !level.daily && (level.hard || level.tour) && parFor(level));
 export function rolloLine(level, best = null) {
@@ -1063,7 +1103,9 @@ const TOUR_RATIO = { rescue: 1.45, score: 1.45, square: 1.6, special: 1.45, chai
 // Finjustering per stopp for 1–60 (pass 7: kalibrert på nytt mot regionrampen ≈ 90 → 75 %, festivaler ≈ 60 %; med botene: [mål-faktor, stjerne-forskyvning, [r2, r3]?, runder?, brett-variant?]);
 // senere stopp bruker modellen alene (samme fordeling). Pass 6: kalibrert på det EKTE brettet (stoppets eget frø, nytt påfyll
 // per forsøk) med scratch-skriptet tourtune.mjs; brett-variant v gir frøet `tour-n-v<v>`. Sjekket av levels.verify.mjs --tour.
-export const TOUR_TUNE = { 1: [1.097, 1, [5, 4], undefined, 3], 2: [1.27, 0, [4, 3], undefined, 2], 3: [1.216, 1, [6, 5]], 4: [1.216, 0, [5, 4]], 5: [1.364, 1, [8, 7]], 6: [1.06, 0, [5, 4]], 7: [1.149, -1, [5, 4], undefined, 2], 8: [0.786, -1, [5, 4], 7, 2], 9: [0.844, 1, [4, 3], undefined, 6], 10: [1.304, 0, [5, 4], 5, 1], 11: [1.025, 0, [5, 4], 7], 12: [1.185, 0, [4, 3], undefined, 1], 13: [0.934, 0, [4, 3]], 14: [1.311, 0, [3, 2], 8], 15: [1.113, 0, [8, 7]], 16: [1.212, 0, [4, 3], 8, 1], 17: [1.075, 0, [5, 4], undefined, 2], 18: [1.172, 0, [5, 4], undefined, 4], 19: [0.921, 0, [5, 4]], 20: [1.018, 0, [9, 8], 10], 21: [1.014, 0, [4, 3], undefined, 2], 22: [1.336, 0, [6, 5], 7], 23: [1.066, 0, [5, 4], 6, 1], 24: [1.307, 0, [6, 5]], 25: [0.995, 0, [8, 7]], 26: [1.266, 0, [5, 4], undefined, 5], 27: [0.737, 0, [6, 5], undefined, 1], 28: [1.17, 0, [5, 4], 6, 1], 29: [1.123, 0, [7, 6], 9, 2], 30: [1.31, 0, [7, 6]], 31: [0.808, 0, [5, 4], 8, 3], 32: [1.3, 0, [3, 2], 7, 3], 33: [0.975, 0, [6, 5], 8], 34: [0.635, 0, [3, 2], undefined, 4], 35: [1.578, 0, [8, 7]], 36: [1.118, 0, [3, 2], 6], 37: [1.042, 0, [5, 4], undefined, 1], 38: [0.867, 0, [5, 4], 8], 39: [0.971, 0, [6, 5], undefined, 3], 40: [0.977, 0, [7, 6], undefined, 2], 41: [1.732, 0, [4, 3]], 42: [1.718, 0, [4, 3], 5], 43: [0.773, 0, [3, 2], 5, 1], 44: [1, 0, [4, 3]], 45: [0.798, 0, [5, 4], undefined, 2], 46: [1.818, 0, [4, 3], 5, 3], 47: [0.349, 0, [4, 3]], 48: [1.732, 0, [4, 3], undefined, 6], 49: [0.471, 0, [4, 3], undefined, 1], 50: [0.74, 0, [5, 4], undefined, 6], 51: [1.147, 0, [5, 4]], 52: [1.108, 0, [4, 3]], 53: [1.818, 0, [4, 3], 5, 1], 54: [0.74, 0, [5, 4]], 55: [1.316, 0, [8, 7]], 56: [0.74, 0, [4, 3], undefined, 1], 57: [1.187, 0, [6, 5], undefined, 3], 58: [0.86, 0, [6, 4]], 59: [0.86, 0, [3, 2], 4, 3], 60: [1.167, 0, [4, 3]] };
+export const TOUR_TUNE = { 1: [1.13, 0, [5, 4]], 2: [1.396, 0, [3, 2]], 3: [1.134, 0, [5, 4]], 4: [1.055, 0, [4, 3], 8, 1], 5: [1.095, 0, [7, 6], 8, 2], 6: [0.98, 0, [5, 4], 7], 7: [1.134, 0, [4, 3], 6], 8: [1.325, 0, [6, 5], undefined, 1], 9: [0.803, 0, [5, 4], 7], 10: [1.26, 0, [8, 7], undefined, 2], 11: [0.922, 0, [4, 3], 6, 2], 12: [1.055, 0, [3, 2], 4], 13: [0.803, 0, [4, 3]], 14: [0.98, 0, [3, 2], 7], 15: [1.113, 0, [8, 7]], 16: [1.317, 0, [4, 3], 9, 6], 17: [1.055, 0, [4, 3], 5], 18: [1.771, 0, [4, 3], undefined, 3], 19: [0.98, 0, [6, 5], 7, 2], 20: [1.018, 0, [9, 8], 10], 21: [1.136, 0, [5, 4], 7, 1], 22: [1.317, 0, [5, 4], 6, 1], 23: [1.1, 0, [5, 4], 7], 24: [1.348, 0, [5, 4], 6], 25: [0.995, 0, [8, 7]], 26: [1.527, 0, [5, 4], undefined, 2], 27: [0.729, 0, [5, 4], 6, 3], 28: [1.18, 0, [5, 4], 6, 2], 29: [1.055, 0, [7, 6], 9], 30: [1.418, 0, [8, 7], 10], 31: [0.9, 0, [5, 4], 8, 3], 32: [0.98, 0, [3, 2], 8], 33: [0.93, 0, [5, 4], undefined, 3], 34: [0.609, 0, [3, 2], 4, 3], 35: [1.578, 0, [8, 7]], 36: [1.118, 0, [3, 2], 6], 37: [1.042, 0, [5, 4], undefined, 1], 38: [1.077, 0, [6, 5]], 39: [0.971, 0, [6, 5], undefined, 3], 40: [0.98, 0, [8, 7], 11, 5], 41: [0.403, 0, [3, 2], 4], 42: [0.74, 0, [4, 3], undefined, 3], 43: [1.223, 0, [5, 4], 6], 44: [1, 0, [4, 3]], 45: [0.798, 0, [5, 4], undefined, 2], 46: [1.771, 0, [4, 3], undefined, 1], 47: [0.349, 0, [4, 3]], 48: [0.403, 0, [3, 2], 4, 5], 49: [0.629, 0, [4, 3], 6], 50: [0.74, 0, [5, 4], undefined, 6], 51: [1.136, 0, [5, 4], undefined, 1], 52: [1.771, 0, [4, 3], undefined, 3], 53: [0.629, 0, [3, 2], 4, 6], 54: [0.944, 0, [7, 6], 10, 2], 55: [1.316, 0, [8, 7]], 56: [0.9, 0, [5, 4], 8, 4], 57: [1.45, 0, [6, 5], 7], 58: [0.78, 0, [4, 3], 7], 59: [1.4, 0, [4, 3], 6, 1], 60: [1.771, 0, [5, 4], undefined, 1] };
+// Pass 8: samme finjustering når spilleren velger den andre veien (tourTwistOptions(n)[1]).
+export const TOUR_TUNE_ALT = { 2: [1.058, 0, [3, 2], undefined, 1], 3: [1.215, 0, [6, 5], 7], 4: [0.91, 0, [5, 4], 7, 2], 6: [1.134, 0, [5, 4], undefined, 1], 7: [1.136, 0, [5, 4], undefined, 3], 8: [1.134, 0, [5, 4], 6, 1], 9: [0.803, 0, [5, 4], 7], 11: [1.02, 0, [5, 4], 7, 1], 12: [1.223, 0, [5, 4], 7, 2], 13: [1.055, 0, [5, 4], undefined, 1], 14: [0.98, 0, [3, 2], 9, 2], 16: [1.317, 0, [4, 3], 9, 6], 17: [0.954, 0, [5, 4], undefined, 1], 18: [1.022, 0, [4, 3], 4], 19: [1.055, 0, [6, 5], 7, 2], 21: [0.98, 0, [5, 4]], 22: [1.134, 0, [6, 5]], 23: [1.258, 0, [5, 4]], 24: [0.98, 0, [6, 5], 9, 5], 26: [1.317, 0, [5, 4], undefined, 1], 27: [0.72, 0, [8, 7], 9], 28: [1.058, 0, [3, 2], 4, 2], 29: [0.87, 0, [7, 6], undefined, 3], 31: [0.98, 0, [4, 3], 8, 3], 32: [1.058, 0, [3, 2], 7, 3], 33: [1.096, 0, [5, 4]], 34: [0.877, 0, [3, 2], 4, 1], 36: [1.095, 0, [3, 2]], 37: [1.21, 0, [7, 6], 9], 38: [0.98, 0, [5, 4], 9], 39: [1.215, 0, [7, 6]], 41: [1.096, 0, [3, 2], 4], 42: [0.462, 0, [4, 3], undefined, 1], 43: [1.058, 0, [5, 4], 6], 44: [0.729, 0, [4, 3], undefined, 1], 46: [0.803, 0, [4, 3], undefined, 1], 47: [0.542, 0, [3, 2], 4, 3], 48: [0.375, 0, [4, 3]], 49: [0.803, 0, [4, 3]], 51: [1.058, 0, [5, 4]], 52: [1.095, 0, [4, 3], 6, 2], 53: [0.98, 0, [3, 2], 4, 1], 54: [1.04, 0, [6, 5]], 56: [0.954, 0, [5, 4], 7], 57: [1.18, 0, [6, 5], 7, 1], 58: [0.82, 0, [5, 4], 7], 59: [1.771, 0, [4, 3], undefined, 4] };
 // Pass 6: mål-faktor for stopp uten finjustering (pass 7: fra stopp 61; kalibrert på stopp 61–120 mot ≈ 82 % / festival ≈ 60 %), per hovedmål / festival. Motoren ble rausere i pass 6
 // («de siste få» skvettes rene, superkombinasjoner teller, L/T-Circus), så modellen alene ga ~95–100 % på snø/maling.
 // Kalibrert på det ekte brettet for stopp 41–100 (snitt Menneske: vanlige ~80 %, festivaler ~60 %).
@@ -1105,61 +1147,112 @@ export const TOUR_TWISTS = {
   noUndo: { name: 'No Undo', text: 'No Undo at this stop – but you get one extra slide every round.' },
   pip: { name: 'Pip is loose', text: 'Pip the Mischief Kid swaps places every round. Match next to him twice to catch him!' },
   postman: { name: 'Postman', text: 'The Postman is already on the board – match him and he delivers where you need it.' },
+  // pass 8: to nøytrale vrier (bare som reserve og som det andre veivalget)
+  piggy: { name: 'Piggy bank', text: 'Slides you don’t use (up to two) wait in the piggy bank for the next round.' },
+  three: { name: 'Three colours', text: 'Only three colours today – everything matches, and there are more to rescue.' },
 };
 const TWIST_DECK = ['big', 'six', 'long5', 'short5', 'pairs', 'noUndo', 'pip', 'postman'];
 // Rampe per region (pass 7): målene vokser fra første til siste vanlige stopp i regionen (Menneske ≈ 90 → 75 %).
 export const TOUR_REGION_RAMP = [1.0, 1.15];
-// -> id-en til stoppets vri (eller null: første stopp og festivaler)
-export function tourTwistId(n) {
-  n = Math.max(1, Math.floor(+n) || 1);
-  const i = (n - 1) % TOUR_REGION_SIZE;
-  if (n < TOUR_TWIST_FROM || i % 5 === 4) return null;
-  const k = Math.floor((n - 1) / TOUR_REGION_SIZE), rr = rngOf(`stoptwist:${k}`), deck = TWIST_DECK.slice();
+// Pass 8: det vi vet om stoppet før noe trekkes: hovedmål, farger, regionens vri og dører.
+export const TOUR_REGION1_LAST = 10;
+// Region 1 i første runde åpner etter kapittel 5 og bruker bare mål og hindringer derfra (ingen kritt, kasser, reisende, vakter,
+// dører, hull i brettet eller Postmann). Senere regioner følger TOUR_GOALS.
+export const TOUR_GOALS_R1 = ['rescue', 'chain', 'wake', 'score', 'special', 'score', 'special', 'wake', 'square', 'rescue'];
+function stopFacts(n) {
+  const block = Math.floor((n - 1) / 5), pos = (n - 1) % 5, festival = pos === 4, early = n <= TOUR_REGION1_LAST;
+  const main = isTourSnowStop(n) ? 'snow' : early ? TOUR_GOALS_R1[n - 1] : TOUR_GOALS[(block * 3 + pos) % TOUR_GOALS.length];
+  // pass 6: malestoppet i første blokk fikk 5 farger – med 4 farger og «de siste få» ble det vunnet i runde 1
+  const C = main === 'square' || (block === 0 && !festival && main !== 'special' && main !== 'paint') ? 4 : 5;
+  const twist = n >= 11 ? tourRegion(n).twist : null;
+  return { block, pos, festival, early, main, C, twist, windy: twist === 'windy' && !festival && main !== 'home', slideTwist: twist === 'long' || twist === 'short' };
+}
+// Passer vrien stoppet? (fra pass 7: kjeder med seks farger ble et lotteri; ett langt / fem korte skyv
+// passer ikke mål som trenger flere skyv; reisende på 8×8 går for langt; Pip kunne gått ut en dør)
+function twistFits(id, f) {
+  switch (id) {
+    case 'six': return f.C === 5 && f.main !== 'chain';
+    case 'long5': case 'short5': return !f.slideTwist && !['chain', 'home', 'square', 'special', 'snow', 'paint'].includes(f.main);
+    case 'big': return f.main !== 'home';
+    case 'pip': return !f.windy && f.main !== 'home';
+    case 'postman': return !f.early;
+    case 'piggy': return !f.early && f.twist !== 'piggy';
+    case 'three': return f.C === 5 && ['rescue', 'score', 'paint', 'wake', 'crate', 'guard'].includes(f.main);
+  }
+  return true;
+}
+// Vriene i region k (0-basert, løpende): kortstokken fra pass 7; et kort som ikke passer stoppet, byttes med en vri regionen
+// ikke alt har (pass 8; før ble det alltid «No Undo»). No Undo deles ut én gang per region og er aldri reserve.
+const REGION_TWISTS = new Map();
+function regionTwists(k) {
+  if (REGION_TWISTS.has(k)) return REGION_TWISTS.get(k);
+  const rr = rngOf(`stoptwist:${k}`), deck = TWIST_DECK.slice(), first = k * TOUR_REGION_SIZE + 1;
   for (let j = deck.length - 1; j > 0; j--) { const q = rr.int(j + 1); [deck[j], deck[q]] = [deck[q], deck[j]]; }
-  return deck[i < 4 ? i : i - 1];
+  const slots = [0, 1, 2, 3, 5, 6, 7, 8].map((i, j) => ({ i, n: first + i, id: deck[j] })).filter(x => x.n >= TOUR_TWIST_FROM);
+  for (const x of slots) { x.f = stopFacts(x.n); x.ok = twistFits(x.id, x.f); }
+  const used = {}; for (const x of slots) if (x.ok) used[x.id] = (used[x.id] | 0) + 1;
+  const spare = [...TWIST_DECK.filter(id => id !== 'noUndo'), 'piggy', 'three'];
+  for (const x of slots) {
+    if (x.ok) continue;
+    const fits = spare.filter(id => twistFits(id, x.f)), least = Math.min(...fits.map(id => used[id] | 0));
+    const list = fits.filter(id => (used[id] | 0) === least);
+    x.id = list[rngOf(`stopspare:${x.n}`).int(list.length)]; used[x.id] = (used[x.id] | 0) + 1;
+  }
+  const out = Array(TOUR_REGION_SIZE).fill(null); for (const x of slots) out[x.i] = x.id;
+  if (REGION_TWISTS.size > 200) REGION_TWISTS.clear();
+  REGION_TWISTS.set(k, out);
+  return out;
+}
+const stopNo = n => Math.max(1, Math.floor(+n) || 1);
+// -> id-en til stoppets vri (eller null: første stopp og festivaler)
+export function tourTwistId(n) { n = stopNo(n); return regionTwists(Math.floor((n - 1) / TOUR_REGION_SIZE))[(n - 1) % TOUR_REGION_SIZE]; }
+// Pass 8 «choose your road»: [stoppets egen vri, et alternativ] for vanlige stopp; [] for stopp 1 og festivaler. Aldri No Undo som alternativ.
+// TOUR_ALT_ROAD: stopp der det trukne alternativet ikke lot seg kalibrere (tre farger på kritt: alltid seier i runde 2–4;
+// Pip på kjedestoppet: for tungt; Postmann på 6×6-snø: aldri 3 stjerner; Postmann på 58: ujevnt) – fast vri i stedet.
+export const TOUR_ALT_ROAD = { 12: 'six', 14: 'pairs', 53: 'pairs', 58: 'piggy' };
+export function tourTwistOptions(n) {
+  n = stopNo(n);
+  const own = tourTwistId(n); if (!own) return [];
+  const f = stopFacts(n), pool = [...TWIST_DECK, 'piggy', 'three'].filter(id => id !== own && id !== 'noUndo' && twistFits(id, f));
+  return [own, pool.includes(TOUR_ALT_ROAD[n]) ? TOUR_ALT_ROAD[n] : pool[rngOf(`stopalt:${n}`).int(pool.length)]];
 }
 
-export function tourLevel(n) {
-  n = Math.max(1, Math.floor(+n) || 1);
+// opts.tune: finjustering i stedet for tabellen (bare kalibreringsskript).
+// opts.twist (pass 8): bygg stoppet med en av tourTwistOptions(n) – ellers stoppets egen vri. Samme n + vri = samme brett.
+export function tourLevel(n, opts = {}) {
+  n = stopNo(n);
   const r = rngOf(`tour:${n}`);
-  const block = Math.floor((n - 1) / 5), pos = (n - 1) % 5, festival = pos === 4;
+  const { block, pos, festival, early, main, C: C0, twist, windy, slideTwist } = stopFacts(n);
   const ramp = Math.min(1, block / 8);                          // 0 → 1 over de første 40 stoppene
   const saw = [0, 0.33, 0.66, 1, 0.5][pos];                     // sagtann innen blokka
   const diff = 0.5 * ramp + 0.5 * saw;                          // 0..1
   const snowy = isTourSnowStop(n);
-  const main = snowy ? 'snow' : TOUR_GOALS[(block * 3 + pos) % TOUR_GOALS.length];
   let N = festival ? 8 : main === 'chain' || main === 'home' ? 7 : (block === 0 && pos < 2) ? 6 : r.next() < 0.3 ? 6 : 7;
-  // pass 6: malestoppet i første blokk (stopp 2) får 5 farger – med 4 farger og «de siste få» ble det vunnet i runde 1
-  let C = main === 'square' || (block === 0 && !festival && main !== 'special' && main !== 'paint') ? 4 : 5;
+  let C = C0;
   let [moves, maxLen] = r.next() < 0.25 && main !== 'chain' ? [2, 3] : [3, 2];
   // regionens vri (egen RNG-strøm, så resten av stoppet trekkes som før): skyv-ressurs, sparegris eller dører
-  const region = tourRegion(n), tw = rngOf(`tourtwist:${n}`), twist = n >= 11 ? region.twist : null;
-  let bank = 0, windy = false;
+  const region = tourRegion(n), tw = rngOf(`tourtwist:${n}`);
+  let bank = 0;
   if (!festival && twist === 'long') [moves, maxLen] = tw.next() < 0.5 || main === 'chain' || main === 'home' || main === 'snow' ? [2, 3] : [1, 4];   // pass 7 (D): snø aldri 1×4
   if (!festival && twist === 'short' && ['special', 'paint', 'score', 'square'].includes(main)) [moves, maxLen] = [4, 1];
   if (twist === 'piggy') bank = festival ? 1 : 2;
-  if (twist === 'windy' && !festival && main !== 'home') windy = true;
-  // pass 7: stoppets vri (kortstokk per region); passer den ikke, blir det «No Undo»
-  let sid = tourTwistId(n);
-  const slideTwist = twist === 'long' || twist === 'short';
-  if (sid === 'six' && (C !== 5 || main === 'chain')) sid = 'noUndo';   // pass 7 (D): kjeder med seks farger ble et lotteri
-  // pass 7 (D): ett langt / fem korte skyv passer ikke kvadrat-, spesial-, kritt- og snø-stopp (trenger flere skyv)
-  if ((sid === 'long5' || sid === 'short5') && (slideTwist || ['chain', 'home', 'square', 'special', 'snow', 'paint'].includes(main))) sid = 'noUndo';
-  if (sid === 'big' && main === 'home') sid = 'noUndo';   // reisende på 8×8 går for langt
-  if (sid === 'pip' && (windy || main === 'home')) sid = 'noUndo';
+  // stoppets vri (kortstokk per region), eller den andre veien spilleren har valgt (pass 8)
+  const own = tourTwistId(n), sid = opts.twist && opts.twist !== own && tourTwistOptions(n).includes(opts.twist) ? opts.twist : own, alt = sid !== own;
+  if (sid === 'three') C = 3;
+  if (sid === 'piggy') bank = 2;
   if (sid === 'big') N = 8;
   if (sid === 'six') C = 6;
   if (sid === 'long5') [moves, maxLen] = [1, 5];
   if (sid === 'short5') [moves, maxLen] = [5, 1];
   if (sid === 'noUndo') moves += 1;
-  const stop = tourStopName(n);
+  const stop = tourStopName(n), tune = opts.tune ?? (alt ? TOUR_TUNE_ALT[n] : TOUR_TUNE[n]);
   const level = {
     id: `tour-${n}`, tour: n, chapter: 'tour', festival, hard: festival || undefined,
     name: stop.name, region: region.id, regionTwist: twist || undefined,
-    N, C, moves, maxLen, seed: TOUR_TUNE[n]?.[4] ? `tour-${n}-v${TOUR_TUNE[n][4]}` : `tour-${n}`, goals: [],
+    N, C, moves, maxLen, seed: `tour-${n}${alt ? `-${sid}` : ''}${tune?.[4] ? `-v${tune[4]}` : ''}`, goals: [],
   };
   // pass 7 (D): Postmannen bare på Postmann-stoppene og festivalene (ikke på hvert stopp – da ble alt for lett)
-  if (sid === 'postman' || festival) level.postman = true;
+  if (sid === 'postman' || (festival && !early)) level.postman = true;
   if (sid) level.twist = { id: sid, ...TOUR_TWISTS[sid] };
   if (sid === 'noUndo') level.noUndo = true;
   if (bank) level.bank = bank;
@@ -1167,9 +1260,9 @@ export function tourLevel(n) {
   if (snowy) level.winter = true;
   // ---- brettform
   const grid = Array.from({ length: N }, () => Array(N).fill('.'));
-  const [km, ks, srFix, rFix] = TOUR_TUNE[n] ?? [TOUR_MODEL_KM[festival ? (main === 'snow' ? 'snowFestival' : main === 'square' ? 'festivalSquare' : 'festival') : main] ?? 1, 0];
+  const [km, ks, srFix, rFix] = tune ?? [TOUR_MODEL_KM[festival ? (main === 'snow' ? 'snowFestival' : main === 'square' ? 'festivalSquare' : 'festival') : main] ?? 1, 0];
   let shapeF = 1;
-  if (N >= 7 && !['square', 'chain', 'score', 'special', 'snow'].includes(main) && r.next() < (festival ? 0.6 : 0.45)) {
+  if (!early && N >= 7 && !['square', 'chain', 'score', 'special', 'snow'].includes(main) && r.next() < (festival ? 0.6 : 0.45)) {
     const si = r.int(TOUR_SHAPES[N].length), sh = TOUR_SHAPES[N][si];
     shapeF = N === 7 && si === 0 ? 0.82 : 0.95;            // ringen deler linjene: tyngre
     sh.forEach((row, i) => row.split(' ').forEach((t, j) => { if (t === '#') grid[i][j] = '#'; }));
@@ -1230,14 +1323,14 @@ export function tourLevel(n) {
   if (sid === 'pip' && placeT('p')) pipGoal = { type: 'pip', n: 1 };
   const cells = grid.flat().filter(t => t !== '#').length;
   const slideF = TOUR_SLIDES[`${moves}x${maxLen}`] ?? 1;
-  const twistF = sid === 'six' ? 0.82 : sid === 'noUndo' ? 0.97 : sid === 'pip' ? 0.95 : 1;
+  const twistF = sid === 'six' ? 0.82 : sid === 'three' ? 1.6 : sid === 'noUndo' ? 0.97 : sid === 'pip' ? 0.95 : 1;
   const scale = (cells / 49) ** 0.7 * slideF * twistF * (bank ? 1.04 : 1) * (1 - 0.03 * deco) * (main === 'wake' || main === 'crate' || main === 'guard' ? 0.92 : 1) * shapeF;
   // ---- runder og mengdemål: n = 20-persentil-fremgang × runder × t (t > 1 = tyngre)
   // pass 7: rampe innen regionen for vanlige stopp (TOUR_REGION_RAMP), fra stopp TOUR_TWIST_FROM
   const ri = (n - 1) % TOUR_REGION_SIZE, rampR = festival || n < TOUR_TWIST_FROM ? 1 : TOUR_REGION_RAMP[0] + (TOUR_REGION_RAMP[1] - TOUR_REGION_RAMP[0]) * (ri / (TOUR_REGION_SIZE - 2));
   const t = (festival ? 1.14 + 0.1 * ramp : 0.92 + 0.22 * diff) * km * rampR;
   let R = festival ? 9 : 6 + (r.next() < 0.5 ? 1 : 0) + (diff > 0.6 ? 1 : 0);
-  const rate = type => TOUR_RATES[type] * (type === 'paint' ? 1 : scale) * (C === 4 && type !== 'square' ? (type === 'rescue' ? 1.69 : 1.35) : 1);
+  const rate = type => TOUR_RATES[type] * (type === 'paint' ? 1 : scale) * (C <= 4 && type !== 'square' ? (type === 'rescue' ? 1.69 : 1.35) : 1);
   const volume = (type, f = 1) => {
     switch (type) {
       case 'rescue': { const color = r.int(C); return { type, color, n: Math.max(6, Math.round(rate('rescue') * R * t * f)), f }; }
@@ -1266,12 +1359,12 @@ export function tourLevel(n) {
   if (main === 'home') goals.push(volume('rescue', 0.5));
   // festivaler: et mål til (litt mindre, siden begge må nås) – ikke når hindringen alt har et mål ved siden av
   if (festival && goals.length === 1) {
-    const extra = [lead === 'rescue' ? 'paint' : 'rescue', 'score'].find(x => !goals.some(g => g.type === x));
+    const extra = [lead === 'rescue' ? (early ? 'score' : 'paint') : 'rescue', 'score'].find(x => !goals.some(g => g.type === x));
     goals.push(volume(extra, 0.7));
   }
   if (pipGoal) goals.push(pipGoal);
   // dører på noen stopp uten reisende (pass 7: aldri sammen med Pip – han kunne gått ut døra)
-  if (block >= 1 && !level.travellers && shapeF === 1 && ['rescue', 'score', 'special', 'square'].includes(main) && r.next() < 0.3 && !pipGoal) {
+  if (block >= 1 && !early && !level.travellers && shapeF === 1 && ['rescue', 'score', 'special', 'square'].includes(main) && r.next() < 0.3 && !pipGoal) {
     const k = r.int(N); level.doors = r.next() < 0.5 ? { rows: [k], cols: [] } : { rows: [], cols: [k] };
   }
   // vri 'windy': en dør-linje på vanlige stopp uten reisende (to når brettet er stort)

@@ -80,7 +80,7 @@ button{font:inherit;color:inherit}
   padding:2px 12px 2px 8px;font-size:15px;white-space:nowrap;min-height:34px}
 .pill b{font-size:17px}
 .pill svg{width:20px;height:20px}
-.dot-fig{width:14px;height:14px;border-radius:50%;background:conic-gradient(#ef476f 0 60deg,#ffc43d 0 120deg,#1fc98e 0 180deg,#3fa7f5 0 240deg,#a46cf0 0 300deg,#ff8a4c 0)}
+.dot-fig{width:14px;height:14px;border-radius:50%;background:conic-gradient(#ef476f 0 60deg,#ffc43d 0 120deg,#1fc98e 0 180deg,#48b7f8 0 240deg,#9a5cf0 0 300deg,#ff8a4c 0)}
 
 /* stjerner */
 .star{display:block;flex:none}
@@ -780,7 +780,7 @@ button{font:inherit;color:inherit}
 .medal .m-disc{fill:light-dark(#efe5d8,#3a2e40);stroke:light-dark(#d1c2b1,#5a4a62);stroke-width:1.4}
 .medal .m-star{fill:light-dark(#d1c2b1,#5a4a62)}
 .medal.on .m-rib{fill:#ef476f}
-.medal.on .m-rib:last-of-type{fill:#3fa7f5}
+.medal.on .m-rib:last-of-type{fill:#48b7f8}
 .medal.on .m-disc{fill:#ffc43d;stroke:#c98100}
 .medal.on .m-star{fill:#fff3c4}
 .medal.tiny{width:14px;height:14px}
@@ -1288,7 +1288,7 @@ button.r-chip:active{transform:scale(.97)}
 
 /* ───────── Touren som reise ───────── */
 .souv-ico{width:20px;height:20px;flex:none}
-.region-strip{--rg:#3fa7f5;display:grid;gap:4px}
+.region-strip{--rg:#48b7f8;display:grid;gap:4px}
 .rs-head{display:flex;align-items:baseline;gap:8px;line-height:1.2}
 .rs-head b{font-size:15.5px;color:var(--ink)}
 .rs-head small{font-size:12.5px;color:var(--mut);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1306,7 +1306,7 @@ button.r-chip:active{transform:scale(.97)}
 .te-strip{grid-column:1 / -1;margin-top:6px}
 .te-journey{grid-column:1 / -1;justify-self:start;gap:6px}
 .te-journey svg{width:18px;height:18px}
-.tj-now{--rg:#3fa7f5;display:grid;gap:8px;overflow:hidden;padding-top:0}
+.tj-now{--rg:#48b7f8;display:grid;gap:8px;overflow:hidden;padding-top:0}
 .region-art{display:block;width:calc(100% + 36px);margin:0 -18px 4px;height:92px}
 .region-art .ra-sky{fill:light-dark(#cdeeff,#1f2a52)}
 .region-art .ra-sun{fill:light-dark(#ffd35c,#f3edd6)}
@@ -1317,7 +1317,7 @@ button.r-chip:active{transform:scale(.97)}
 .tj-lock svg{width:20px;height:20px}
 .tj-map,.tj-souvs{margin-top:14px;display:grid;gap:10px}
 .tj-regions{list-style:none;margin:0;padding:0;display:grid;gap:8px;position:relative}
-.tj-reg{--rg:#3fa7f5;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--panel2);border-radius:14px;padding:8px 10px;border:2px solid transparent}
+.tj-reg{--rg:#48b7f8;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--panel2);border-radius:14px;padding:8px 10px;border:2px solid transparent}
 .tj-reg.cur{border-color:var(--rg);background:var(--panel)}
 .tj-reg.ahead{opacity:.72}
 .tj-pin{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--rg);color:#fff;font-weight:800}
@@ -1339,7 +1339,7 @@ button.r-chip:active{transform:scale(.97)}
 .souv small{font-size:11.5px;color:var(--mut);font-weight:600}
 .souv.miss b{color:var(--mut);letter-spacing:.1em}
 .souv-n{position:absolute;top:6px;right:8px;font-size:12px;font-weight:800;color:var(--acc-text)}
-.region-card{--rg:#3fa7f5;position:relative;border-radius:14px;overflow:hidden;background:var(--panel2);border:2px solid var(--rg);margin-bottom:10px;padding:0 12px 10px;
+.region-card{--rg:#48b7f8;position:relative;border-radius:14px;overflow:hidden;background:var(--panel2);border:2px solid var(--rg);margin-bottom:10px;padding:0 12px 10px;
   display:grid;gap:2px;animation:rise .5s .1s var(--ease) both}
 .region-card .region-art{width:calc(100% + 24px);margin:0 -12px 4px;height:80px}
 .rc-new{font-size:12.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--rg);filter:brightness(.8)}
@@ -1595,7 +1595,7 @@ details.chapter.full[open]>.levels{padding:0 14px 14px}
 .town-tip{left:10px;top:10px;bottom:auto;transition:opacity .25s ease}
 .town-tip.gone{opacity:0}
 .ri-gz{color:var(--ink)}
-.fc-times{display:inline-block;font-size:12px;font-weight:800;color:#fff;background:#3fa7f5;border-radius:99px;padding:0 8px;margin-left:6px}
+.fc-times{display:inline-block;font-size:12px;font-weight:800;color:#fff;background:#48b7f8;border-radius:99px;padding:0 8px;margin-left:6px}
 /* Gazette */
 .gz-sheet .sheet-card.gz{background:light-dark(#fbf6ea,#2a2230);font-family:Georgia,"Times New Roman",serif;max-width:460px;padding:14px 16px 16px;max-height:calc(100dvh - 24px);overflow:auto}
 .gz-mast{text-align:center;border-bottom:3px double var(--ink);padding-bottom:4px;margin-bottom:10px}
@@ -1692,7 +1692,7 @@ details.chapter.full[open]>.levels{padding:0 14px 14px}
   .sheet-card h3{font-size:19px;margin-bottom:0}
   .sheet-card .btn{min-height:44px}
   .home-sheet .sheet-card>.btn.go:last-child,.menu-sheet .sheet-card>.btn.go:first-of-type{position:sticky;z-index:2}
-  .home-sheet .sheet-card>.btn.go:last-child{bottom:0;box-shadow:0 3px 0 #b8741a,0 -10px 14px 2px var(--panel)}
+  .home-sheet .sheet-card>.btn.go:last-child{bottom:0;box-shadow:0 3px 0 #b8741a,0 24px 0 12px var(--panel),0 -10px 14px 2px var(--panel)}
   .menu-sheet .sheet-card>.btn.go:first-of-type{top:0;box-shadow:0 3px 0 #b8741a,0 10px 14px 2px var(--panel)}
 }
 /* town tally: the count sits under the figure on its own little pill, never over the body */
@@ -1769,7 +1769,9 @@ details.chapter.full[open]>.levels{padding:0 14px 14px}
 .rg-dot.fest.got .souv-ico,.rg-dot.fest.done .souv-ico{filter:none;opacity:1}
 /* home rest (4.5 s without touch): every decorative CSS animation on home holds still; the figures live on (JS) */
 .screen-home.home-rest *,.screen-home.home-rest *::before,.screen-home.home-rest *::after{animation-play-state:paused!important}
-.screen-home .hero,.screen-home .journey,.screen-home .menu-grid{contain:layout paint}
+/* pass8 C2: no paint containment: it cut the full-width sky (and the tile shadows) to a hard box */
+.screen-home .hero,.screen-home .journey,.screen-home .menu-grid{contain:layout}
+.hero-bg{contain:strict}
 /* home at 360: one-line subtitle, the wardrobe tile shows the face, "★ 70" stays together, finished bars go away */
 .play-btn .play-txt small{display:block;white-space:nowrap;text-overflow:ellipsis;-webkit-line-clamp:unset}
 .ti-hood svg{margin-top:12px;width:44px;height:44px}
@@ -1962,3 +1964,269 @@ details.chapter.full[open]>.levels{padding:0 14px 14px}
 @keyframes photo-flash{0%{opacity:.95}100%{opacity:0}}
 @keyframes photo-pop{0%{transform:scale(.6);opacity:0}100%{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.photo-frame.flash .photo-flash,.photo-cheese{animation:none}}
+
+/* === pass8 C1 (in game: HUD, sheets, intro, result; classes g8-) === */
+/* round box: «Round 2/5» and what winning now is worth («★★★ by 3»); tap = how this level works */
+.g8-round{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;min-height:46px;align-content:center}
+.g8-round:active{transform:scale(.97)}
+.kbd-nav .g8-round:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.g8-round.has-tgt{grid-template-columns:auto auto;justify-content:end;align-items:baseline;column-gap:5px;row-gap:2px}
+.screen-game .g8-round.has-tgt>span:first-child{font-size:13px}
+.screen-game .g8-round.has-tgt b{font-size:17px}
+.hud-stat .g8-tgt{grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;font-size:13px;font-weight:800;color:var(--ink);line-height:1;white-space:nowrap}
+.hud-stat .g8-tgt[hidden]{display:none}
+.g8-tgt .star{width:14px;height:14px;flex:none}.g8-tgt .star+.star{margin-left:-2px}
+.g8-tgt span,.hud-stat .g8-tgt span{margin-left:4px;color:var(--ink);font-size:13px;font-weight:800}
+/* points that decide nothing on this level stay small */
+.screen-game .hud-stat.side-score{min-width:62px}
+.screen-game .hud-stat.side-score b{font-size:16px}
+.hud-stat .score-delta,.goal .score-delta{color:#1b1000}
+/* no room for points that decide nothing: the round summary and the result still show them */
+@media (max-width:340px),(orientation:landscape) and (max-height:600px) and (max-width:900px){.screen-game .hud-stat.side-score{display:none}}
+@media (max-width:340px){.screen-game .hud{gap:5px}.screen-game .hud-title small{white-space:nowrap}}
+@media (min-width:760px) and (min-height:640px){
+  .screen-game .g8-round.has-tgt>span:first-child,.hud-stat .g8-tgt,.hud-stat .g8-tgt span{font-size:15px}
+  .screen-game .g8-round.has-tgt b{font-size:22px}.g8-tgt .star{width:17px;height:17px}
+  .screen-game .hud-stat.side-score{min-width:80px}.screen-game .hud-stat.side-score b{font-size:20px}
+}
+.no-undo svg{width:28px;height:28px}
+.toast.card{width:max-content;max-width:calc(100vw - 16px)}
+@media (max-width:380px){.tc-it{min-width:58px;padding-inline:4px}}
+.screen-game .hud{grid-template-columns:auto minmax(0,1fr) auto auto}
+.screen-game .hud .icon-btn{width:44px;min-width:44px}
+@media (min-width:1000px) and (min-height:640px) and (min-aspect-ratio:5/4){.screen-game .hud .icon-btn{width:clamp(44px,5.4vh,54px)}}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){.dock .booster{min-height:44px}}
+@media (max-width:380px){.band .cm-who{display:none}}
+/* the commentator lives in the side column when there is one */
+.cm.g8-side{position:fixed;z-index:5;pointer-events:none}
+.cm-who,.cm.float .cm-who{font-size:13px;letter-spacing:0;text-transform:none}
+.cm.float .cm-txt{font-size:13.5px}
+/* pause menu: a question replaces the buttons */
+.sheet-card.asking>:not(.g8-ask):not(h3){display:none}
+.g8-ask{display:grid;gap:10px}
+.g8-ask-t{text-align:center;font-size:17px;line-height:1.35;margin:0 0 4px}
+/* how this level works */
+.g8-rules .sheet-card{max-height:min(88dvh,720px);grid-template-rows:auto minmax(0,1fr) auto;padding-inline:0}
+.g8-rules h3{margin:0 18px}
+.g8-rules .btn.go{margin:0 18px}
+.g8-scroll{overflow-y:auto;overscroll-behavior:contain;display:grid;align-content:start;gap:10px;padding:2px 18px 8px;outline-offset:-3px}
+.g8-scroll h4{margin:6px 0 -4px;font-size:16px;font-weight:800;line-height:1.1}
+.g8-scroll .goal-list li{font-size:16px;padding:5px 12px}
+.g8-have{margin-left:auto;font-size:15px;color:var(--mut);white-space:nowrap}
+.g8-have svg{display:block;width:22px;height:22px;color:light-dark(#0f8a5f,#1fc98e)}
+.g8-stars{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.g8-stars li{display:grid;justify-items:center;gap:1px;padding:5px 4px 6px;border-radius:12px;background:var(--panel2);border:2px solid transparent;font-size:14px;line-height:1.2;text-align:center}
+.g8-stars li.now{border-color:var(--acc);background:var(--acc-soft)}
+.g8-stars li.gone{color:var(--mut);border:2px dashed var(--line);background:none}
+.g8-stars li.gone .star{filter:grayscale(1);opacity:.55}
+.g8-s{display:flex}.g8-s .star{width:18px;height:18px}
+.g8-how{margin:0;font-size:15px;line-height:1.35}
+.g8-things{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.g8-things li{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px;font-size:14.5px;line-height:1.28;min-height:48px}
+.g8-things li>svg{width:44px;height:46px}
+.g8-things li>.gi{width:32px;height:32px;justify-self:center}
+.g8-things b{font-weight:800}
+/* hold a figure: what is it? */
+.g8-info{position:fixed;z-index:34;pointer-events:none;width:max-content;max-width:min(290px,calc(100vw - 16px));display:grid;gap:1px;padding:7px 13px 9px;border-radius:14px;background:var(--panel);
+  border:2px solid var(--acc);box-shadow:0 12px 26px -10px #000b;opacity:0;transform:translateY(4px);transition:opacity .15s,transform .18s var(--ease)}
+.g8-info.on{opacity:1;transform:none}
+.g8-info b{font-size:16px;line-height:1.2}
+.g8-info span{font-size:14.5px;line-height:1.28}
+.g8-info em{font-style:normal;color:var(--mut)}
+/* one more round: which booster pays */
+.g8-pay{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;order:1}
+.g8-pay[hidden]{display:none}
+.cont-sheet .cont-have{margin:0}
+.cont-sheet [data-c=no]{order:2}
+.g8-payb{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 12px 0 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;font-weight:700;font-size:15px;cursor:pointer;touch-action:manipulation}
+.g8-payb svg{width:24px;height:24px}
+.g8-payb small{font-size:13px;font-weight:800;color:var(--mut)}
+.g8-payb[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);background:var(--acc-soft)}
+.kbd-nav :is(.g8-payb,.g8-bdpay):focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.g8-bdpay{font:inherit;color:inherit;text-align:left;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;min-height:48px;align-content:center;line-height:1.15}
+.g8-bdpay .g8-swap{color:var(--acc-text)}
+.goal-word,.tc-it small,.bd-q small,.bd-bar .bd-q small{font-size:13px}
+@media (max-width:340px){.bd-q .g8-costs{display:none}}
+.g8-things b,.g8-two .btn{white-space:nowrap}
+.g8-things b{display:block}
+.g8-two{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+.g8-two .btn{padding-inline:8px}
+/* behind the board: hills and roofs in the chapter's colour, barely there */
+.g8-back{position:fixed;inset:auto 0 0 0;width:100%;height:max(38vh,240px,37.5vw);z-index:-1;pointer-events:none;overflow:hidden}
+.g8-back .gb1{fill:light-dark(color-mix(in srgb,var(--g8c) 10%,#f3ebe1),color-mix(in srgb,var(--g8c) 8%,#1a1420))}
+.g8-back .gb2{fill:light-dark(color-mix(in srgb,var(--g8c) 18%,#f3ebe1),color-mix(in srgb,var(--g8c) 14%,#1a1420))}
+/* intro */
+.g8-goals{display:grid;gap:8px}
+.g8-cb{width:100%}
+.g8-want,.g8-encore{display:flex;align-items:center;gap:10px;margin:0;background:var(--panel2);border-radius:12px;padding:6px 12px;font-size:15px;line-height:1.28}
+.g8-want .rw-pair{width:62px;height:38px;flex:none}
+.g8-encore{background:light-dark(#fff1cf,#3a2c14);box-shadow:inset 0 0 0 2px var(--acc)}
+.g8-encore>svg{width:30px;height:30px;flex:none}
+.g8-encore>span{flex:1;display:grid}
+.g8-encore small{font-size:13.5px;color:var(--mut);font-weight:600}
+.g8-encore .btn{min-height:44px;flex:none}
+.rw-new{left:50%;margin-left:-22px;top:-13px}
+.screen-result .fig-say{margin-top:9px}
+.g8-help{color:var(--acc-text)}
+/* result */
+.result-title.g8-perfect{width:min(100%,300px);line-height:0}
+.logo-letters{display:block;width:100%;height:auto;aspect-ratio:320/78;overflow:visible}
+.logo-letters text{font-family:"Baloo 2",system-ui,sans-serif;font-weight:800;letter-spacing:-.5px}
+.g8-why{margin:0;font-size:15px;font-weight:700;line-height:1.3}
+.result-score.g8-small{display:flex;align-items:baseline;gap:6px}
+.screen-result .result-score.g8-small b{font-size:26px}
+.result-score.g8-small span{font-size:15px;margin:0}
+.result-score.g8-small .score-stamp{margin-left:4px;top:2px;font-size:13.5px}
+.g8-gold svg{width:92px;height:92px;filter:grayscale(1);opacity:.4}
+.g8-gold.on svg{filter:none;opacity:1;animation:starpop .7s .4s var(--spring) both}
+.screen-result .result-figs.g8-town{overflow:hidden;border-radius:14px;padding-top:12px}
+.g8-town .result-fig{position:relative;margin-bottom:0}
+.g8-ground{position:absolute;inset:0;width:100%;height:100%}
+.gg-sky{fill:light-dark(#d9f0ff,#1b2147)}.gg-hill{fill:light-dark(#bfe59c,#2a4a3a)}.gg-grass{fill:light-dark(#8fd16a,#2f5a3a)}.gg-road{fill:light-dark(#ecd9b6,#5d4a50)}
+.g8-win{fill:light-dark(#8fc7ea,#ffd97a)}
+.g8-ground.winter .gg-grass{fill:light-dark(#f4faff,#8aa3c4)}.g8-ground.winter .gg-hill{fill:light-dark(#dcecf8,#52688c)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .g8-ground>g:not(.g8-walkers)>*:not(.g8-win){filter:brightness(.62)}}
+:root[data-theme=dark] .g8-ground>g:not(.g8-walkers)>*:not(.g8-win){filter:brightness(.62)}
+@media (prefers-reduced-motion:reduce){.g8-gold.on svg{animation:none}}
+/* landscape intro: picture and goals left, text right */
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-intro .intro-card{grid-template-rows:auto auto}
+  .screen-intro .intro-card>.demo{grid-row:1/span 3;position:relative;top:0;width:100%;max-height:calc(100dvh - 270px);min-height:92px}
+  .screen-intro .intro-card>.g8-goals{grid-column:1;grid-row:4/span 12}
+  .screen-intro .g8-goals .sub-h{display:none}
+  .screen-intro .g8-goals .goal-list li{font-size:15.5px;padding:4px 12px}
+}
+/* very short and narrow landscape (568x280): no room for the level name, the pause menu has it */
+@media (orientation:landscape) and (max-height:340px) and (max-width:600px){
+  .screen-game .hud-title{visibility:hidden}
+}
+/* === end pass8 C1 === */
+
+/* === pass8 C2 (meta screens; classes m8-) === */
+.m8-nosave{background:light-dark(#fff1d6,#3a2c18);border:1px solid var(--acc);border-radius:12px;padding:6px 12px;font-size:15px;font-weight:700;line-height:1.25}
+.play-btn:not(.go){background:var(--panel2);color:var(--ink);border-color:var(--line);box-shadow:0 3px 0 light-dark(#e2d6c8,#120c16);min-height:58px}
+.play-btn:not(.go) .play-txt b{font-size:19px}
+.play-btn:not(.go)::before,.play-btn:not(.go)::after{display:none}
+.m8-theme{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 4px 4px 16px;border:1px solid var(--line);border-radius:14px;min-height:56px}
+/* dark ink on the coloured badges (white on yellow/green was hard to read) */
+.ch-num,.jr-badge,.tj-pin{color:#2a1d2e;text-shadow:none}
+.tj-reg.ahead .tj-pin{color:var(--mut)}
+.jr-title b{white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+details.chapter.full>summary h3{white-space:normal;line-height:1.15}
+@media (min-width:560px){.chapter:not(.full) header{min-height:66px}}   /* the mascot keeps clear of the first level */
+/* an Encore that was won: a gold frame around the level */
+.lvl.m8-gold .lvl-num{border:3px solid #e8a200;background:linear-gradient(150deg,#ffe9a3,#ffcf4d 55%,#f6b11e);color:#3d2600;box-shadow:0 0 0 3px light-dark(#fff8e4,#3a2c14),0 0 0 5px #e8a200,0 6px 0 2px light-dark(#c98a08,#6b4a08)}
+.lvl.m8-gold .lvl-stars{margin-top:4px}
+/* the Tour: choose your road */
+.m8-road{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left}
+.m8-road p{grid-column:1/-1;margin:0;font-weight:800;font-size:15px}
+.m8-road button{display:grid;align-content:start;gap:2px;padding:8px 10px;min-height:56px;border:2px solid var(--line);border-radius:14px;background:var(--panel2);color:var(--ink);cursor:pointer;line-height:1.2;text-align:left}
+.m8-road button b{font-size:16px}.m8-road button small{font-size:13.5px;font-weight:600;color:var(--mut)}
+.m8-road button[aria-pressed=true]{border-color:var(--acc);background:var(--acc-soft);box-shadow:inset 0 0 0 1px var(--acc)}
+.tour-entry .m8-gate{grid-column:1/-1;margin:0}
+.region-art{overflow:hidden}
+.tj-art .region-art{height:clamp(92px,22vw,150px)}
+.tj-stops .st-t b{font-size:15px}.tj-stops .st-t small,.tj-out small{font-size:13px}.tj-rt small{font-size:13.5px}
+/* gazette: small print a little larger, and the button always in reach */
+.gz-mast small{font-size:13px;letter-spacing:.04em}.gz p{font-size:15px}.gz blockquote{font-size:14.5px}.gz cite{font-size:13px}
+.gz-sheet .sheet-card.gz{padding-bottom:0}
+.gz-sheet .gz-close{position:sticky;bottom:12px;margin-bottom:12px;box-shadow:0 0 0 14px light-dark(#fbf6ea,#2a2230)}
+details.chapter.full>summary{overflow:hidden}
+.outfit-card .of-region{font-size:13px}
+.m8-says{display:block;margin-top:2px;color:var(--ink);font-weight:700;font-size:15px}
+.m8-reh{justify-self:start;gap:7px;min-height:44px}.m8-reh svg{width:18px;height:18px}
+.m8-ri-stage{background:linear-gradient(#9a5cf0,#7b46c4)}
+/* town: one primary build button; the others can be bought too, but stay quiet */
+.proj-card.ready.m8-alt{background:var(--panel2);border-color:var(--line)}
+.proj-card.ready.m8-alt .proj-btn{border:2px solid var(--acc)}
+/* in the evening (after 18, before 7 on the player's clock) lamps, windows and lanterns are lit */
+.town.m8-eve .win{fill:#ffd35c}
+.town.m8-eve .lamp-glow{opacity:.6}
+.town.m8-eve .gag-glow{opacity:.75}
+:is(.town,.tmini) .gag-glow{fill:#fff3a8;opacity:.25;filter:blur(4px)}
+.town.m8-eve .sky1{stop-color:light-dark(#7f9fdc,#141a3c)}
+.town.m8-eve .sky2{stop-color:light-dark(#ffd9b8,#3a2a58)}
+.town.m8-eve .sun{fill:light-dark(#ffb35c,#f3edd6)}
+.nf-btn b{white-space:normal}.nf-btn small{font-size:13px}
+/* town: arrows big enough for thumbs, the Built row too */
+@media (pointer:coarse){.town-wrap .pan-btn{width:46px;height:46px}}
+.town-card summary,.tj-stops summary{min-height:44px}
+.tmini.m8-off,.tmini.m8-off *{animation-play-state:paused!important}
+/* town photo: header, print (white border), wall, buttons that always stay in sight */
+.photo-sheet .photo-card{display:flex;flex-direction:column;gap:8px;width:min(100%,640px);max-height:calc(100dvh - 12px);overflow-y:auto;overscroll-behavior:contain;padding-top:12px;padding-bottom:0}
+.photo-sheet .photo-card>*{flex:none}
+.m8-ptop h3{margin:0;text-align:center}
+.photo-sheet .photo-sub{margin:0;font-size:16px;line-height:1.3;min-height:1.3em}
+.m8-shot{display:flex;justify-content:center}
+.m8-photo{background:#fffdf8;color:#3a2340;padding:7px 7px 0;border-radius:6px;box-shadow:0 5px 18px #0004;flex:none}
+.photo-sheet .photo-frame{border:0;box-shadow:none;border-radius:3px;max-height:none;overflow:hidden}
+.photo-sheet .photo-cv{touch-action:none;cursor:zoom-in;outline-offset:-3px}
+.m8-print{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0;padding:5px 4px 7px;font-size:15px;font-weight:700;line-height:1.2}
+.m8-print b{font-size:18px;font-weight:800;white-space:nowrap}
+.m8-ptools{display:flex;justify-content:center;gap:8px;min-height:44px;margin:2px 0 6px}
+.m8-ptools button{min-width:48px;min-height:44px;border:1px solid var(--line);border-radius:22px;background:var(--panel2);color:var(--ink);font-weight:800;font-size:24px;line-height:1;cursor:pointer}
+.m8-ptools button:disabled{opacity:.45}
+.m8-ptools .m8-find{display:inline-flex;align-items:center;gap:7px;padding:0 16px 0 13px;font-size:16px}
+.m8-ptools .m8-find[hidden],.m8-tag[hidden]{display:none}
+.m8-find svg{width:20px;height:20px}
+.photo-sheet:not(.ready) .m8-ptools{visibility:hidden}
+.m8-tag{position:absolute;left:0;top:0;margin:0;max-width:min(240px,90%);background:#fffdf8;color:#3a2340;border-radius:12px;padding:5px 12px;text-align:center;line-height:1.2;box-shadow:0 3px 10px #0004;pointer-events:none}
+.m8-tag::after{content:"";position:absolute;left:var(--ax,50%);top:calc(100% - 1px);margin-left:-9px;border:9px solid transparent;border-top-color:#fffdf8;border-bottom:0}
+.m8-ptools .m8-find{white-space:nowrap}
+.m8-tag b{display:block;font-size:17px}.m8-tag small{font-size:14px;font-weight:600}
+.photo-sheet .photo-cap{margin:0;font-size:15px;line-height:1.35;min-height:0}
+.m8-wall h4{margin:6px 0 6px;font-size:16px}
+.m8-wall p{margin:4px 0 0;text-align:center;font-size:15px}
+.m8-wall ul{list-style:none;margin:0;padding:2px 2px 8px;display:flex;gap:10px;overflow-x:auto}
+.m8-wall li{flex:none;width:104px}
+.m8-wall li button{display:block;width:100%;padding:0;border:0;background:none;color:inherit;font-weight:800;font-size:15px;cursor:pointer}
+.m8-wall canvas,.m8-wall .next i{display:block;box-sizing:border-box;width:104px;height:80px;border:5px solid #c98d4b;border-radius:4px;background:#d9f2ff;box-shadow:0 2px 5px #0003}
+.m8-wall .next{text-align:center;font-weight:700;font-size:15px}
+.m8-wall .next i{border-style:dashed;background:none;box-shadow:none;opacity:.7}
+.photo-sheet .photo-btns{position:sticky;bottom:0;z-index:2;background:var(--panel);padding:8px 0 calc(12px + env(safe-area-inset-bottom,0px))}
+@media (orientation:landscape) and (max-height:600px){
+  .photo-sheet .photo-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,30%);grid-template-rows:auto minmax(0,1fr) auto;column-gap:14px;width:min(100%,1000px);padding-top:10px;overflow:hidden}
+  .m8-shot{grid-column:1;grid-row:1/4;align-self:center}
+  .m8-ptop{grid-column:2;grid-row:1}.m8-pside{grid-column:2;grid-row:2;overflow-y:auto;min-height:0}
+  .photo-sheet .photo-btns{grid-column:2;grid-row:3;position:static}
+  .m8-ptools{gap:5px}.m8-ptools button{min-width:44px;padding:0}.m8-ptools .m8-find{padding:0 10px 0 8px;gap:4px;font-size:15px}
+}
+.m8-seg{display:inline-flex;gap:2px;background:var(--panel2);border-radius:12px;padding:3px;flex:none}
+.m8-seg button{min-width:48px;min-height:44px;padding:0 9px;border:0;border-radius:10px;background:none;font-weight:700;font-size:15px;cursor:pointer}
+.m8-seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-ink)}
+.kbd-nav .m8-seg button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+/* short landscape: one booster chip (the three-booster chip pushed the counters into each other at 568x280) */
+@media (orientation:landscape) and (max-height:600px) and (max-width:900px){
+  .chip-boost{display:none}.chip-boost-sum{display:inline-flex}
+  .screen-home .chips{gap:4px}.screen-home .chip{padding-right:8px}
+}
+/* landscape home: the sky fills the whole page, the hero stays put (whole figures) while the cards scroll */
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-home{padding-top:0}
+  .screen-home>.hero{contain:none;overflow:visible;border-radius:0;position:sticky;top:0;min-height:0;height:100dvh;align-self:start;align-content:space-between;grid-row:1 / span 9;
+    padding:max(8px,env(safe-area-inset-top)) 0 max(10px,env(safe-area-inset-bottom))}
+  .screen-home>.hero .hero-bg{position:fixed;inset:0;width:100%;height:100dvh}
+  .screen-home>.hero .logo{width:min(100%,56vh,300px);margin:0 auto}
+  .screen-home>.hero .hero-figs{width:min(100%,80vh)}
+  .play-btn .play-num{display:none}
+  .tile-btn{min-height:96px;padding:8px 4px 8px}
+  .tile-ico{width:40px;height:40px}.ti-hood svg{width:36px;height:36px;margin-top:8px}
+}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px) and (max-width:640px){
+  .screen-home .chip{height:30px;font-size:14px;gap:2px;padding-right:6px}
+  .screen-home .chip .chip-ico{width:20px;height:20px}.screen-home .chip svg{width:18px;height:18px}
+  .screen-home .chips{gap:3px}.screen-home .chip{flex:none}.screen-home .chip-streak{display:none}
+  .tile-name{font-size:14.5px}
+  .jr-title b{font-size:16px}.jr-stars{padding:2px 7px 2px 5px;font-size:13px}
+}
+/* === end pass8 C2 === */
+
+/* pass8 E: narrow phones (320 px): five-digit counters stay inside their pills, «Start the Tour» stays on one line */
+@media (max-width:345px) and (orientation:portrait){
+  .screen-home .chips.has-streak{gap:3px}
+  .screen-home .chips.has-streak .chip{flex:none;height:30px;font-size:13.5px;gap:2px;padding:0 6px 0 3px}
+  .screen-home .chips.has-streak .chip .chip-ico{width:20px;height:20px}
+  .screen-home .chips.has-streak :is(.chip-streak,.chip-boost-sum) svg{width:16px;height:16px}
+  .play-btn .play-txt b{font-size:20px}
+}
+.album-title{text-align:center}

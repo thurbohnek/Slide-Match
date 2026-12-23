@@ -3,7 +3,7 @@
 // Pass 3: sjeldne figurer (egen RNG-strøm `rareRng`), mestringsstatistikk, masteryDone, startSpecial (egen RNG-strøm).
 // Hovedstrømmen (`rng`, `rngIncoming`) er urørt, så bane 1–42 spilles nøyaktig som før.
 // Pass 4: snø (state.snow, lag per celle) og snømann (tile.snowman = treff igjen). Uten snø/snømenn er alt som før.
-import { RARES, masteryFor } from './levels.js';
+import { RARES, masteryFor, starTargets } from './levels.js';
 
 export const SPECIAL_NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus', postman: 'Postman' };
 const SPECIAL_PTS = 15;          // per brikke fjernet av en spesialeffekt (× kaskade)
@@ -500,21 +500,25 @@ export function newGame(level, opts = {}) {
   // forhånds-spesial: én vanlig brikke blir en spesial. opts.startSpecial er
   //  * 'bearer'|'acrobat'|'conductor' (vinnerrekka): cellen velges med egen RNG-strøm; ikke på `noStreakBonus`-baner;
   //  * {kind, r, c} (pass 6 «Bring a buddy»): på cellen spilleren valgte (ugyldig celle: egen RNG-strøm `:buddy`);
-  //  * en liste med begge. state.startSpecial = den første, state.startSpecials = alle [{kind, tileId, r, c, buddy?}].
+  //  * {kind, help: true} (pass 8): gratis hjelp etter tre tap (store.helpFor), også på leksjonsbaner; egen strøm `:help`;
+  //  * en liste med flere. state.startSpecial = den første, state.startSpecials = alle [{kind, tileId, r, c, buddy?}].
   const reqs = (Array.isArray(opts.startSpecial) ? opts.startSpecial : [opts.startSpecial]).filter(Boolean);
   if (reqs.length && !level.noSpecials && !level.daily && !level.tutorial) {
     const placed = [];
     for (const q of reqs) {
-      const buddy = typeof q === 'object';
-      const sk = buddy ? q.kind : q;
-      if (!START_SPECIALS.includes(sk) || (!buddy && level.noStreakBonus)) continue;
+      const help = typeof q === 'object' && !!q.help, buddy = typeof q === 'object' && !help;
+      let sk = typeof q === 'object' ? q.kind : q;
+      if (!START_SPECIALS.includes(sk) || (!buddy && !help && level.noStreakBonus)) continue;
+      // pass 8: gratis spesialer følger banens `specials`; en betalt kompis (buddy) blir alltid den spilleren valgte
+      if (!buddy && !allowsSpecial(level, sk)) sk = ['acrobat', 'bearer'].find(k => allowsSpecial(level, k));
+      if (!sk) continue;
       const cands = buddyCells(state);
       if (!cands.length) break;
       let at = buddy && cands.find(([r, c]) => r === q.r && c === q.c);
-      if (!at) at = cands[createRng(seedToInt(buddy ? `${base}:buddy` : `${base}:start`)).int(cands.length)];
+      if (!at) at = cands[createRng(seedToInt(buddy ? `${base}:buddy` : help ? `${base}:help` : `${base}:start`)).int(cands.length)];
       const [r, c] = at;
       g[r][c].kind = sk;
-      placed.push({ kind: sk, tileId: g[r][c].id, r, c, ...(buddy ? { buddy: true } : {}) });
+      placed.push({ kind: sk, tileId: g[r][c].id, r, c, ...(buddy ? { buddy: true } : {}), ...(help ? { help: true } : {}) });
     }
     if (placed.length) { state.startSpecial = { ...placed[0] }; state.startSpecials = placed; }
   }
@@ -646,6 +650,7 @@ export function cloneState(state) {
     stats: { ...state.stats, removedByColor: state.stats.removedByColor.slice(), rares: (state.stats.rares ?? []).slice(),
       made: { ...(state.stats.made ?? {}) },
       ...(state.stats.axes ? { axes: { ...state.stats.axes } } : {}), ...(state.stats.roundBest ? { roundBest: { ...state.stats.roundBest } } : {}),
+      ...(state.stats.boosterKinds ? { boosterKinds: { ...state.stats.boosterKinds } } : {}),
       ...(state.stats.combosSeen ? { combosSeen: { ...state.stats.combosSeen } } : {}) },
     doors: { rows: new Set(state.doors.rows), cols: new Set(state.doors.cols) },
     goals: state.goals.map(g => ({ ...g })),
@@ -723,7 +728,7 @@ export function applyShift(state, axis, idx, steps) {
   if (!canShift(state, axis, idx) || !steps || Math.abs(steps) > state.maxLen) return false;
   if (hasVoid(state) && !isDoorLine(state, axis, idx) && steps % lineLength(state, axis, idx) === 0) return false;  // hele runden rundt
   const st = state.stats;
-  state.undoStack.push({ grid: copyGrid(state.grid), movesLeft: state.movesLeft, rngIncoming: state.rngIncoming.s, nextId: state.nextId, shift: { axis, idx, steps },
+  state.undoStack.push({ grid: copyGrid(state.grid), movesLeft: state.movesLeft, extraMoves: state.extraMoves | 0, rngIncoming: state.rngIncoming.s, nextId: state.nextId, shift: { axis, idx, steps },
     doorOut: st.doorOut | 0, axes: { ...(st.axes ?? {}) } });
   let incoming = [];
   if (isDoorLine(state, axis, idx)) {
@@ -750,14 +755,17 @@ export function undo(state, opts) {
   if (u.snap) {
     // hjelpemiddel med opts.undoable (pass 5): hele tilstanden før hammeren/stokkingen kommer tilbake (poeng, mål, RNG)
     const undos = state.stats.undos | 0;
+    // pass 8: «+1 Slide» brukt etter hjelpemiddelet er betalt og blir stående (skyvene og tellingen)
+    const added = Math.max(0, (state.extraMoves | 0) - (u.snap.extraMoves | 0));
     for (const k of Object.keys(u.snap)) state[k] = u.snap[k];
+    if (added) { state.extraMoves = (state.extraMoves | 0) + added; state.movesLeft += added; for (let i = 0; i < added; i++) noteBooster(state, 'plus'); }
     if (opts?.count !== false) state.stats.undos = undos + 1;
     state.lastUndo = { kind: u.booster };
     return true;
   }
   state.lastUndo = { kind: 'slide' };
   if (u.doorOut != null) { state.stats.doorOut = u.doorOut; state.stats.axes = { ...u.axes }; }
-  state.grid = u.grid; state.movesLeft = u.movesLeft; state.rngIncoming.s = u.rngIncoming; state.nextId = u.nextId;
+  state.grid = u.grid; state.movesLeft = u.movesLeft + Math.max(0, (state.extraMoves | 0) - (u.extraMoves ?? (state.extraMoves | 0))); state.rngIncoming.s = u.rngIncoming; state.nextId = u.nextId;
   if (opts?.count !== false) state.stats.undos = (state.stats.undos | 0) + 1;
   return true;
 }
@@ -909,12 +917,16 @@ function sendHome(state, events) {
 // Pass 7: Postmannen – en P-form av 5 (2×2 + én celle i forlengelsen av en side, dvs. et kvadrat med en rekke på 3+),
 // bare på baner med `level.postman` (fra leksjonsbanen og ut, og Touren). Prioritet: circus > conductor > postman >
 // acrobat > bearer. Uten `postman` er P-formen en Akrobat som før.
-function specialKindFor(gr, level) {
-  if (gr.sq >= 3 || gr.cross) return 'circus';      // pass 6: også en L/T/+-form av 5+ (to rekker på 3 som krysser)
-  if (gr.maxRun >= 5) return 'conductor';
-  if (gr.sq === 2 && gr.maxRun >= 3 && level?.postman) return 'postman';
-  if (gr.sq === 2) return 'acrobat';
-  if (gr.maxRun === 4) return 'bearer';
+// Pass 8: `level.specials` (liste) = bare disse typene kan dannes på banen (de læres én om gangen, bane 4–11). En form som
+// ellers gir en type som ikke er med, gir den beste tillatte: 5 på rad uten Conductor = Lifter, 3×3/L uten Circus = Acrobat/Lifter.
+export const allowsSpecial = (level, kind) => !!level && !level.noSpecials && (!Array.isArray(level.specials) || level.specials.includes(kind));
+export function specialKindFor(gr, level) {
+  const list = level?.specials, ok = k => !Array.isArray(list) || list.includes(k);
+  if ((gr.sq >= 3 || gr.cross) && ok('circus')) return 'circus';      // pass 6: også en L/T/+-form av 5+ (to rekker på 3 som krysser)
+  if (gr.maxRun >= 5 && ok('conductor')) return 'conductor';
+  if (gr.sq === 2 && gr.maxRun >= 3 && level?.postman && ok('postman')) return 'postman';
+  if (gr.sq >= 2 && ok('acrobat')) return 'acrobat';
+  if (gr.maxRun >= 4 && ok('bearer')) return 'bearer';
   return null;
 }
 
@@ -1295,7 +1307,8 @@ function eagerHops(state, ctx) {
 // Treff → fjern → spesialer → påfyll, gjentatt til brettet ikke har flere treff. Brukes av runden, Festparaden og hammeren,
 // slik at ingenting blir stående med treff på brettet når noe er ferdig.
 export const BLIND_DEPTH = 1;     // pass 5: antall treff-steg en blind simulering ser
-function runCascades(state, events, casc = 0) {
+// flat (Festparaden): ingen kaskade-ganging og ingen superkomboer; hendelsene sier level 1, flat: true.
+function runCascades(state, events, casc = 0, flat = false) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
   let points = 0, firstGroups = 0, groupsN = 0, tilesN = 0, combosN = 0;
   for (let homeGuard = 0; casc < MAX_CASCADES;) {
@@ -1310,19 +1323,20 @@ function runCascades(state, events, casc = 0) {
     }
     casc++;
     if (casc === 1) firstGroups = groups.length;
-    events.push({ type: 'cascade', level: casc });
+    events.push(flat ? { type: 'cascade', level: 1, flat: true } : { type: 'cascade', level: casc });
+    const mult = flat ? 1 : cascMult(casc);
     state.stats.chains += chains.length;
     for (const gr of groups) if (gr.chain > (state.stats.maxChain | 0)) state.stats.maxChain = gr.chain;
 
     let stepPts = 0;
-    const ctx = newCtx(events, cascMult(casc));
+    const ctx = newCtx(events, mult, flat ? { combos: false } : {});
     const { claimed } = ctx;
     const removeMatch = [];             // [r,c]
     const created = [], queue = [];
     const evGroups = groups.map((gr, gi) => {
       const n = gr.cells.length;
       const sqBonus = gr.sq ? gr.sq * gr.sq * (gr.sq - 1) * 10 : 0;
-      const pts = (n * 10 + Math.max(0, n - 3) * 20 + sqBonus) * cascMult(casc) * gr.chain;
+      const pts = (n * 10 + Math.max(0, n - 3) * 20 + sqBonus) * mult * gr.chain;
       stepPts += pts; groupsN++; tilesN += n;
       if (gr.sq >= 2) state.stats.squares++;
       if (gr.chain >= 2) state.stats.linked = (state.stats.linked | 0) + n;      // pass 6: figurer som holder hender (mål «link»)
@@ -1444,7 +1458,8 @@ export function finale(state) {
   for (let i = free.length - 1; i > 0; i--) { const j = rng.int(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
   const picks = free.slice(0, K).map(([r, c]) => {
     const x = rng.next();
-    const kind = x < .36 ? 'bearer' : x < .72 ? 'acrobat' : x < .92 ? 'circus' : 'conductor';
+    let kind = x < .36 ? 'bearer' : x < .72 ? 'acrobat' : x < .92 ? 'circus' : 'conductor';
+    if (!allowsSpecial(state.level, kind)) { const ks = ['bearer', 'acrobat', 'conductor', 'circus'].filter(k => allowsSpecial(state.level, k)); kind = ks[Math.floor(x * ks.length)] ?? 'bearer'; }
     g[r][c].kind = kind;
     return { tileId: g[r][c].id, kind, r, c };
   });
@@ -1463,7 +1478,7 @@ export function finale(state) {
     points += pts; state.score += pts;
     events.push({ type: 'score', points: pts, total: state.score });
     fillBoard(state, events, true);
-    const cz = runCascades(state, events, 1);   // figurer som dyttes inn kan lage treff – ta dem før neste
+    const cz = runCascades(state, events, 1, true);   // figurer som dyttes inn kan lage treff – ta dem før neste
     points += cz.points;
   });
   refreshFew(state);
@@ -1551,12 +1566,13 @@ export function shuffleBoard(state, opts) {
   noteBooster(state, 'shuffle');
   return { events: [{ type: 'shuffle', moves }] };
 }
-// Ærlig «fortsett»: etter et tap kan et +1-hjelpemiddel byttes i én ekstra runde (UI bestemmer hvor mange ganger).
-export function extraRound(state) {
+// Ærlig «fortsett»: etter et tap kan et hjelpemiddel byttes i én ekstra runde (UI bestemmer hvor mange ganger).
+// kind (pass 8) = hjelpemiddelet som ble betalt (store.payRound), vanligvis 'round'.
+export function extraRound(state, kind = 'round') {
   if (!state.over || state.won) return false;
   state.rounds++; state.over = false; state.bankStart = state.bank | 0; state.movesLeft = state.moves + state.bankStart; state.extraMoves = 0; state.undoStack = [];
   state.extraRounds = (state.extraRounds | 0) + 1;
-  noteBooster(state, 'plus');
+  noteBooster(state, kind);
   return true;
 }
 // Hjelpemiddel brukt (addMove, useHammer, shuffleBoard og extraRound kaller den selv). -> antall brukt i spillet
@@ -1644,11 +1660,11 @@ export function isOver(state) { return !!state.over; }
 export function starsFor(state) {
   if (!isWon(state)) return 0;
   const lv = state.level ?? {};
-  const sr = !lv.daily && !state.continueAfterWin && Array.isArray(lv.starRounds) ? lv.starRounds : null;
-  if (sr) {
+  const tg = !state.continueAfterWin ? starTargets(lv) : null;      // pass 8: én sannhet (levels.starTargets)
+  if (tg) {
     const wr = state.wonRound ?? (state.round - 1);
     if (state.extraRounds && wr > (lv.rounds ?? state.rounds)) return 1;
-    return 1 + (wr <= sr[0] ? 1 : 0) + (wr <= sr[1] ? 1 : 0);
+    return 1 + (wr <= tg.two ? 1 : 0) + (wr <= tg.three ? 1 : 0);
   }
   const s = state.stars ?? lv.stars ?? [0, 0, 0];
   return Math.max(1, s.filter(x => state.score >= x).length);
@@ -1656,9 +1672,9 @@ export function starsFor(state) {
 // Tre korte tekster (engelsk, som resten av spillet) som forklarer hva hver stjerne krever.
 export function starRules(level) {
   const lv = level ?? {};
-  if (!lv.daily && Array.isArray(lv.starRounds)) {
-    const [a, b] = lv.starRounds;
-    return ['Complete the goals', `Win by round ${a}`, `Win by round ${b}`];
+  const tg = starTargets(lv);
+  if (tg) {
+    return ['Complete the goals', `Win by round ${tg.two}`, `Win by round ${tg.three}`];
   }
   const s = lv.stars ?? [0, 0, 0];
   return s.map((x, i) => (i === 0 && x <= 100 ? 'Complete the goals' : `Score ${fmt(x)}`));
@@ -1771,12 +1787,13 @@ export function nearMiss(stateBeforeResolve) {
   const open = goalProgress(s0).filter(g => !g.done);
   const goalGain = goalGainer(open, baseState);
   let from = cloneState({ ...b0, undoStack: s0.undoStack });
-  if (from.movesLeft <= 0) { if (!undo(from, { count: false })) return null; }
+  let instead = false;                       // pass 8: glippen er i stedet for det siste skyvet (alle var brukt)
+  if (from.movesLeft <= 0) { if (!undo(from, { count: false })) return null; instead = true; }
   const best = bestSingleShift(from, goalGain);
   if (!best) return null;
   const delta = best.f.points - base.points;
   if (!best.gg.score && delta < 40) return null;
-  const order = ['circus', 'conductor', 'acrobat', 'bearer'];
+  const order = ['circus', 'conductor', 'postman', 'acrobat', 'bearer'];
   const newSpecial = order.find(k => best.f.specials.includes(k) && !base.specials.includes(k));
   let what, kind = 'points';
   if (best.f.chain > base.chain && best.f.chain >= 2) { what = `a chain ×${best.f.chain}`; kind = 'chain'; }
@@ -1788,6 +1805,7 @@ export function nearMiss(stateBeforeResolve) {
   const openTypes = open.map(g => g.type);
   const goalType = { chain: 'chain', special: 'special', square: 'square', points: 'score', combo: 'score' }[kind];
   const out = { text, delta, shift: best.shift, kind, round: s0.round, goalScore: best.gg.score, gains: best.gg.gains.filter(g => !g.partial) };
+  if (instead) out.instead = true;
   if (kind === 'chain') out.chain = best.f.chain;
   if (kind === 'special') out.special = newSpecial;
   if (kind === 'square') out.size = best.f.sq;
@@ -1802,6 +1820,13 @@ export function nearMiss(stateBeforeResolve) {
       : (g.n > 0 ? `1 slide away from clearing ${plural(g.n, 'snowy square', 'snowy squares')}` : '1 slide away from clearing deep snow');
   }
   return out;
+}
+
+// Pass 8: skyvet i ord, til tips: «sliding column 3 down», «sliding row 2 right 3 steps» (1-basert; høyre/ned = +).
+export function shiftText(shift) {
+  if (!shift || (shift.axis !== 'row' && shift.axis !== 'col') || !(shift.steps | 0)) return '';
+  const row = shift.axis === 'row', n = Math.abs(shift.steps | 0);
+  return `sliding ${row ? 'row' : 'column'} ${(shift.idx | 0) + 1} ${shift.steps > 0 ? (row ? 'right' : 'down') : row ? 'left' : 'up'}${n > 1 ? ` ${n} steps` : ''}`;
 }
 
 // ---------------------------------------------------------------- hint
@@ -2004,8 +2029,8 @@ export function dragPreview(state) {
       const t = g[r][c];
       if (t.stubborn) { hit(r, c, 'stubborn'); continue; }
       if (t.umbrella) { hit(r, c, 'umbrella'); continue; }
+      if (made && made[0] === r && made[1] === c) continue;      // cellen som blir en ny spesial, beholder snøen
       if (state.snow?.[r]?.[c] > 0) hit(r, c, 'snow');
-      if (made && made[0] === r && made[1] === c) continue;
       removed.add(idx(r, c));
       if (t.kind !== 'normal') fired.push({ r, c, t, gi });
     }
@@ -2156,3 +2181,130 @@ export function summarizeRound(res, before, after) {
   }
   return out;
 }
+
+// ================================================================ pass 8
+// ---- Encore: samme bane med ett skyv mindre per runde (gullramme på kartet). Ingen medaljer/stjerner å hente der;
+// resultatet lagres bare med store.recordEncore. store.encoreOk(level) sier hvor den tilbys.
+export function encoreLevel(level) {
+  return { ...level, moves: Math.max(1, (level.moves | 0) - 1), encore: true, noMastery: true, noLucky: true };
+}
+
+// ---- lagre et spill midt i og fortsette senere. snapshotGame(state) -> rent JSON-objekt; restoreGame(level, snap) ->
+// tilstand med nøyaktig samme fortsettelse (samme påfyll, dører, Pip, sjeldne), eller null når banen er endret siden
+// eller øyeblikksbildet er ugyldig. Angre-stabelen lagres ikke (starter tom). Alt fast (void, dører, mål, …) kommer fra
+// banen; bare det som endrer seg i spillet leses – og kontrolleres – fra bildet.
+export const SNAP_V = 1;
+const LEVEL_SIG = ['id', 'N', 'C', 'moves', 'maxLen', 'rounds', 'seed', 'layout', 'doors', 'goals', 'bank', 'travellers', 'specials', 'noSpecials',
+  'postman', 'noUndo', 'starRounds', 'noLastFew', 'noEager', 'encore', 'continueAfterWin'];
+export function levelSig(level) {
+  return seedToInt(JSON.stringify(LEVEL_SIG.map(k => level?.[k] ?? null))).toString(36);
+}
+const json = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const SNAP_NUMS = ['round', 'rounds', 'movesLeft', 'score', 'bank', 'bankStart', 'nextId', 'extraMoves', 'attempt', 'rareSpawned'];
+const SNAP_OPT = ['wonRound', 'extraRounds'];
+const SNAP_RNG = ['rng', 'rngIncoming', 'rareRng', 'pipRng'];
+export function snapshotGame(state) {
+  if (!state?.grid || state.blind) return null;
+  const out = { v: SNAP_V, sig: levelSig(state.level), over: !!state.over, won: !!state.won, cont: !!state.continueAfterWin, rng: {} };
+  for (const k of SNAP_NUMS) out[k] = state[k] ?? 0;
+  for (const k of SNAP_OPT) if (state[k] != null) out[k] = state[k];
+  for (const k of SNAP_RNG) if (state[k]) out.rng[k] = state[k].s >>> 0;
+  out.grid = json(state.grid); out.stats = json(state.stats); out.log = json(state.log);
+  for (const k of ['paint', 'snow', 'startSpecial', 'startSpecials', 'pipNext', 'lucky', 'hintSaid', 'finale']) if (state[k] != null) out[k] = json(state[k]);
+  if (state.finaleDone) out.finaleDone = true;
+  if (state.travellers) out.travLeft = state.travellers.left | 0;
+  return out;
+}
+const plainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const cnt = v => Number.isInteger(v) && v >= 0 && v <= 1e9;
+const badKey = k => k === '__proto__' || k === 'constructor' || k === 'prototype';
+// tall, korte tekster og lister/objekter av det samme – ellers undefined (hele bildet forkastes)
+function cleanJson(v, depth = 0) {
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  if (typeof v === 'string') return v.length <= 300 ? v : undefined;
+  if (depth > 4 || typeof v !== 'object') return undefined;
+  if (Array.isArray(v)) { if (v.length > 400) return undefined; const a = v.map(x => cleanJson(x, depth + 1)); return a.includes(undefined) ? undefined : a; }
+  const o = {}, ks = Object.keys(v); if (ks.length > 80) return undefined;
+  for (const k of ks) { if (badKey(k)) return undefined; const x = cleanJson(v[k], depth + 1); if (x === undefined) return undefined; o[k] = x; }
+  return o;
+}
+const TILE_BOOL = ['sleep', 'stubborn', 'crate', 'umbrella', 'guard', 'home', 'pip', 'convinced'];
+function cleanTile(t, C) {
+  if (!plainObj(t) || !cnt(t.id) || t.id < 1 || !Number.isInteger(t.color) || t.color < 0 || t.color >= C) return null;
+  if (t.kind !== 'normal' && !Object.hasOwn(SPECIAL_NAMES, t.kind)) return null;
+  const o = cleanJson(t); if (!o) return null;
+  for (const k of TILE_BOOL) if (k in o && typeof o[k] !== 'boolean') return null;
+  if ('snowman' in o && !(cnt(o.snowman) && o.snowman <= SNOWMAN_HITS)) return null;
+  if ('pipHits' in o && !(cnt(o.pipHits) && o.pipHits <= PIP_HITS)) return null;
+  if ('rare' in o && !Object.hasOwn(RARE_BY_ID, o.rare)) return null;
+  if (o.blind) return null;
+  return o;
+}
+export function restoreGame(level, snap) {
+  try {
+    if (!level || !plainObj(snap) || snap.v !== SNAP_V || snap.sig !== levelSig(level) || !plainObj(snap.rng)) return null;
+    const s = newGame(level, { continueAfterWin: !!snap.cont, attempt: cnt(snap.attempt) ? snap.attempt : 0, lucky: false });
+    const N = s.N;
+    for (const k of SNAP_NUMS) { if (!(k === 'score' ? Number.isFinite(snap[k]) && snap[k] >= 0 : cnt(snap[k]))) return null; s[k] = snap[k]; }
+    if (s.round < 1 || s.rounds < 1 || s.rounds > (level.rounds ?? 10) + 20 || s.round > s.rounds + 1 || s.movesLeft > s.moves + s.bankMax + 20 || s.nextId < 1) return null;
+    for (const k of SNAP_OPT) { delete s[k]; if (snap[k] != null) { if (!cnt(snap[k])) return null; s[k] = snap[k]; } }
+    for (const k of SNAP_RNG) if (s[k]) { if (!cnt2(snap.rng[k])) return null; s[k] = rngFromState(snap.rng[k]); }
+    // brettet
+    if (!Array.isArray(snap.grid) || snap.grid.length !== N) return null;
+    const ids = new Set(); let maxId = 0;
+    const grid = [];
+    for (let r = 0; r < N; r++) {
+      if (!Array.isArray(snap.grid[r]) || snap.grid[r].length !== N) return null;
+      const row = [];
+      for (let c = 0; c < N; c++) {
+        const t = snap.grid[r][c];
+        if (s.void[r][c]) { if (t) return null; row.push(null); continue; }
+        const q = cleanTile(t, s.C); if (!q || ids.has(q.id)) return null;
+        ids.add(q.id); maxId = Math.max(maxId, q.id); row.push(q);
+      }
+      grid.push(row);
+    }
+    if (s.nextId <= maxId) return null;
+    s.grid = grid;
+    // lag over brettet (kritt, snø)
+    const layer = (k, ok) => {
+      if (!s[k]) return true;
+      const a = snap[k]; if (!Array.isArray(a) || a.length !== N || !a.every(row => Array.isArray(row) && row.length === N && row.every(ok))) return false;
+      s[k] = a.map(row => row.slice()); return true;
+    };
+    if (!layer('paint', x => typeof x === 'boolean') || !layer('snow', x => cnt(x) && x <= 2)) return null;
+    // tellere
+    const st = cleanJson(snap.stats);
+    if (!plainObj(st) || !Array.isArray(st.removedByColor) || st.removedByColor.length !== s.C || !st.removedByColor.every(cnt)) return null;
+    for (const k of Object.keys(s.stats)) {
+      const a = s.stats[k], b = st[k];
+      if (b === undefined) continue;
+      if (typeof a === 'number' ? !Number.isFinite(b) : Array.isArray(a) ? !Array.isArray(b) : plainObj(a) ? !plainObj(b) : false) return null;
+    }
+    for (const k of ['axes', 'roundBest', 'combosSeen', 'boosterKinds']) if (st[k] !== undefined && !plainObj(st[k])) return null;
+    st.rares = (st.rares ?? []).filter(id => Object.hasOwn(RARE_BY_ID, id));
+    s.stats = { ...s.stats, ...st };
+    const log = cleanJson(snap.log); if (!Array.isArray(log) || !log.every(plainObj)) return null;
+    s.log = log;
+    if (s.travellers) { if (!cnt(snap.travLeft)) return null; s.travellers.left = snap.travLeft; }
+    for (const k of ['startSpecial', 'startSpecials', 'pipNext', 'lucky', 'hintSaid', 'finale']) {
+      delete s[k];
+      if (snap[k] == null) continue;
+      const v = cleanJson(snap[k]); if (v === undefined || typeof v !== 'object') return null;
+      s[k] = v;
+    }
+    if (s.pipRng) {
+      if (!Array.isArray(s.pipNext) || !s.pipNext.every(p => plainObj(p) && Object.hasOwn(PIP_DIRS, p.dir) && cnt(p.tileId))) return null;
+      s.pipNext = s.pipNext.map(p => ({ tileId: p.tileId, dir: p.dir, dr: PIP_DIRS[p.dir][0], dc: PIP_DIRS[p.dir][1] }));
+    }
+    if (s.lucky && !Object.hasOwn(LUCKY, s.lucky.id)) return null;
+    if (s.startSpecials && !Array.isArray(s.startSpecials)) return null;
+    s.over = !!snap.over; s.won = !!snap.won;
+    if (snap.finaleDone) s.finaleDone = true;
+    s.undoStack = [];
+    refreshFew(s);
+    return s;
+  } catch (e) { return null; }
+}
+const cnt2 = v => Number.isInteger(v) && v >= 0 && v <= 0xffffffff;      // RNG-tilstand (32 bit)
