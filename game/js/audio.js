@@ -521,6 +521,35 @@ export function createAudio(opts = {}) {
     }
   }
 
+  // snø: mykt «fluff» – filtrert støy som faller, lite glitter på toppen
+  function snow(n = 1) {
+    const t = begin('snow', 2, 0.09); if (t < 0) return;
+    const out = gainNode(0.42); out.connect(nodes.bus);
+    const s = noise(t, t + 0.3, 0.7), bp = filter('bandpass', 1800, 0.9), g = gainNode(0);
+    bp.frequency.setValueAtTime(2600, t); bp.frequency.exponentialRampToValueAtTime(700, t + 0.22);
+    env(g.gain, t, 0.6, 0.012, 0.22); s.connect(bp); bp.connect(g); g.connect(out);
+    for (let i = 0; i < Math.min(3, 1 + (n >> 2)); i++) {
+      const tj = t + 0.04 + i * 0.05, o = osc('sine', rnd(2600, 3400), tj, tj + 0.2), og = gainNode(0);
+      env(og.gain, tj, 0.09, 0.003, 0.15); o.connect(og); og.connect(out);
+    }
+  }
+  // snømann treffes: dump «pomf» (snøklump) + lite knirk
+  function snowman(left = 1) {
+    const t = begin('snowman', 1, 0.12); if (t < 0) return;
+    const out = gainNode(0.55); out.connect(nodes.bus);
+    const o = osc('sine', 190, t, t + 0.2); o.frequency.exponentialRampToValueAtTime(80, t + 0.14);
+    const g = gainNode(0); env(g.gain, t, 0.7, 0.003, 0.16); o.connect(g); g.connect(out);
+    const s = noise(t, t + 0.2, 0.6), lp = filter('lowpass', 1100, 0.6), ng = gainNode(0);
+    env(ng.gain, t, 0.45, 0.004, 0.15); s.connect(lp); lp.connect(ng); ng.connect(out);
+    if (left <= 0) { // smelter: fallende glissando-«drypp»
+      [0.12, 0.26, 0.38].forEach((d, i) => {
+        const f = 1400 - i * 260, w = osc('sine', f, t + d, t + d + 0.12), wg = gainNode(0);
+        w.frequency.exponentialRampToValueAtTime(f * 1.8, t + d + 0.05);
+        env(wg.gain, t + d, 0.22, 0.003, 0.08); w.connect(wg); wg.connect(out);
+      });
+    }
+  }
+
   // ui: mykt, rundt knappeklikk
   function ui() {
     const t = begin('ui', 2, 0.05); if (t < 0) return;
@@ -745,12 +774,12 @@ export function createAudio(opts = {}) {
 
   const api = {
     unlock, hei, clasp, snap, whoosh, cheer, star, friend, pop, stomp, door, thud, ui, win, lose, setMuted,
-    charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank,
+    charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank, snow, snowman,
     get muted() { return muted; },
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank']) {
+  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank', 'snow', 'snowman']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

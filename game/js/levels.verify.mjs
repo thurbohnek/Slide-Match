@@ -62,7 +62,7 @@ export function shiftsFor(s) {
   }
   return out;
 }
-const tileKey = t => (t ? t.color + t.kind[0] + (t.sleep ? 'z' : '') + (t.stubborn ? 's' : '') + (t.crate ? 'k' : '') + (t.umbrella ? 'u' : '') + (t.guard ? 'g' : '') + (t.home ? 'h' : '') : '#');
+const tileKey = t => (t ? t.color + t.kind[0] + (t.sleep ? 'z' : '') + (t.stubborn ? 's' : '') + (t.crate ? 'k' : '') + (t.umbrella ? 'u' : '') + (t.guard ? 'g' : '') + (t.home ? 'h' : '') + (t.snowman ? 'm' + t.snowman : '') : '#');
 const gridKey = s => s.grid.map(row => row.map(tileKey).join('')).join('|');
 const remainingOf = s => E.goalProgress(s).map(g => ({ ...g, left: Math.max(0, g.n - g.have) }));
 const pct = (arr, p) => { const a = [...arr].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0; };
@@ -90,11 +90,12 @@ export function visibleValue(st, goals) {
       rescue.set(t.color, (rescue.get(t.color) ?? 0) + 1);
     }
   }
-  let wake = 0, crate = 0, guard = 0, paint = 0, homeNow = 0, homeProg = 0;
-  const P = st.paint;
+  let wake = 0, crate = 0, guard = 0, paint = 0, homeNow = 0, homeProg = 0, snow = 0, melt = 0, thaw = 0;
+  const P = st.paint, W = st.snow;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     const t = g[r][c]; if (!t) continue;
     if (P && removed.has(r * N + c) && !P[r][c]) paint++;
+    if (W && W[r][c] > 0 && removed.has(r * N + c)) snow += W[r][c] === 1 ? 1 : 0.5;   // tykk snø: halv verdi
     if (t.home) {
       // reisende: nederst = hjem etter runden; ellers verdi etter hvor mange skyv (ned, eller opp og rundt) som trengs
       let p = 0, L = 0, below = 0;
@@ -104,9 +105,9 @@ export function visibleValue(st, goals) {
       else if (!E.isLocked(st, 'col', c)) homeProg += Math.max(0, 3 - Math.ceil(steps / st.maxLen));
       continue;
     }
-    if (!(t.sleep || t.crate || t.guard)) continue;
+    if (!(t.sleep || t.crate || t.guard || t.snowman)) continue;
     const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => r + dr >= 0 && r + dr < N && c + dc >= 0 && c + dc < N && removed.has((r + dr) * N + c + dc));
-    if (near) { if (t.sleep) wake++; if (t.crate) crate++; if (t.guard) guard++; }
+    if (near) { if (t.sleep) wake++; if (t.crate) crate++; if (t.guard) guard++; if (t.snowman) { if (t.snowman === 1) melt++; else thaw++; } }
   }
   let gv = 0;
   for (const gl of goals) {
@@ -124,6 +125,8 @@ export function visibleValue(st, goals) {
       case 'umbrella': gv += take(umbrellas) * 150; break;
       case 'paint': gv += take(paint) * (45 + 400 / Math.max(1, gl.left)); break;   // de siste cellene teller mest
       case 'home': gv += take(homeNow) * 450 + homeProg * 100; break;
+      case 'snow': gv += take(snow) * (110 + 300 / Math.max(1, gl.left)); break;                  // de siste teller mest
+      case 'snowman': gv += take(melt) * 220 + Math.min(thaw, Math.max(0, gl.left - melt)) * 130; break;
     }
   }
   const used = st.moves + (st.bankStart | 0) + (st.extraMoves | 0) - st.movesLeft;
@@ -187,7 +190,8 @@ export function playTime(events) {
       case 'activate': d = 1.1; break;
       case 'combo': d = 2.6; break;
       case 'specialCreated': d = 0.3; break;
-      case 'wake': case 'crate': case 'stubborn': case 'umbrella': case 'guard': d = 0.26; break;
+      case 'wake': case 'crate': case 'stubborn': case 'umbrella': case 'guard': case 'snowman': d = 0.26; break;
+      case 'snow': d = 0.12; break;
       case 'home': d = 0.7; break;
       case 'bank': d = 0.3; break;
       case 'fillStep': d = (inFill ? 0 : 0.06) + 0.15; inFill = true; break;
@@ -322,9 +326,9 @@ if (!isMainThread && workerData === 'levels.verify') {
 
   // ---- datasjekker
   const dataErr = [];
-  if (LEVELS.length !== 42) dataErr.push(`forventet 42 baner, fant ${LEVELS.length}`);
+  if (LEVELS.length !== 48) dataErr.push(`forventet 48 baner, fant ${LEVELS.length}`);
   const TEACH = ['shift', 'match', 'long', 'cascade', 'unused', 'square', 'chain', 'bearer', 'acrobat', 'conductor', 'circus', 'sleep',
-    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard'];
+    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard', 'snow', 'snowman'];
   const idSet = new Set(); let lastCh = 1;
   const specialCh = CHAPTERS.find(c => /special/i.test(c.name))?.id ?? 3;
   for (const l of LEVELS) {
@@ -343,6 +347,13 @@ if (!isMainThread && workerData === 'levels.verify') {
     if (l.goals.some(g => g.type === 'home') && !(l.travellers || l.layout?.some(row => /h/.test(row)))) dataErr.push(`bane ${l.id}: home-mål uten reisende`);
     if (l.goals.some(g => g.type === 'home') && l.doors) dataErr.push(`bane ${l.id}: reisende og dører passer ikke sammen`);
     if (l.goals.some(g => g.type === 'guard') && !l.layout?.some(row => /g/.test(row))) dataErr.push(`bane ${l.id}: guard-mål uten vakter`);
+    { const lay = (l.layout ?? []).join(' ').split(/\s+/);
+      const snowy = lay.filter(t => /\*$/.test(t)).length, men = lay.filter(t => /^[0-9]?m\**$/.test(t)).length;
+      const sg = l.goals.find(g => g.type === 'snow'), mg = l.goals.find(g => g.type === 'snowman');
+      if (sg && !(sg.n === 'all' ? snowy > 0 : sg.n <= snowy)) dataErr.push(`bane ${l.id}: snow-mål ${sg.n} > snødekte celler ${snowy}`);
+      if (mg && !(mg.n === 'all' ? men > 0 : mg.n <= men)) dataErr.push(`bane ${l.id}: snowman-mål ${mg.n} > snømenn ${men}`);
+      if ((snowy || men) !== 0 && !l.winter) dataErr.push(`bane ${l.id}: snø/snømenn uten winter: true`);
+      if (CHAPTERS.find(c => c.id === l.chapter)?.winter && !l.winter) dataErr.push(`bane ${l.id}: vinterkapittel uten winter: true`); }
     { const ht = l.goals.find(g => g.type === 'home'); const tot = (l.travellers?.total | 0) || (l.layout ?? []).join(' ').split(/\s+/).filter(t => /h/.test(t)).length;
       if (ht && ht.n > tot) dataErr.push(`bane ${l.id}: home-mål ${ht.n} > reisende ${tot}`); }
     try {
@@ -397,6 +408,21 @@ if (!isMainThread && workerData === 'levels.verify') {
     } catch (e) { dataErr.push(`tour ${n}: ${e.message}`); }
   }
 
+  // Tour etter stopp 40 (snø-stopp): gyldige og deterministiske, snø bare fra stopp 41 og da med winter: true
+  for (let n = 1; n <= 160; n++) {
+    try {
+      const l = tourLevel(n), lay = (l.layout ?? []).join(' ');
+      const snowy = /\*/.test(lay) || /m/.test(lay) || l.goals.some(g => g.type === 'snow' || g.type === 'snowman');
+      if (snowy && n <= 40) dataErr.push(`tour ${n}: snø før stopp 41`);
+      if (snowy !== !!l.winter) dataErr.push(`tour ${n}: winter-flagg passer ikke med snø`);
+      if (n <= 40) continue;
+      if (JSON.stringify(tourLevel(n)) !== JSON.stringify(l)) dataErr.push(`tour ${n}: ikke deterministisk`);
+      const s = E.newGame(l);
+      if (E.analyze(s.grid).groups.length) dataErr.push(`tour ${n}: startbrettet har treff`);
+      for (const g of E.resolveGoals(l)) if (!(g.n > 0)) dataErr.push(`tour ${n}: mål ${JSON.stringify(g)}`);
+      if (masteryFor(l).length !== 3) dataErr.push(`tour ${n}: masteryFor`);
+    } catch (e) { dataErr.push(`tour ${n}: ${e.message}`); }
+  }
   const jobs = levels.map(l => ({ type: 'level', id: l.id, k: K_SEEDS }));
   for (const l of tours) jobs.push({ type: 'tour', n: l.tour, k: Math.max(24, Math.round(K_SEEDS / 2)) });
   if (dailyArg || (!ids.length && !onlyTour)) for (const date of dailyDates(dailyN)) jobs.push({ type: 'daily', date });

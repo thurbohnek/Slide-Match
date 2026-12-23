@@ -91,6 +91,7 @@ export function createFx(boardEl) {
   function pause(on) {
     on = !!on; if (on === paused || destroyed) return;
     paused = on;
+    for (const t of texts) if (t.anim) { try { on ? t.anim.pause() : t.anim.play(); } catch (e) {} }
     if (on) { pausedAt = performance.now(); if (raf) cancelAnimationFrame(raf); raf = 0; }
     else { const d = performance.now() - pausedAt; if (shakeP) shakeT0 += d; if (slowUntil) slowUntil += d; kick(); }
   }
@@ -192,6 +193,30 @@ export function createFx(boardEl) {
         p.size = (i % 3 === 0 ? 3.8 : 1.7 + Math.random() * 1.2) * u;
         p.color = i % 3 === 0 ? '#fff6c2' : color; p.life = 0.45 + Math.random() * 0.3;
       }
+    }
+    kick();
+  }
+
+  // snøpuff: myke snøballer som støver opp og sekskantede fnugg som daler og vugger ned
+  function snow(x, y, n = 14, opts = {}) {
+    if (destroyed) return;
+    measure();
+    const u = unit(), k = reducedMotion() ? 0.4 : 1, power = opts.power ?? 1;
+    const puffs = Math.round(n * 0.6 * k), flakes = Math.round(n * k);
+    for (let i = 0; i < puffs; i++) {
+      const p = part(), a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, sp = (60 + Math.random() * 120) * u * power;
+      p.kind = 1; p.x = x + (Math.random() - 0.5) * 18 * u; p.y = y + (Math.random() - 0.3) * 10 * u;
+      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p.g = 260 * u; p.drag = 5;
+      p.size = (2.6 + Math.random() * 3.4) * u; p.color = i % 3 ? '#ffffff' : '#dbe9f7'; p.rot = 0; p.vr = 0;
+      p.age = 0; p.life = 0.4 + Math.random() * 0.3;
+    }
+    for (let i = 0; i < flakes; i++) {
+      const p = part(), a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, sp = (90 + Math.random() * 150) * u * power;
+      p.kind = 8; p.x = x + (Math.random() - 0.5) * 20 * u; p.y = y;
+      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp - 40 * u; p.g = 160 * u; p.drag = 3.2;
+      p.sway = (Math.random() - 0.5) * 60 * u; p.sf = 3 + Math.random() * 3; p.sp = Math.random() * TAU;
+      p.size = (2.6 + Math.random() * 2.8) * u; p.color = '#ffffff'; p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * 4;
+      p.age = -Math.random() * 0.08; p.life = 0.9 + Math.random() * 0.6;
     }
     kick();
   }
@@ -373,6 +398,26 @@ export function createFx(boardEl) {
       const op = t.age < 0.08 ? t.age / 0.08 : 1 - smooth((k - 0.55) / 0.45);
       t.el.style.transform = `translate(${(t.x).toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
       t.el.style.opacity = op.toFixed(3);
+    } else if (t.el.animate && !reducedMotion()) {
+      // boble: inn og ut med Web Animations (ingen stilskriving per bilde – viktig i rolig tomgang)
+      const by = t.under ? t.y + 9 : t.y - t.bh - 9, base = `translate(${t.left.toFixed(1)}px,${by.toFixed(1)}px)`;
+      if (!t.shown) {
+        t.shown = true;
+        t.el.style.transformOrigin = t.under ? `${t.tail}px -8px` : `${t.tail}px ${t.bh + 8}px`;
+        t.el.style.transform = base; t.el.style.opacity = '';
+        t.anim = t.el.animate([{ transform: base + ' scale(.4)', opacity: 0 }, { transform: base + ' scale(1.07)', opacity: 1, offset: .62 }, { transform: base + ' scale(1)', opacity: 1 }],
+          { duration: 260, easing: 'ease-out' });
+        if (paused) t.anim.pause();
+      }
+      const fd = t.fade || 0.22;
+      if (!t.out && t.life - t.age <= fd + 0.001) {
+        t.out = true;
+        try { t.anim && t.anim.cancel(); } catch (e) {}
+        const ty = t.under ? 8 : -8;
+        t.anim = t.el.animate([{ transform: base + ' scale(1)', opacity: 1 }, { transform: `translate(${t.left.toFixed(1)}px,${(by + ty).toFixed(1)}px) scale(.9)`, opacity: 0 }],
+          { duration: Math.max(1, (t.life - t.age) * 1000 / Math.max(.1, scale)), easing: 'ease-in', fill: 'forwards' });
+        if (paused) t.anim.pause();
+      }
     } else {
       const inK = clamp(t.age / 0.26, 0, 1), outK = clamp((t.life - t.age) / (t.fade || 0.22), 0, 1);
       const s = t.age < 0.26 ? 0.4 + 0.6 * backOut(inK) : 0.9 + 0.1 * smooth(outK);
@@ -409,7 +454,7 @@ export function createFx(boardEl) {
         if (p.age < 0) continue;
         const dg = Math.exp(-p.drag * dt);
         p.vx *= dg; p.vy = p.vy * dg + p.g * dt;
-        p.x += p.vx * dt + (p.kind === 0 || p.kind === 7 ? Math.sin(p.age * p.sf + p.sp) * p.sway * dt : 0);
+        p.x += p.vx * dt + (p.kind === 0 || p.kind === 7 || p.kind === 8 ? Math.sin(p.age * p.sf + p.sp) * p.sway * dt : 0);
         p.y += p.vy * dt;
         p.rot += p.vr * dt;
         drawPart(p);
@@ -496,6 +541,20 @@ export function createFx(boardEl) {
         ctx.globalAlpha = fade * Math.min(1, p.age / 0.25) * 0.85; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 2, 0, TAU); ctx.fill();
         break;
       }
+      case 8: {          // snøfnugg: seks armer med små greiner
+        const c = Math.cos(p.rot), s = Math.sin(p.rot), r = p.size;
+        ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, X, Y);
+        ctx.strokeStyle = p.color; ctx.lineWidth = Math.max(0.8, r * 0.28); ctx.lineCap = 'round'; ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3, ca = Math.cos(a), sa = Math.sin(a);
+          ctx.moveTo(0, 0); ctx.lineTo(ca * r, sa * r);
+          const bx = ca * r * .55, by = sa * r * .55, b = r * .32;
+          ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a + .8) * b, by + Math.sin(a + .8) * b);
+          ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a - .8) * b, by + Math.sin(a - .8) * b);
+        }
+        ctx.stroke();
+        break;
+      }
       case 4: {
         const c = Math.cos(p.rot), s = Math.sin(p.rot);
         ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, X, Y);
@@ -524,6 +583,6 @@ export function createFx(boardEl) {
   }
 
   measure();
-  return { confetti, sparkle, rays, motes, burst, shake, slowmo, bubble, floatText, title, flash, nameTag, timeScale, clear, fadeClear, pause, destroy, el: host,
+  return { confetti, sparkle, rays, motes, burst, snow, shake, slowmo, bubble, floatText, title, flash, nameTag, timeScale, clear, fadeClear, pause, destroy, el: host,
     get paused() { return paused; } };
 }

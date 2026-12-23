@@ -46,6 +46,8 @@
 //  Tour:     data.tour = {best, stops:{[n]:{stars, best, mastery?}}}; recordTour(data, n, score, stars) ->
 //            {prevStars, prevBest, newBest, gainedStars, first, chest:[kinds]|null}; tourUnlocked(data); tourNext(data).
 //  Settings: data.settings = {colorblind:false, fast:false}.
+//  Pass 4:   PROJECTS gets 'rink' (Ice Rink, chapter 11). tourUnlocked = level 42 (TOUR_UNLOCK_LEVEL) won, not the
+//            last level.
 //  Story:    data.storySeen = {[chapterId]: true}; markStorySeen(data, id); pendingStories(data) -> chapter ids.
 import { LEVELS, CHAPTERS } from './levels.js';
 
@@ -200,6 +202,8 @@ export const PROJECTS = [
   { id: 'bridge', name: 'Lantern Bridge', cost: 500, chapter: 8, desc: 'Lamplighter Lou lights it every evening.', by: 'Lamplighter Lou' },
   { id: 'balloons', name: 'Balloon Port', cost: 550, chapter: 9, desc: 'Hot-air balloons for the travellers.', by: 'Tilly the Builder' },
   { id: 'stage', name: 'Festival Stage', cost: 650, chapter: 10, desc: 'Where the big festival happens – and the Tour begins.', by: 'Mayor Puff' },
+  // pass 4: kapittel 11 «Snow Day»
+  { id: 'rink', name: 'Ice Rink', cost: 700, chapter: 11, desc: 'A frozen meadow, woolly hats and hot cocoa at the edge.', by: 'Tilly the Builder' },
 ];
 const PROJECT_BY_ID = Object.fromEntries(PROJECTS.map(p => [p.id, p]));
 // gamle terskler for TOWN_STEPS (brukes bare til migrering av lagring uten `town`)
@@ -312,9 +316,10 @@ export function startSpecialFor(streak) {
 }
 
 // ---- The Tour
+// Touren låses opp av bane 42 (slutten av kapittel 10), også etter at kapittel 11 (bane 43–48) kom til.
+export const TOUR_UNLOCK_LEVEL = 42;
 export function tourUnlocked(data) {
-  const last = LEVELS[LEVELS.length - 1];
-  return (data?.levels?.[last.id]?.stars | 0) > 0 || (data?.tour?.best | 0) > 0;
+  return (data?.levels?.[TOUR_UNLOCK_LEVEL]?.stars | 0) > 0 || (data?.tour?.best | 0) > 0;
 }
 export function tourNext(data) { return (data?.tour?.best | 0) + 1; }
 export function isTourStopUnlocked(data, n) { return tourUnlocked(data) && n >= 1 && n <= tourNext(data); }

@@ -855,6 +855,7 @@ export function createLife(opts = {}) {
   // ── gags ──
   let gag = null, lastGag = '', lastT = 0;
   let nextGag = 6000 + rnd() * 4000;
+  let calmK = 1;                    // rolig tomgang (brettet ber om få DOM-endringer): lengre pauser mellom ting
   const inGag = id => !!(gag && gag.who.has(id));
   // nær en gag: naboene (også på skrå) får ikke egne mikrohandlinger så lenge den varer
   const nearGag = (r, c) => { if (!gag) return false; for (const w of gag.who.values()) if (Math.abs(w.r - r) <= 1 && Math.abs(w.c - c) <= 1) return true; return false; };
@@ -863,7 +864,7 @@ export function createLife(opts = {}) {
     if (gag.bubble) { try { gag.bubble.close(); } catch (e) {} }
     for (const id of gag.who.keys()) { const a = st.get(id); if (a) a.cool = Math.max(a.cool || 0, T + 2200 + rnd() * 2500); }
     lastGag = gag.name; gag = null;
-    nextGag = Math.max(nextGag, T + (aborted ? 5000 : 2500) + rnd() * 4500);
+    nextGag = Math.max(nextGag, T + ((aborted ? 5000 : 2500) + rnd() * 4500) * calmK);
   }
   function gagAbort(T) {
     if (!gag) return;
@@ -1010,18 +1011,19 @@ export function createLife(opts = {}) {
     h.want = name; h.wantSet = true;
   }
   // blikk-mål: {lx, ly, hx (forskyvning), tilt} eller null (grunnposen). Overgangen startes fra der blikket er nå.
-  function setGaze(a, tgt, T, mode, o) {
+  function setGaze(a, tgt, T, mode, o, one) {
     const g = a.gz;
-    g.p = curGaze(a, T, o); g.n = tgt; g.t0 = T; g.mode = mode || '';
+    g.p = curGaze(a, T, o); g.n = tgt; g.t0 = T; g.mode = mode || ''; g.one = !!one;
   }
   function curGaze(a, T, o) {
     const g = a.gz; if (!g.p && !g.n) return null;
     const B = { lx: o.lx || 0, ly: o.ly || 0, hx: 0, tilt: 0 }, P = g.p || B, N = g.n || B;
     // trinnene holdes under hopp-vernets grenser (øyne ≤ 1, hode ≤ 1,4 / tilt ≤ 3,5 per trinn): hvert trinn er én ny
     // tegning, aldri en fjær som tegner på nytt hvert bilde; hodet følger etter øynene på samme takt (felles bilder)
-    const ne = Math.max(1, Math.ceil(Math.max(Math.abs(N.lx - P.lx), Math.abs(N.ly - P.ly)) / 1)),
-      nh = Math.max(1, Math.ceil(Math.max(Math.abs(N.hx - P.hx) / 1.4, Math.abs(N.tilt - P.tilt) / 3.5)));
-    const ke = stepE((T - g.t0) / (70 + ne * 25), ne), kh = N.hx === P.hx && N.tilt === P.tilt ? 1 : stepE((T - g.t0 - 40) / (120 + nh * 90), nh);
+    // rolig tomgang (g.one): blikket hopper som et ekte øyekast, hodet følger i samme bilde (én ny tegning)
+    const ne = g.one ? 1 : Math.max(1, Math.ceil(Math.max(Math.abs(N.lx - P.lx), Math.abs(N.ly - P.ly)) / 1)),
+      nh = g.one ? 1 : Math.max(1, Math.ceil(Math.max(Math.abs(N.hx - P.hx) / 1.4, Math.abs(N.tilt - P.tilt) / 3.5)));
+    const ke = stepE((T - g.t0) / (70 + ne * 25), ne), kh = N.hx === P.hx && N.tilt === P.tilt ? 1 : g.one ? ke : stepE((T - g.t0 - 40) / (120 + nh * 90), nh);
     if (ke >= 1 && kh >= 1) return g.n;
     return { lx: lerp(P.lx, N.lx, ke), ly: lerp(P.ly, N.ly, ke), hx: lerp(P.hx, N.hx, kh), tilt: lerp(P.tilt, N.tilt, kh) };
   }
@@ -1077,16 +1079,16 @@ export function createLife(opts = {}) {
         else if (g.mode !== 'ptr' && T - g.t0 > 300 && rnd() < .04) { setGaze(a, tg, T, 'ptr', o); g.key = key; g.at = T + 2500 + rnd() * 3000; }
       }
       if (T >= g.at) {
-        if (a.look && T < a.look.until) { setGaze(a, a.look.g, T, 'nb', o); g.at = a.look.until; }
+        if (a.look && T < a.look.until) { setGaze(a, a.look.g, T, 'nb', o, info.calm); g.at = a.look.until; }
         else {
           a.look = null;
           const tg = pickGazeTarget(a, id, T, info);
-          setGaze(a, tg, T, tg && tg.cam ? 'ptr' : '', o);
+          setGaze(a, tg, T, tg && tg.cam ? 'ptr' : '', o, info.calm);
           if (tg && info.ptr && Math.hypot(info.ptr[0], info.ptr[1]) < 3.4) { g.mode = 'ptr'; g.key = tg.lx + ',' + tg.ly; }
-          g.at = T + (tg ? 1800 + rnd() * 3200 : 2400 + rnd() * 4400) * lite * (info.reduced ? 2.2 : 1);
+          g.at = T + (tg ? 1800 + rnd() * 3200 : 2400 + rnd() * 4400) * lite * (info.reduced ? 2.2 : 1) * (info.calm ? 1.8 : 1);
         }
       }
-      if (a.look && T >= a.look.t && !a.look.on && W > .5) { a.look.on = true; setGaze(a, a.look.g, T, 'nb', o); g.at = a.look.until; }
+      if (a.look && T >= a.look.t && !a.look.on && W > .5) { a.look.on = true; setGaze(a, a.look.g, T, 'nb', o, info.calm); g.at = a.look.until; }
       const cg = curGaze(a, T, o);
       if (cg && W > 0) {
         o.lx = lerp(o.lx || 0, cg.lx, W); o.ly = lerp(o.ly || 0, cg.ly, W);
@@ -1100,8 +1102,10 @@ export function createLife(opts = {}) {
       if (want === 0) { if (h.n) setHands(a, null, T); h.at = Math.max(h.at, T + 1500); }
       if (h.wantSet && T - h.t0 >= HMS) setHands(a, h.want, T);
       if (T >= h.at) {
-        if (h.n) { setHands(a, null, T); h.at = T + (10000 + rnd() * 16000) * lite; }
-        else if (info.lite) h.at = T + 4000 + rnd() * 6000;   // presset maskin: ingen nye fikle-hender (få nye tegninger)
+        if (h.n) { setHands(a, null, T); h.at = T + (10000 + rnd() * 16000) * lite * (info.calm ? 2.2 : 1); }
+        // presset maskin / rolig tomgang: færre nye fikle-hender (få nye tegninger)
+        else if (info.lite) h.at = T + 4000 + rnd() * 6000;
+        else if (info.calm && rnd() < .5) h.at = T + 6000 + rnd() * 9000;
         else {
           const R = rnd(), noBack = PROPHANDS[info.kind];
           const nm = R < .3 ? (noBack ? 'clasp' : 'back') : R < .55 ? (noBack ? 'hipL' : 'pouch') : R < .62 ? 'cross' : R < .82 ? 'clasp' : R < .91 ? 'hipL' : 'hipR';
@@ -1135,7 +1139,7 @@ export function createLife(opts = {}) {
     } else if (h.n || h.p) { h.p = h.n = null; }
     // vugger på tærne en liten stund (oftest med hendene på ryggen)
     if (info.free && !info.crate) {
-      if (!a.rk && T >= a.rkAt) { a.rk = { t0: T, n: 2 + Math.floor(rnd() * 3), f: .8 + rnd() * .35 }; }
+      if (!a.rk && T >= a.rkAt && !info.calm) { a.rk = { t0: T, n: 2 + Math.floor(rnd() * 3), f: .8 + rnd() * .35 }; }
       if (a.rk) {
         const t = (T - a.rk.t0) / 1000 * a.rk.f;
         if (t >= a.rk.n) { a.rk = null; a.rkAt = T + (h.n === 'back' ? 5000 : 9000) + rnd() * 14000 * lite; }
@@ -1194,7 +1198,8 @@ export function createLife(opts = {}) {
     wantPick(T) { return T >= nextPick; },
     // regissøren: velg høyst én ny handling nå
     pick(T, cands, o = {}) {
-      nextPick = T + (280 + rnd() * 650) * (o.lite ? 2 : 1);
+      calmK = o.calm ? 2.2 : 1;
+      nextPick = T + (280 + rnd() * 650) * (o.lite ? 2 : 1) * (o.calm ? 2 : 1);
       if (T >= capAt) { capAt = T + 2500 + rnd() * 4500; capR = 3 + rnd() * 3.4; }
       if (!cands.length) return null;
       const at = new Map(cands.map(c => [c.r * 64 + c.c, c]));
@@ -1215,7 +1220,7 @@ export function createLife(opts = {}) {
         nextGag = T + 1500 + rnd() * 1500;          // ingen passende naboer nå: prøv litt senere
       }
       // tak: 3–6 på 49 figurer, skalert med antall (mindre når maskinen er presset)
-      const cap = Math.max(1, Math.min(8, Math.round(cands.length / 49 * capR * (o.lite ? .5 : 1))));
+      const cap = Math.max(1, Math.min(8, Math.round(cands.length / 49 * capR * (o.lite ? .5 : 1) * (o.calm ? .4 : 1))));
       if (counted(T) >= (gag ? Math.max(1, cap - 2) : cap)) return null;
       // aldri to naboer samtidig (svar teller ikke)
       const busyAt = new Set();
@@ -1364,7 +1369,7 @@ export function createLife(opts = {}) {
         }
       } else if (a.act && info.blinkOnly) a.act = null;
       // blunk: 2–7 s mellom, av og til dobbelt, lilla blunker sakte
-      if (T >= a.blinkAt) {
+      if (T >= a.blinkAt && !info.cssBlink) {
         const end = a.blinkAt + a.blinkDur;
         if (T < end) { if (!o.face || o.face === 'smile' || o.face === 'happy' || o.face === 'grumpy' || o.face === 'stubborn' || o.face === 'dreamy' || o.face === 'open' || o.face === 'oh' || o.face === 'flat') o.blink = 1; }
         else if (a.blink2) { a.blink2 = false; a.blinkAt = end + 110; }
@@ -1378,15 +1383,21 @@ export function createLife(opts = {}) {
       const want = !!info.lean && !info.blinkOnly && !inG && !info.hush;
       if (want) {
         if (!a.leanOn) { a.leanOn = true; a.leanNext = T + 800 + rnd() * 3000; }
-        if (T >= a.leanNext) { a.leanFrom = a.leanCur || 0; a.leanTo = (rnd() - .5) * 3; a.leanT0 = T; a.leanDur = 900 + rnd() * 500; a.leanNext = T + 3000 + rnd() * 5500; }
+        if (T >= a.leanNext) { a.leanFrom = a.leanCur || 0; a.leanTo = (rnd() - .5) * 3; if (info.calm) a.leanTo = Math.round(a.leanTo * 2) / 2; a.leanT0 = T; a.leanDur = 900 + rnd() * 500; a.leanNext = T + (3000 + rnd() * 5500) * (info.calm ? 1.6 : 1); }
       } else if (a.leanOn) { a.leanOn = false; a.leanFrom = a.leanCur || 0; a.leanTo = 0; a.leanT0 = T; a.leanDur = info.hush ? 200 : 500; }   // glir tilbake til rett
       a.leanCur = lerp(a.leanFrom || 0, a.leanTo || 0, smooth((T - (a.leanT0 || 0)) / (a.leanDur || 900)));
       // balanserer på ett bein: vugger (vekten glir inn/ut, så det aldri rykker)
       const dt = Math.min(60, Math.max(0, T - (a.lastT ?? T))); a.lastT = T;
       a.swayW = (a.swayW || 0) + ((info.sway && !info.blinkOnly ? 1 : 0) - (a.swayW || 0)) * (1 - Math.exp(-dt / 160));
       let lean = a.leanCur || 0;
-      if (a.swayW > .002) lean += Math.sin(T / 1000 * 2.3 + (id % 7)) * 3.2 * a.swayW;
+      if (info.calm && !busyNow && !inG) {
+        // rolig tomgang: målet (ikke hvert mellomsteg) – brettet lar CSS gli dit (ex.soft), én endring per vekt-skift
+        lean = want ? a.leanTo || 0 : 0;
+        if (a.swayW > .5) lean += (Math.sin(T / 1000 * 2.3 + (id % 7)) >= 0 ? 1 : -1) * 3.2;
+        ex.soft = true;
+      } else if (a.swayW > .002) lean += Math.sin(T / 1000 * 2.3 + (id % 7)) * 3.2 * a.swayW;
       if (lean) ex.lean = (ex.lean || 0) + lean;
+      if (busyNow || inG) ex.busy = true;
       return ex;
     },
   };

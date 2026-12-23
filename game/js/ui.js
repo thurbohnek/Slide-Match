@@ -86,6 +86,7 @@ const f1 = v => Math.round(v * 10) / 10;
 const TAU_ = Math.PI * 2;
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 const vibrate = p => { try { navigator.vibrate?.(p); } catch (e) {} };
+const hoverish = () => { try { return matchMedia('(hover:hover) and (pointer:fine)').matches; } catch (e) { return false; } };
 
 const COLOR_NAME = ['red', 'yellow', 'green', 'blue', 'purple', 'orange'];
 const COLOR_PL = ['reds', 'yellows', 'greens', 'blues', 'purples', 'oranges'];
@@ -161,6 +162,7 @@ export function roundSpeech(state, res, opts = {}) {
 // ─────────────────────────────────────────── mål ───────────────────────────────────────────
 export function goalText(g, more = false) {
   if (g.type === 'paint' && typeof g.n !== 'number') return 'Decorate every square';
+  if (g.type === 'snow' && typeof g.n !== 'number') return 'Clear every snowy square';
   const n = g.n, pl = (one, many) => (n === 1 ? one : many), N = more ? `${fmt(n)} more` : fmt(n);
   switch (g.type) {
     case 'score': return `Get ${N} ${pl('point', 'points')}`;
@@ -173,6 +175,8 @@ export function goalText(g, more = false) {
     case 'paint': return `Decorate ${N} ${pl('square', 'squares')}`;
     case 'home': return `Bring ${N} ${pl('traveller', 'travellers')} home`;
     case 'guard': return `Send ${N} ${pl('guard', 'guards')} away`;
+    case 'snow': return `Clear ${N} snowy ${pl('square', 'squares')}`;
+    case 'snowman': return `Melt ${N} ${pl('snowman', 'snowmen')}`;
     default: return `${g.type} ${n}`;
   }
 }
@@ -196,6 +200,10 @@ function goalIcon(g, F) {
     case 'home': return s(`<path d="M12.6 15.6c-.8 2 1.4 2.8.4 4.6s-1.6 1.6-1.2 2.8" fill="none" stroke="#8a7a90" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="12" cy="8.6" rx="6.4" ry="7.2" fill="#ef476f" stroke="#b02a4e" stroke-width="1.2"/><path d="M10.8 15.4h2.6l-.6 1.4h-1.4z" fill="#b02a4e"/><ellipse cx="9.6" cy="6" rx="1.6" ry="2.4" fill="#fff" opacity=".55" transform="rotate(-20 9.6 6)"/>`);
     // vaktlue med skygge og merke
     case 'guard': return s(`<path d="M4 13.6c0-5 3.6-8.4 8-8.4s8 3.4 8 8.4z" fill="#5b6b9e" stroke="#2a3566" stroke-width="1.3" stroke-linejoin="round"/><path d="M2.6 13.4h18.8c.6 0 .9.6.6 1.1-.9 1.6-3 2.7-10 2.7S2.9 16.1 2 14.5c-.3-.5 0-1.1.6-1.1z" fill="#2a3566" stroke="#8fa0d6" stroke-width=".8"/><path d="M12 6.6l1.2 2.3 2.5.3-1.8 1.7.5 2.4L12 12.1l-2.4 1.2.5-2.4-1.8-1.7 2.5-.3z" fill="#ffc43d"/>`);
+    // snødekt rute: en flis med snøfnugg
+    case 'snow': return s(`<rect x="3" y="3" width="18" height="18" rx="4.5" fill="#e6f4ff" stroke="#5aa9d6" stroke-width="1.6"/><path d="M3.8 15.2c3-1.6 5.2.6 8.2-.4s5.4-1.8 8.2-.2V19a2 2 0 0 1-2 2H5.8a2 2 0 0 1-2-2z" fill="#fff" stroke="#bfe0f5" stroke-width=".8"/><path d="M12 5v9M8.1 7.2l7.8 4.6M15.9 7.2l-7.8 4.6" stroke="#3f8fc4" stroke-width="1.6" stroke-linecap="round"/><path d="M10.6 5.6L12 7l1.4-1.4M10.6 13.4L12 12l1.4 1.4" fill="none" stroke="#3f8fc4" stroke-width="1.1" stroke-linecap="round"/>`);
+    // snømann med lue og skjerf
+    case 'snowman': return s(`<circle cx="12" cy="16.4" r="5.8" fill="#fff" stroke="#8fb6d4" stroke-width="1.2"/><circle cx="12" cy="8.6" r="4.2" fill="#fff" stroke="#8fb6d4" stroke-width="1.2"/><path d="M8.6 12h6.8l-.4 1.6H9z" fill="#ef476f"/><path d="M14 12.4l1.6 3.2" stroke="#ef476f" stroke-width="1.6" stroke-linecap="round"/><path d="M8.4 5.2h7.2l-1-3.4H9.4z" fill="#3a2542"/><rect x="7.6" y="4.8" width="8.8" height="1.4" rx=".7" fill="#3a2542"/><circle cx="10.6" cy="8.2" r=".8" fill="#2a1d2e"/><circle cx="13.4" cy="8.2" r=".8" fill="#2a1d2e"/><path d="M12 9.2l2.8.8-2.8.6z" fill="#ff8a4c"/>`);
     default: return s(`<circle cx="12" cy="12" r="8" fill="#f4a72c"/>`);
   }
 }
@@ -252,6 +260,13 @@ const ICON = {
 const medalSvg = (on, cls = '') => `<svg class="medal ${on ? 'on' : ''} ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path class="m-rib" d="M7 1.5h4l2.2 7.2-3.4 1.6zM17 1.5h-4l-2.2 7.2 3.4 1.6z"/><circle class="m-disc" cx="12" cy="15" r="7.2"/><path class="m-star" d="M12 10.6l1.35 2.75 3.03.44-2.19 2.13.52 3.02L12 17.5l-2.71 1.44.52-3.02-2.19-2.13 3.03-.44z"/></svg>`;
 const ALBUM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18.5" rx="2.6" fill="currentColor" opacity=".25"/><rect x="4" y="3" width="16" height="18.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="3.2" fill="currentColor"/><path d="M7.4 17.6c.8-2.4 2.6-3.6 4.6-3.6s3.8 1.2 4.6 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const FLAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 21.5V3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.5 3.6h12l-2.8 4.2 2.8 4.2h-12z" fill="#ef476f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="11.6" cy="7.8" r="1.6" fill="#fff3c4"/></svg>';
+// snøfnugg (vinterkapittelet på kartet)
+const FLAKE_PATH = 'M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.6 3.9L12 6.3l2.4-2.4M9.6 20.1L12 17.7l2.4 2.4M3.2 10.4l3.3.9-.9 3.3M20.8 13.6l-3.3-.9.9-3.3M4.2 15.5l3.2-.9.9 3.3M19.8 8.5l-3.2.9-.9-3.3';
+const FLAKE_SVG = `<svg class="flake" viewBox="0 0 24 24" aria-hidden="true"><path d="${FLAKE_PATH}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const SNOWFLAKES = Array.from({ length: 16 }, (_, i) => {
+  const h = (Math.imul(i + 3, 2654435761) >>> 0), x = 8 + (h % 284), y = 6 + ((h >>> 9) % 108), s = .35 + ((h >>> 17) % 5) * .12;
+  return `<g transform="translate(${x} ${y}) scale(${s.toFixed(2)}) translate(-12 -12)" style="--i:${i % 7}" class="sf"><path d="${FLAKE_PATH}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></g>`;
+}).join('');
 const aOrAn = w => (/^[aeiou]/i.test(String(w)) ? `an ${w}` : `a ${w}`);
 
 export function createUI(rootEl, deps = {}) {
@@ -297,11 +312,18 @@ export function createUI(rootEl, deps = {}) {
   const tourBest = () => Math.max(0, data.tour?.best | 0);
   const tourNext = () => tourBest() + 1;
   const tourLevelAt = n => { try { return LV.tourLevel(n); } catch (e) { console.error(e); return null; } };
+  // vinter (kapittel 11 «Snow Day» og snødekte turnéstopp): level.winter / chapter.winter, eller snø i utlegget
+  const chWinter = ch => !!ch && (!!ch.winter || /snow|winter|frost|ice/i.test(ch.name || '') || LEVELS.some(l => l.chapter === ch.id && l.winter));
+  const isWinter = level => !!level && !level.daily && (!!level.winter || (!level.tour && chWinter(CHAPTERS.find(c => c.id === level.chapter))));
+  const WINTER_COL = '#5fb4e6';
+  const chColor = ch => (chWinter(ch) ? WINTER_COL : COLOR_HEX[((ch?.id | 0) - 1 + 6) % 6]);
   const lvTitle = level => (level.daily ? 'Daily Puzzle' : level.tour ? `Tour stop ${level.tour}` : `Level ${level.id}`);
   const BOOST = S.BOOSTERS || { hammer: { name: 'Hammer' }, plus: { name: '+1 Slide' }, shuffle: { name: 'Shuffle' } };
   const BKINDS = Object.keys(BOOST);
   const bcount = k => (data.boosters?.[k] | 0);
-  const itemsText = items => items.map(k => BOOST[k]?.name || k).join(', ');
+  // «Hammer, 2 × Shuffle, 3 × +1 Slide» – like hjelpemidler telles sammen
+  const itemsText = items => { const c = new Map(); for (const k of items) c.set(k, (c.get(k) || 0) + 1);
+    return [...c].map(([k, n]) => (n > 1 ? `${n} × ` : '') + (BOOST[k]?.name || k)).join(', '); };
   // kister for stjerner som er tjent (også fra eldre lagring) åpnes og legges i beholdningen
   function openChests() {
     let got = [];
@@ -318,7 +340,15 @@ export function createUI(rootEl, deps = {}) {
   rootEl.classList.add('app');
   const stage = document.createElement('div'); stage.className = 'stage';
   const toastEl = document.createElement('div'); toastEl.className = 'toast'; toastEl.setAttribute('role', 'status'); toastEl.setAttribute('aria-live', 'polite');
-  rootEl.append(stage, toastEl);
+  // skjermleser: en høflig aria-live-region (ui.announce) – egen, så toasts og hint ikke krangler om den
+  const liveEl = document.createElement('div'); liveEl.className = 'sr'; liveEl.setAttribute('role', 'status'); liveEl.setAttribute('aria-live', 'polite'); liveEl.setAttribute('aria-atomic', 'true');
+  rootEl.append(stage, toastEl, liveEl);
+  let liveTimer = 0;
+  function announce(text) {
+    const t = String(text ?? '').trim(); if (!t) return;
+    clearTimeout(liveTimer); liveEl.textContent = '';
+    liveTimer = setTimeout(() => { liveEl.textContent = t; }, 60);      // tømt først: samme tekst to ganger leses også opp
+  }
 
   // ── animasjonsløkke: én rAF for alt, går bare når noe er aktivt ──
   const anims = new Set(); let raf = 0;
@@ -360,8 +390,12 @@ export function createUI(rootEl, deps = {}) {
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
     if (prev) { void el.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('is-entering'))); }
     cur = scope;
+    // fokus: hovedknappen der skjermen har en (intro, resultat), ellers overskriften
+    const pf = opts.focus && el.querySelector(opts.focus);
     const h = el.querySelector('h1,h2');
-    if (h && prev) { h.tabIndex = -1; try { h.focus({ preventScroll: true }); } catch (e) {} }
+    if (pf && prev) { try { pf.focus({ preventScroll: true }); } catch (e) {} }
+    else if (h && prev) { h.tabIndex = -1; try { h.focus({ preventScroll: true }); } catch (e) {} }
+    queueMicrotask(syncHist);
     el.addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled && !b.dataset.silent) snd('ui'); });
     return scope;
   }
@@ -374,9 +408,101 @@ export function createUI(rootEl, deps = {}) {
     for (const b of $$(scope, '[data-back]')) b.addEventListener('click', () => go(b.dataset.back || fallback, { back: true }));
   }
   function go(name, opts) {
-    const m = { home, map, town, wardrobe, album }[name] || home;
+    const m = { home, map, town, wardrobe, album, daily }[name] || home;
     m(opts);
   }
+
+  // ── ark (innstillinger, pause, fortsett?): fokus fanges i arket, Esc lukker, fokus tilbake dit det var ──
+  // sheetCtl(scope, sheetEl, {initial, onOpen, onClose, back}) -> {open(), close(why), isOpen}
+  //   back(): hva tilbake-knappen (popstate) gjør mens arket er åpent (standard: lukk)
+  const openSheets = [];
+  function sheetCtl(scope, sheet, o = {}) {
+    let opener = null, timer = 0;
+    const card = sheet.querySelector('.sheet-card') || sheet;
+    const focusables = () => [...card.querySelectorAll('button,[href],input,select,textarea,summary,[tabindex]:not([tabindex="-1"])')]
+      .filter(x => !x.disabled && !x.hidden && x.offsetParent !== null);
+    const onKey = e => {
+      if (openSheets[openSheets.length - 1] !== ctl) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ctl.close('esc'); return; }
+      if (e.key === 'Tab') {
+        const f = focusables(); if (!f.length) { e.preventDefault(); return; }
+        const i = f.indexOf(document.activeElement);
+        if (e.shiftKey && (i <= 0)) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && (i < 0 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+      }
+    };
+    const others = () => [...scope.el.children].filter(x => x !== sheet && !x.classList.contains('sheet'));
+    const ctl = {
+      get isOpen() { return !sheet.hidden && sheet.classList.contains('on'); },
+      back: o.back || null,
+      open() {
+        if (ctl.isOpen) return;
+        clearTimeout(timer);
+        opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+        sheet.hidden = false; void sheet.offsetWidth; sheet.classList.add('on');
+        for (const x of others()) x.inert = true;
+        openSheets.push(ctl);
+        document.addEventListener('keydown', onKey, true);
+        const first = (o.initial && card.querySelector(o.initial)) || focusables()[0];
+        try { first?.focus({ preventScroll: true }); } catch (e) {}
+        try { o.onOpen?.(); } catch (e) { console.error(e); }
+        syncHist();
+      },
+      close(why) {
+        const i = openSheets.indexOf(ctl);
+        if (i < 0 && sheet.hidden) return;
+        if (i >= 0) openSheets.splice(i, 1);
+        document.removeEventListener('keydown', onKey, true);
+        sheet.classList.remove('on');
+        timer = setTimeout(() => { if (!sheet.classList.contains('on')) sheet.hidden = true; }, 260);
+        for (const x of others()) x.inert = false;
+        const back = (opener && opener.isConnected && !opener.disabled ? opener : null) || o.restore?.();
+        if (back && back.isConnected && !back.disabled) { try { back.focus({ preventScroll: true }); } catch (e) {} }
+        try { o.onClose?.(why); } catch (e) { console.error(e); }
+        syncHist();
+      },
+    };
+    scope.cleanups.push(() => { const i = openSheets.indexOf(ctl); if (i >= 0) openSheets.splice(i, 1); document.removeEventListener('keydown', onKey, true); clearTimeout(timer); });
+    return ctl;
+  }
+
+  // ── tilbake-knappen (Android / nettleser): én «vakt»-oppføring i historikken når vi ikke står på Hjem uten ark ──
+  // Stakken blir aldri dypere enn én ekstra oppføring: pushState uten URL (virker også i sandkasse-iframe med opak
+  // origin), popstate tar ett logisk steg tilbake og legger vakten inn igjen om vi fortsatt ikke er på Hjem.
+  // Navigerer ui selv tilbake til Hjem, fjernes vakten med history.back() (den popstate-en ignoreres).
+  const H = { ok: false, armed: false, ignore: 0, pendingPush: false };
+  try { H.ok = typeof history !== 'undefined' && typeof history.pushState === 'function' && !deps.noHistory; } catch (e) { H.ok = false; }
+  const wantGuard = () => !!cur && (cur.name !== 'home' || openSheets.length > 0);
+  function pushGuard() {
+    try { history.pushState({ skyv: 1 }, ''); H.armed = true; } catch (e) { H.ok = false; }
+  }
+  function syncHist() {
+    if (!H.ok) return;
+    const want = wantGuard();
+    if (want && !H.armed) { if (H.ignore > 0) H.pendingPush = true; else pushGuard(); }
+    else if (!want && H.armed) {
+      H.armed = false; H.pendingPush = false; H.ignore++;
+      try { history.back(); } catch (e) { H.ignore--; }
+    } else if (!want) H.pendingPush = false;
+  }
+  function backStep() {
+    const top = openSheets[openSheets.length - 1];
+    if (top) { if (top.back) top.back(); else top.close('back'); return; }
+    if (!cur) return;
+    if (cur.name === 'game') { cur.data.openMenu?.(); return; }
+    if (cur.name === 'result') { const l = cur.data.level; if (l?.daily) daily({ back: true }); else if (l?.tour) home({ back: true }); else map({ back: true }); return; }
+    if (cur.name === 'home') return;
+    const b = cur.el.querySelector('[data-back]');
+    go(b?.dataset.back || 'home', { back: true });
+  }
+  const onPop = () => {
+    if (!H.ok) return;
+    if (H.ignore > 0) { H.ignore--; if (H.pendingPush && wantGuard()) { H.pendingPush = false; pushGuard(); } return; }
+    H.armed = false;
+    try { backStep(); } catch (e) { console.error(e); }
+    syncHist();
+  };
+  if (H.ok) addEventListener('popstate', onPop);
 
   let toastTimer = 0;
   function toast(text, ms = 2200) {
@@ -384,7 +510,8 @@ export function createUI(rootEl, deps = {}) {
     if (gameScope?.data?.hintKind === 'hammer' && /bonk|tap the figure/i.test(String(text))) return;
     // i spillet: over knapperaden, så den ikke dekker Ferdig/Angre
     const dock = gameScope && gameScope.el.querySelector('.dock');
-    const rsum = gameScope?.data?.sumOn ? gameScope.el.querySelector('.round-sum') : null;
+    let rsum = gameScope?.data?.sumOn ? gameScope.el.querySelector('.round-sum') : null;
+    if (rsum && !['dock', 'below'].includes(rsum.dataset.at)) rsum = null;
     toastEl.style.bottom = rsum ? Math.max(18, innerHeight - rsum.getBoundingClientRect().top + 8) + 'px'
       : dock ? Math.max(18, innerHeight - dock.getBoundingClientRect().top + 10) + 'px' : '';
     toastEl.textContent = text; toastEl.classList.add('on');
@@ -525,7 +652,7 @@ export function createUI(rootEl, deps = {}) {
     const ch = nextL ? CHAPTERS.find(c => c.id === nextL.chapter) || { id: nextL.chapter, name: `Chapter ${nextL.chapter}` } : null;
     const chLevels = ch ? LEVELS.filter(l => l.chapter === ch.id) : [];
     const chStars = chLevels.reduce((a, l) => a + (data.levels[l.id]?.stars | 0), 0);
-    const chCol = ch ? COLOR_HEX[(ch.id - 1) % 6] : COLOR_HEX[0];
+    const chCol = ch ? chColor(ch) : COLOR_HEX[0];
     const chOpen = chLevels.findIndex(l => !(data.levels[l.id]?.stars | 0));   // første uvunne bane i kapittelet
     const chFill = chLevels.length > 1 ? f1((chOpen < 0 ? 1 : chOpen / (chLevels.length - 1)) * 100) / 100 : 0;
     const maxStars = LEVELS.length * 3;
@@ -619,19 +746,17 @@ export function createUI(rootEl, deps = {}) {
           ${settingsToggles()}
           <button class="btn reset-btn" data-act="reset">Reset everything</button>
           <p class="set-note">Erases stars, levels, town and wardrobe on this device.</p>
+          <p class="kbd-help"><b>Keyboard:</b> Tab to the board, arrows move, Shift+arrows slide, Enter = Done, Z = Undo, H = hint, Esc = menu</p>
           <button class="btn go" data-act="close">Done</button>
         </div>
       </div>`, opts);
     wireSound(scope); wireSettings(scope);
     const sheet = $(scope, '.home-sheet'), gear = $(scope, '[data-act=settings]');
-    const openSheet = on => {
-      if (on) { sheet.hidden = false; void sheet.offsetWidth; sheet.classList.add('on'); $(scope, '[data-act=close]').focus({ preventScroll: true }); }
-      else { sheet.classList.remove('on'); setTimeout(() => { if (!sheet.classList.contains('on')) sheet.hidden = true; }, 260); gear.focus({ preventScroll: true }); }
-    };
+    const ctl = sheetCtl(scope, sheet, { initial: '[data-act=close]', restore: () => gear });
+    const openSheet = on => (on ? ctl.open() : ctl.close());
     gear.addEventListener('click', () => openSheet(true));
     $(scope, '[data-act=close]').addEventListener('click', () => openSheet(false));
     sheet.addEventListener('click', e => { if (e.target === sheet) openSheet(false); });
-    scope.el.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) openSheet(false); });
     { // to trykk: først spør, så nullstill (confirm() virker ikke i sandkassen)
       const rb = $(scope, '[data-act=reset]');
       let armed = 0;
@@ -795,8 +920,10 @@ export function createUI(rootEl, deps = {}) {
       if (!ls.length) return '';
       const got = ls.reduce((a, l) => a + (data.levels[l.id]?.stars | 0), 0);
       const open = S.isLevelUnlocked(data, LEVELS, ls[0].id);
-      return `<section class="chapter ${open ? '' : 'locked'}" style="--ch:${COLOR_HEX[(ch.id - 1) % 6]}">
-        <header><span class="ch-num">${ch.id}</span><div><h3>${esc(ch.name)}</h3><p>${esc(ch.intro || '')}</p></div>
+      const wint = chWinter(ch);
+      return `<section class="chapter ${open ? '' : 'locked'} ${wint ? 'winter' : ''}" style="--ch:${chColor(ch)}">
+        ${wint ? `<svg class="ch-snow" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SNOWFLAKES}</svg>` : ''}
+        <header><span class="ch-num">${wint ? FLAKE_SVG : ch.id}<span class="sr">${ch.id}</span></span><div><h3>${esc(ch.name)}</h3><p>${esc(ch.intro || '')}</p></div>
           <span class="ch-stars">${starSvg(true, 'tiny')}${got}/${ls.length * 3}</span></header>
         <ol class="levels">${ls.map(l => {
           const rec = data.levels[l.id], s = rec?.stars | 0, un = S.isLevelUnlocked(data, LEVELS, l.id);
@@ -916,7 +1043,8 @@ export function createUI(rootEl, deps = {}) {
           : skNext ? `<p class="streak-line quiet">${ICON.flame}<span><b>Streak ${sk}</b> – ${skNext[0] === 1 ? 'one more win' : `${skNext[0]} more wins`} and you start with ${aOrAn(esc(SPECIAL_NAME[skNext[1]] || skNext[1]))}</span></p>` : ''}
         ${rec?.best ? `<p class="best-line">Your best: <b>${fmt(rec.best)}</b> points</p>` : ''}
         <button class="btn go big" data-act="play">${ICON.play}<span><b>Play!</b></span></button>
-      </article>`, opts);
+      </article>`, { ...opts, focus: '[data-act=play]' });
+    scope.el.querySelector('.intro-card')?.classList.toggle('winter', isWinter(level));
     wireBack(scope, 'map');
     $(scope, '[data-act=play]').addEventListener('click', () => {
       data.seenIntro[level.id] = true; persist(); start(level);
@@ -969,6 +1097,9 @@ export function createUI(rootEl, deps = {}) {
         sc = { rows: 3, cols: 4, shift: true, grid, slideRow: 1, voids: [[1, 1]], handX: 250, match: [[0, 2], [1, 2], [2, 2]], label: 'Hopped over the gap!', label0: 'Gaps are skipped' };
         break;
       }
+      // ── pass 4: vinter ──
+      case 'snow': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], snow: true, hold: 5.3, rmT: 4.6, label: 'Snow cleared!' }; break;
+      case 'snowman': sc = { ...row(4, [[0, 0, T(b, { snowman: 2 })], [0, 1, T(a)], [0, 2, T(a)]]), walk: [0, 3, T(a)], match: [[0, 1], [0, 2], [0, 3]], snowman: [0, 0], hold: 5.4, rmT: 4.2, label: 'Two hits and it melts' }; break;
       case 'bank': sc = { rows: 1, cols: 4, bank: true, max: level.bank | 0 || 2, moves: Math.min(4, Math.max(3, level.moves | 0 || 3)), label: 'Saved for the next round!' }; break;
       default: sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: 'Three in a row!' };
     }
@@ -1020,6 +1151,8 @@ export function createUI(rootEl, deps = {}) {
       let back = '', front = '';
       // pynt: rutene der figurene gikk, blir pyntet (kritt-teppe) – og blir liggende
       if (sc.paint && t > 3.55) sc.match.forEach(([r, c], i) => { back += paintCell(c * 100, r * 100, seg(t, 3.6 + i * .14, 4.15 + i * .14), i); });
+      // snø: rutene er snødekte fra start; når figurene hopper ut, smelter snøen bort (rutene blir bare)
+      if (sc.snow) sc.match.forEach(([r, c], i) => { back += snowCell(c * 100, r * 100, 1 - seg(t, 3.6 + i * .14, 4.2 + i * .14), i, tAbs); });
       // lys bak treffet
       if (t >= 2.15 && t < 3.9) {
         const op = smooth(seg(t, 2.15, 2.5)) * (1 - smooth(seg(t, 3.45, 3.85)));
@@ -1038,6 +1171,11 @@ export function createUI(rootEl, deps = {}) {
         if (isW && !arrived) continue;
         let tile = isW ? walker : tiles[key(r, c)];
         if (!tile) continue;
+        if (tile.snowman) {                                   // snømannen: treffes når naboene hopper ut, mister ett lag
+          const hk = seg(t, 3.5, 3.95), hit = t >= 3.5;
+          front += `<g transform="translate(${c * 100},${r * 100})">${snowmanArt(hit ? 1 : 2, tAbs, hit && hk < 1 ? hk : 0)}</g>`;
+          continue;
+        }
         const k = key(r, c), inMatch = matchSet.has(k);
         let o = { ...(P[r][c] || {}) };
         let dy = 0, dx = 0, sc2 = 1, op = 1, extra = '', walkSide = 0, walkD = 0;
@@ -1308,6 +1446,36 @@ export function createUI(rootEl, deps = {}) {
     const dots = [[25, 20], [75, 22], [50, 52], [26, 84], [74, 82]].map(([cx, cy], j) => `<circle cx="${cx}" cy="${cy}" r="${f1(4.2 * easeOut(seg(k, .3 + j * .1, .7 + j * .06)))}" fill="${COLOR_HEX[(i + j + 1) % 6]}"/>`).join('');
     return `<g transform="translate(${x},${y})"><rect x="7" y="7" width="86" height="86" rx="22" fill="${bg}" opacity="${f1(Math.min(1, k * 2.5) * .92 * 100) / 100}"/>${wave(38)}${wave(68)}${dots}</g>`;
   };
+  // snødekt rute (k = hvor mye snø som er igjen, 1..0); smelter med noen små glitter
+  const snowCell = (x, y, k, i, t) => {
+    if (k <= 0) return '';
+    const e = easeOut(k), op = f1(Math.min(1, k * 1.6) * 100) / 100;
+    let sp = '';
+    if (k < 1 && k > 0) for (let j = 0; j < 4; j++) { const a = j * 1.7 + i, rr = 18 + (1 - k) * 26; sp += `<circle cx="${f1(50 + Math.cos(a) * rr)}" cy="${f1(82 + Math.sin(a) * rr * .4 - (1 - k) * 18)}" r="${f1(2.6 * k + .6)}" fill="#fff" opacity="${f1(k)}"/>`; }
+    return `<g transform="translate(${x},${y})" opacity="${op}"><g transform="translate(50 98) scale(${f1((.6 + .4 * e) * 100) / 100},${f1((.3 + .7 * e) * 100) / 100}) translate(-50 -98)">
+      <path d="M4,98 V82 Q10,70 22,74 Q30,64 42,70 Q52,62 62,70 Q74,64 80,72 Q94,70 96,82 V98 Z" fill="#f4fbff" stroke="#bfe0f5" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M16,84 q8,-4 16,-1 M58,80 q8,-4 16,0" fill="none" stroke="#d6ecfa" stroke-width="3" stroke-linecap="round"/></g>${sp}</g>`;
+  };
+  // snømann (demo): hits = 2 hel, 1 = truffet (lua på skakke, litt smeltet); k = treff-animasjon 0..1
+  const snowmanArt = (hits, t, k = 0) => {
+    const shake = k > 0 ? Math.sin(k * Math.PI * 6) * 5 * (1 - k) : 0, melt = hits < 2 ? 1 : 0;
+    const sq = 1 - .08 * melt, hatR = melt ? -16 : 0;
+    let puff = '';
+    if (k > 0) for (let j = 0; j < 6; j++) { const a = -Math.PI / 2 + (j - 2.5) * .5, rr = 20 + k * 34; puff += `<circle cx="${f1(50 + Math.cos(a) * rr)}" cy="${f1(40 + Math.sin(a) * rr)}" r="${f1(5 * (1 - k) + 1)}" fill="#fff" opacity="${f1(1 - k)}"/>`; }
+    return `<ellipse cx="50" cy="96" rx="30" ry="5" fill="#0003"/>
+      <g transform="rotate(${f1(shake)} 50 96) translate(0 ${f1(96 * (1 - sq))}) scale(1 ${sq})">
+        <path d="M22,62 l-14,-12 M78,62 l14,-14 M10,52 l-5,0 M92,50 l4,-4" stroke="#6b4226" stroke-width="3.4" stroke-linecap="round"/>
+        <circle cx="50" cy="72" r="25" fill="#fbfdff" stroke="#a9cde6" stroke-width="2.6"/>
+        <circle cx="50" cy="66" r="2.6" fill="#2a1d2e"/><circle cx="50" cy="78" r="2.6" fill="#2a1d2e"/>
+        ${melt ? '<path d="M30,92 q4,5 8,0 M62,93 q3,4 6,0" fill="none" stroke="#a9cde6" stroke-width="2.4" stroke-linecap="round"/>' : ''}
+        <circle cx="50" cy="36" r="17" fill="#fbfdff" stroke="#a9cde6" stroke-width="2.6"/>
+        <path d="M33,48 q17,9 34,0 l1,6 q-18,8 -36,0z" fill="#ef476f" stroke="#a42c4e" stroke-width="1.6"/><path d="M60,52 l5,14 l7,-3 l-6,-12z" fill="#ef476f" stroke="#a42c4e" stroke-width="1.6"/>
+        <circle cx="44" cy="33" r="2.4" fill="#2a1d2e"/><circle cx="56" cy="33" r="2.4" fill="#2a1d2e"/>
+        <path d="M49,38 l14,3 l-14,3z" fill="#ff8a4c" stroke="#c45a20" stroke-width="1"/>
+        <path d="M43,${melt ? 43 : 44} q7,${melt ? 2 : 4} 14,0" fill="none" stroke="#2a1d2e" stroke-width="1.8" stroke-linecap="round"/>
+        <g transform="rotate(${hatR} 50 21)"><rect x="35" y="18" width="30" height="5" rx="2.5" fill="#3a2542"/><path d="M39,19 l2,-17 h18 l2,17z" fill="#3a2542"/><rect x="40" y="12" width="20" height="4" fill="#5fb4e6"/></g>
+      </g>${puff}`;
+  };
   // paraply over hodet (fly: spretter av og virvler bort, k 0..1)
   const umbrellaSvg = (by, fly, k, tile) => {
     let tr = `translate(0,${f1(by)})`, op = 1;
@@ -1359,7 +1527,7 @@ export function createUI(rootEl, deps = {}) {
         ${scoreGoal ? '' : '<div class="hud-stat score"><span>Score</span><b data-h="score">0</b></div>'}
       </header>
       <ul class="goalbar" aria-label="Goals">${(state?.goals || level.goals || []).map((g, i) => `<li class="goal ${g.type === 'score' ? 'goal-score' : ''}" data-goal="${i}" title="${esc(goalText(g))}">
-        ${goalIcon(g, F)}<span class="goal-txt"><b data-have ${g.type === 'score' ? 'data-h="score"' : ''}>0</b><small data-of>/${typeof g.n === 'number' ? fmt(g.n) : '?'}${g.type === 'score' ? ' pts' : ''}</small></span>
+        <span class="sr">${esc(goalText(g))}: </span>${goalIcon(g, F)}<span class="goal-txt"><b data-have ${g.type === 'score' ? 'data-h="score"' : ''}>0</b><small data-of>/${typeof g.n === 'number' ? fmt(g.n) : '?'}${g.type === 'score' ? ' pts' : ''}</small></span>
         <span class="goal-bar"><i></i></span><span class="goal-check">${ICON.check}</span></li>`).join('')}</ul>
       <div class="board-area">
         <div class="frame"><div class="board-host"></div>
@@ -1369,13 +1537,13 @@ export function createUI(rootEl, deps = {}) {
       <div class="dock">
         ${boost ? `<div class="boosters" role="group" aria-label="Boosters">${BKINDS.map(k => `<button class="booster" data-b="${k}" title="${esc(BOOST[k].desc || '')}">${ICON[k]}<span class="b-name">${esc(BOOST[k].name)}</span><i class="b-n" data-bn="${k}">0</i></button>`).join('')}</div>` : ''}
         <div class="controls">
-          <div class="moves" aria-live="polite"><b class="moves-n" data-h="left">0 left</b><div class="dots" data-h="dots" role="img"></div><small class="bank-n" data-h="bank" hidden></small></div>
+          <div class="moves"><b class="moves-n" data-h="left">0 left</b><div class="dots" data-h="dots" role="img"></div><small class="bank-n" data-h="bank" hidden></small></div>
           <button class="btn" data-act="undo">Undo</button>
           <div class="run-wrap"><button class="btn go" data-act="run">Done – run round</button><span class="done-arrow" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M12 3v14M5.5 11.5L12 18l6.5-6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
         </div>
       </div>
       <div class="skip-hint" aria-live="polite" hidden>Tap anywhere to skip</div>
-      <div class="round-sum" role="status" aria-live="polite" hidden></div>
+      <div class="round-sum" aria-hidden="true" hidden></div>
       <div class="sheet cont-sheet" hidden>
         <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Continue?">
           <h3>Out of rounds</h3>
@@ -1394,24 +1562,29 @@ export function createUI(rootEl, deps = {}) {
           <button class="btn" data-m="home">Home</button>
           <button class="btn ghost" data-sound="label"></button>
           <div class="menu-sets">${settingsToggles('small')}</div>
+          <p class="kbd-help"><b>Keyboard:</b> Tab to the board, arrows move, Shift+arrows slide, Enter = Done, Z = Undo, H = hint, Esc = menu</p>
         </div>
       </div>`, opts);
     gameScope = scope; gameState = state || null;
+    if (isWinter(level)) scope.el.classList.add('winter');
     scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal,
       hints: Math.max(0, (level.hints ?? 3) | 0), hintOn: typeof deps.onHint === 'function' && !level.tutorial, onHint: null };
     wireSound(scope); wireSettings(scope);
     const sheet = $(scope, '.menu-sheet');
     let paused = false;
     const pause = on => { if (paused === on) return; paused = on; try { deps.onPause?.(on); } catch (e) { console.error(e); } };
-    const openSheet = on => {
-      if (on) { sheet.hidden = false; void sheet.offsetWidth; sheet.classList.add('on'); $(scope, '[data-m=resume]').focus({ preventScroll: true }); pause(true); }
-      else { sheet.classList.remove('on'); setTimeout(() => { if (!sheet.classList.contains('on')) sheet.hidden = true; }, 260); pause(false); }
-    };
+    // tilbake-knappen med menyen åpen: ut av banen (samme som menyens «Back to map»)
+    const leave = () => { if (level.daily) daily({ back: true }); else if (level.tour) home({ back: true }); else map({ back: true }); };
+    const ctl = sheetCtl(scope, sheet, { initial: '[data-m=resume]', onOpen: () => pause(true), onClose: () => pause(false), back: leave,
+      restore: () => scope.data.boardFocus?.() || $(scope, '[data-act=menu]') });
+    const openSheet = on => (on ? ctl.open() : ctl.close());
+    scope.data.openMenu = () => openSheet(true);
     scope.cleanups.push(() => pause(false));
     $(scope, '[data-act=menu]').addEventListener('click', () => openSheet(true));
     sheet.addEventListener('click', e => { if (e.target === sheet) openSheet(false); });
-    // på dokumentet: etter et klikk på Ferdig (som blir deaktivert) ligger fokus på <body>, ikke i skjermen
-    const onEsc = e => { if (e.key === 'Escape' && gameScope === scope && $(scope, '.cont-sheet')?.hidden !== false) openSheet(sheet.hidden); };
+    // på dokumentet: etter et klikk på Ferdig (som blir deaktivert) ligger fokus på <body>, ikke i skjermen.
+    // (Esc i et åpent ark tas av arket selv.)
+    const onEsc = e => { if (e.key === 'Escape' && gameScope === scope && !openSheets.length && !e.defaultPrevented) { e.preventDefault(); openSheet(true); } };
     document.addEventListener('keydown', onEsc);
     scope.cleanups.push(() => document.removeEventListener('keydown', onEsc));
     $(scope, '[data-m=resume]').addEventListener('click', () => openSheet(false));
@@ -1444,6 +1617,20 @@ export function createUI(rootEl, deps = {}) {
     scope.cleanups.push(() => { clearTimeout(scope.data.hintTimer); clearTimeout(scope.data.sumTimer); if (gameScope === scope) gameScope = null; });
     paintBoosters();
     paintHintBtn();
+    // tastatur: brettet (board.js gir det tabindex) får fokus når banen starter
+    scope.data.boardFocus = () => scope.el.querySelector('.board-host [tabindex="0"]') || scope.el.querySelector('.board-host [tabindex]');
+    later(scope, () => {
+      const a = document.activeElement;
+      if (a && a !== document.body && scope.el.contains(a) && a.closest('.board-host')) return;
+      if (openSheets.length) return;
+      try { scope.data.boardFocus()?.focus({ preventScroll: true }); } catch (e) {}
+    }, 80);
+    { // skip (Festparaden) og «trykk for å fortsette» med tastatur: Space/Enter/Esc
+      const onKey = e => { if (gameScope === scope && scope.data.skipFn && !openSheets.length && [' ', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); scope.data.skipFn(); } };
+      document.addEventListener('keydown', onKey, true);
+      scope.cleanups.push(() => document.removeEventListener('keydown', onKey, true));
+    }
+    announce(`${lvTitle(level)}: ${level.name}. ${(state?.goals || level.goals || []).map(g => goalText(g)).join('. ')}. ${level.rounds} rounds.`);
     if (state) updateHud(state, { instant: true });
     return { boardEl: $(scope, '.board-host'), hudEl: $(scope, '.hud'), el: scope.el };
   }
@@ -1538,7 +1725,7 @@ export function createUI(rootEl, deps = {}) {
   const GAIN_WORD = { rescue: (g, n) => g.color == null ? (n === 1 ? 'figure' : 'figures') : (n === 1 ? COLOR_NAME[g.color] : COLOR_PL[g.color]),
     paint: () => 'painted', home: () => 'home', guard: (g, n) => n === 1 ? 'guard' : 'guards', wake: () => 'woken',
     crate: (g, n) => n === 1 ? 'crate' : 'crates', chain: (g, n) => n === 1 ? 'chain' : 'chains', square: (g, n) => n === 1 ? 'square' : 'squares',
-    special: (g, n) => n === 1 ? 'special' : 'specials' };
+    special: (g, n) => n === 1 ? 'special' : 'specials', snow: () => 'snow cleared', snowman: (g, n) => n === 1 ? 'snowman melted' : 'snowmen melted' };
   function roundSummary(sum, opts = {}) {
     const scope = gameScope; if (!scope) return;
     const d = scope.data, el = $(scope, '.round-sum'); if (!el) return;
@@ -1576,16 +1763,39 @@ export function createUI(rootEl, deps = {}) {
       ? '<p class="rs-line"><span class="rs-quiet">No matches this round</span></p>'
       : `${hi.length || pts ? `<p class="rs-line"><span class="rs-hi">${hi.map((h, i) => `${i ? ' <i class="rs-sep" aria-hidden="true">·</i> ' : ''}<span>${esc(h)}</span>`).join('')}</span>${pts ? `<b class="rs-pts">+${fmt(pts)}</b>` : ''}</p>` : ''}
          ${chips.length ? `<p class="rs-gains">${chips.join('')}</p>` : ''}`;
-    // over knapperaden (og over hjelpemidlene), midt på skjermen
-    const dock = $(scope, '.dock');
-    el.style.bottom = dock ? Math.max(12, innerHeight - dock.getBoundingClientRect().top + 8) + 'px' : '';
     const wasOff = el.hidden;
     el.hidden = false;
+    placeSummary(scope, el);
     if (wasOff) void el.offsetWidth;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     d.sumOn = true;
     const ms = opts.ms ?? (empty ? 1800 : 2600);
     d.sumTimer = setTimeout(() => { if (gameScope === scope) roundSummary(null); }, ms);
+  }
+
+  // Plassering: aldri oppå brettet. 1) i luften mellom brettet og knappene, 2) mellom målene og brettet,
+  // 3) i sidekolonnen (bred desktop), ellers 4) oppå knapperaden (stripen tar ikke imot pekeren; enhver berøring fjerner den).
+  function placeSummary(scope, el) {
+    const fr = $(scope, '.frame'), dock = $(scope, '.dock'), gb = $(scope, '.goalbar');
+    const st = el.style;
+    st.top = st.bottom = st.left = st.maxWidth = ''; el.dataset.at = '';
+    if (!fr || !dock) return;
+    const F = fr.getBoundingClientRect(), D = dock.getBoundingClientRect(), G = gb ? gb.getBoundingClientRect() : { bottom: F.top };
+    const W = scope.el.getBoundingClientRect();
+    const side = D.left >= F.right - 4;                                   // knappene står til høyre for brettet
+    const colL = side ? D.left : W.left + 10, colR = side ? D.right : W.right - 10;
+    st.maxWidth = Math.max(200, Math.min(560, colR - colL)) + 'px';
+    const h = el.offsetHeight || 60, pad = 6;
+    const put = (top, at, cx = (colL + colR) / 2) => { st.left = cx + 'px'; st.top = Math.round(top) + 'px'; st.bottom = 'auto'; el.dataset.at = at; };
+    if (side) {
+      const gap0 = G.bottom, gap1 = D.top;                               // sidekolonnen: mellom målene og knappene
+      if (gap1 - gap0 >= h + pad * 2) return put(gap1 - h - 12, 'side');
+      return put(Math.max(8, D.top + (D.height - h) / 2), 'dock');
+    }
+    if (D.top - F.bottom >= h + pad * 2) return put(F.bottom + (D.top - F.bottom - h) / 2, 'below');
+    if (F.top - G.bottom >= h + pad * 2) return put(G.bottom + (F.top - G.bottom - h) / 2, 'above');
+    // oppå knapperaden: nederst mot bunnen av knappene, så Ferdig/Angre-raden dekkes minst mulig av høye kort
+    put(Math.max(F.bottom + 2, D.bottom - h), 'dock');
   }
 
   function updateHud(state, opts = {}) {
@@ -1598,13 +1808,18 @@ export function createUI(rootEl, deps = {}) {
     if (!el) { /* ingen poengvisning */ }
     else if (opts.instant || reduced()) { d.shownScore = target; el.textContent = fmt(target); }
     else if (target !== d.shownScore) {
-      const from = d.shownScore, t0 = performance.now(), dur = clamp(300 + Math.abs(target - from) * .5, 350, 900);
+      // telleren ruller opp (rask start, myk landing) og et lite «+N» stiger opp fra tallet
+      const from = d.shownScore, t0 = performance.now(), diff = target - from, dur = clamp(380 + Math.abs(diff) * .45, 420, 1000);
       d.scoreAnim?.(); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+      if (diff > 0) scoreDelta(scope, el, diff);
+      let lastTxt = '';
       d.scoreAnim = anim(now => {
         const k = easeOut((now - t0) / dur);
-        d.shownScore = Math.round(lerp(from, target, k)); el.textContent = fmt(d.shownScore);
-        if (k >= 1) { d.shownScore = target; return false; }
+        d.shownScore = Math.round(lerp(from, target, k));
+        const txt = fmt(d.shownScore); if (txt !== lastTxt) { lastTxt = txt; el.textContent = txt; }
+        if (k >= 1) { d.shownScore = target; el.classList.remove('rolling'); return false; }
       }, scope);
+      el.classList.add('rolling');
     }
     // skyv-prikker
     const dots = $(scope, '[data-h=dots]');
@@ -1638,6 +1853,32 @@ export function createUI(rootEl, deps = {}) {
     });
     setBusy(d.busy, state);
   }
+  // «+450» som stiger opp ved poengtallet; samles hvis mange kommer tett
+  function scoreDelta(scope, el, n) {
+    if (reduced()) return;
+    const host = el.closest('.hud-stat, .goal'); if (!host) return;
+    const d = scope.data, now = performance.now();
+    let p = d.deltaEl;
+    if (p && p.isConnected && now - d.deltaT < 450) { d.deltaN += n; }
+    else { p = d.deltaEl = document.createElement('span'); p.className = 'score-delta'; p.setAttribute('aria-hidden', 'true'); host.appendChild(p); d.deltaN = n; }
+    d.deltaT = now;
+    p.textContent = `+${fmt(d.deltaN)}`;
+    p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
+    clearTimeout(p._t); p._t = setTimeout(() => { p.remove(); if (d.deltaEl === p) d.deltaEl = null; }, 1300);
+  }
+  // board.js: ikoner som flyr til HUD-en lander på målbrikken (goalTarget), og brikken spretter + tallet tikker (goalPulse)
+  function goalTarget(i) {
+    const scope = gameScope; if (!scope) return null;
+    const li = $(scope, `[data-goal="${i | 0}"]`);
+    return li ? (li.querySelector('.gi') || li) : null;
+  }
+  function goalPulse(i) {
+    const scope = gameScope; if (!scope || reduced()) return;
+    const li = $(scope, `[data-goal="${i | 0}"]`); if (!li) return;
+    li.classList.remove('pop'); void li.offsetWidth; li.classList.add('pop');
+    const b = li.querySelector('[data-have]');
+    if (b) { b.classList.remove('tick'); void b.offsetWidth; b.classList.add('tick'); }
+  }
   // skriv ett mål (tall, strek, ferdig-hake) – og la ikonet juble når målet nås
   function paintGoal(scope, i, have, instant) {
     const d = scope.data, li = $(scope, `[data-goal="${i}"]`), g = d.goalT[i]; if (!li || !g) return;
@@ -1647,7 +1888,14 @@ export function createUI(rootEl, deps = {}) {
     const done = g.done && have >= Math.min(g.have, g.n);
     if (done && !d.goalsDone.has(i)) {
       d.goalsDone.add(i); li.classList.add('done');
-      if (!instant) { snd('clasp'); vibrate(20); goalCheer(scope, li, d.level.goals[i]); }
+      if (!instant) {
+        if (typeof A.goalDone === 'function') snd('goalDone', i); else snd('clasp');
+        vibrate(20); goalCheer(scope, li, d.level.goals[i]);
+        li.classList.remove('celebrate'); void li.offsetWidth; li.classList.add('celebrate');
+        later(scope, () => li.classList.remove('celebrate'), 1400);
+        const left = (d.goalT || []).filter((x, j) => x && !x.done && j !== i).length;
+        announce(`Goal done: ${goalText(d.goalT[i]?.n != null ? { ...d.level.goals[i], n: d.goalT[i].n } : d.level.goals[i])}.${left ? ` ${left} to go.` : ''}`);
+      }
     }
     if (!g.done && d.goalsDone.has(i)) { d.goalsDone.delete(i); li.classList.remove('done'); }
   }
@@ -1720,8 +1968,19 @@ export function createUI(rootEl, deps = {}) {
     scope.data.busy = !!b; if (state) scope.data.lastState = state;
     const s = state || scope.data.lastState;
     const run = $(scope, '[data-act=run]'), und = $(scope, '[data-act=undo]');
+    // tastatur: knappen som blir deaktivert, mister fokus – husk den og gi fokus tilbake når runden er spilt av
+    const act = document.activeElement;
+    if (b && (act === run || act === und)) scope.data.lostFocus = act;
     run.disabled = !!b || !!s?.over;
     und.disabled = !!b || !!s?.over || !(s?.undoStack?.length);
+    if (!b && scope.data.lostFocus && !s?.over && !openSheets.length) {
+      const a = document.activeElement;
+      if (!a || a === document.body) {
+        const t = scope.data.lostFocus.disabled ? (scope.data.boardFocus?.() || run) : scope.data.lostFocus;
+        try { t.focus({ preventScroll: true }); } catch (e) {}
+      }
+      scope.data.lostFocus = null;
+    }
     scope.el.classList.toggle('busy', !!b);
     paintBoosters();
     paintHintBtn();
@@ -1759,12 +2018,16 @@ export function createUI(rootEl, deps = {}) {
     const miss = missingList(state);
     $(scope, '.cont-text').innerHTML = miss.length ? `Still missing <b>${esc(joinAnd(miss))}</b>.` : 'So close!';
     $(scope, '.cont-have').textContent = `One more round with ${state.moves} ${state.moves === 1 ? 'slide' : 'slides'}. You have ${bcount('plus')}.`;
-    sh.hidden = false; void sh.offsetWidth; sh.classList.add('on');
-    later(scope, () => { try { $(scope, '[data-c=yes]').focus({ preventScroll: true }); } catch (e) {} }, 60);
     return new Promise(res => {
-      const done = v => { sh.classList.remove('on'); setTimeout(() => { sh.hidden = true; }, 260); res(v); };
+      let settled = false;
+      const ctl = scope.data.contCtl || (scope.data.contCtl = sheetCtl(scope, sh, { initial: '[data-c=yes]', onClose: () => scope.data.contCtl?.onDone?.(false) }));
+      const done = v => { if (settled) return; settled = true; ctl.onDone = null; ctl.close(); res(v); };
+      ctl.onDone = done;
+      ctl.back = () => done(false);
       $(scope, '[data-c=yes]').onclick = () => done(true);
       $(scope, '[data-c=no]').onclick = () => done(false);
+      ctl.open();
+      announce(`Out of rounds. ${$(scope, '.cont-text').textContent} Extra round for one +1 Slide?`);
     });
   }
   function showSkip(on, onSkip) {
@@ -1773,10 +2036,13 @@ export function createUI(rootEl, deps = {}) {
     if (scope.data.skipOff) { scope.data.skipOff(); scope.data.skipOff = null; }
     el.hidden = !on;
     scope.el.classList.toggle('skippable', !!on);
+    scope.data.skipFn = null;
+    if (on) el.textContent = hoverish() ? 'Click or press Space to skip' : 'Tap anywhere to skip';
     if (on && onSkip) {
       const h = e => { if (e.target.closest('.sheet') || e.target.closest('[data-act=menu]')) return; onSkip(); };
       scope.el.addEventListener('pointerdown', h);
-      scope.data.skipOff = () => scope.el.removeEventListener('pointerdown', h);
+      scope.data.skipFn = () => { try { onSkip(); } catch (e) { console.error(e); } };
+      scope.data.skipOff = () => { scope.el.removeEventListener('pointerdown', h); scope.data.skipFn = null; };
     }
   }
   function localGoalProgress(state) {
@@ -1785,7 +2051,7 @@ export function createUI(rootEl, deps = {}) {
       let have = 0;
       if (g.type === 'score') have = state.score;
       else if (g.type === 'rescue') have = g.color == null ? (st.removedByColor || []).reduce((a, b) => a + b, 0) : (st.removedByColor || [])[g.color] || 0;
-      else have = st[{ chain: 'chains', square: 'squares', special: 'specials', wake: 'woken', crate: 'crates', paint: 'painted', home: 'home', guard: 'guards' }[g.type]] || 0;
+      else have = st[{ chain: 'chains', square: 'squares', special: 'specials', wake: 'woken', crate: 'crates', paint: 'painted', home: 'home', guard: 'guards', snow: 'snow', snowman: 'snowmen' }[g.type]] || 0;
       return { ...g, have, done: have >= g.n };
     });
   }
@@ -1933,7 +2199,9 @@ export function createUI(rootEl, deps = {}) {
                <button class="btn ${!nextOpen ? 'go' : ''}" data-act="again">${won ? 'Again' : 'Try again'}</button>
                <button class="btn" data-act="map">Map</button>`}
         </div>
-      </article>`, info.opts || {});
+      </article>`, { ...(info.opts || {}), focus: '.result-actions .btn.go' });
+    scope.data.level = level;
+    announce(`${title.replace(/\s*…/g, '').replace(/[.!]+$/, '')}. ${fmt(score)} points${won && !level.daily ? `, ${stars} of 3 stars` : ''}.${newBest ? ' New record!' : ''}${!won && !level.daily ? ' ' + failText(level, state) : ''}`);
     $(scope, '[data-act=again]')?.addEventListener('click', () => start(level));
     $(scope, '[data-act=map]')?.addEventListener('click', () => map({ back: true }));
     $(scope, '[data-act=home]')?.addEventListener('click', () => home({ back: true }));
@@ -1975,6 +2243,8 @@ export function createUI(rootEl, deps = {}) {
       case 'paint': return `${N} decorated ${pl('square', 'squares')}`;
       case 'home': return `${N} ${pl('traveller', 'travellers')} home`;
       case 'guard': return `${N} ${pl('guard', 'guards')} sent away`;
+      case 'snow': return `${N} snowy ${pl('square', 'squares')}`;
+      case 'snowman': return `${N} ${pl('snowman', 'snowmen')}`;
       default: return `${N} ${g.type}`;
     }
   }
@@ -2226,7 +2496,7 @@ export function createUI(rootEl, deps = {}) {
   const HELPER_ICO = () => `<svg class="helper-ico" viewBox="24 -4 52 54" aria-hidden="true">${F.fig(2, { face: 'happy', shadow: false }, 4, { hood: 'bear' })}</svg>`;
 
   // hvilket bygg et prosjekt er (id først, så navnet), og hvor i scenen det står
-  const KIND_RX = [['houses', /house|home|cottage/], ['bakery', /bak|bread|bun|caf|shop/], ['square', /square|party|plaza/], ['circus', /circus|tent/],
+  const KIND_RX = [['rink', /rink|skat|sled|snow|winter|frost|^ice|\bice\b/], ['houses', /house|home|cottage/], ['bakery', /bak|bread|bun|caf|shop/], ['square', /square|party|plaza/], ['circus', /circus|tent/],
     ['fountain', /fountain/], ['carousel', /carousel|merry/], ['bandstand', /band|music|gazebo/], ['ferris', /ferris|wheel/],
     ['bridge', /bridge|lantern/], ['stage', /stage|festival|theat/], ['garden', /garden|flower|park/], ['balloon', /balloon|airship/],
     ['playground', /play|swing/], ['lighthouse', /lighthouse|tower/]];
@@ -2240,14 +2510,16 @@ export function createUI(rootEl, deps = {}) {
     B1: { x: 102, y: GROUND, layer: 1 }, B2: { x: 252, y: GROUND, layer: 1 }, B3: { x: 380, y: GROUND, layer: 1 }, B4: { x: 544, y: GROUND, layer: 1 },
     F1: { x: 92, y: GROUND + 52, layer: 2 }, F2: { x: 248, y: GROUND + 52, layer: 2 }, F3: { x: 404, y: GROUND + 52, layer: 2 }, F4: { x: 560, y: GROUND + 52, layer: 2 },
     SKY: { x: 104, y: 128, layer: -1 }, DECO: { x: 0, y: 0, layer: 3 },
+    // pass 4: forgrunnen helt nederst – lyktebrua over en bekk nede til venstre, skøytebanen nede til høyre
+    BR: { x: 128, y: TH - 8, layer: 3, creek: true }, RK: { x: 514, y: TH - 10, layer: 3 },
   };
-  const KIND_SLOT = { houses: 'B1', bakery: 'B2', stage: 'B3', circus: 'B4', ferris: 'FA', bridge: 'FB', fountain: 'F1', bandstand: 'F2', square: 'F3', carousel: 'F4', balloon: 'SKY', garden: 'DECO' };
-  const FREE_SLOTS = ['F2', 'B2', 'F3', 'B3', 'FB', 'F1', 'F4', 'FA'];
+  const KIND_SLOT = { houses: 'B1', bakery: 'B2', stage: 'B3', circus: 'B4', ferris: 'FA', bridge: 'BR', fountain: 'F1', bandstand: 'F2', square: 'F3', carousel: 'F4', balloon: 'SKY', garden: 'DECO', rink: 'RK' };
+  const FREE_SLOTS = ['F2', 'B2', 'F3', 'B3', 'FB', 'F1', 'F4', 'FA', 'RK', 'BR'];
   // utsnitt rundt bygget (til de små kortene): [x0, y0, w, h] relativt til (x, bunn)
   const KIND_BOX = { houses: [-100, -145, 200, 150], bakery: [-54, -118, 108, 122], square: [-76, -108, 152, 112], circus: [-96, -172, 192, 176],
     fountain: [-64, -90, 128, 106], carousel: [-76, -124, 152, 138], bandstand: [-62, -112, 124, 122], ferris: [-80, -178, 160, 182],
     bridge: [-84, -94, 168, 102], stage: [-70, -112, 140, 120], garden: [-70, -60, 140, 70], balloon: [-40, -96, 80, 120], playground: [-64, -84, 128, 94],
-    lighthouse: [-36, -160, 72, 166], generic: [-50, -104, 100, 110] };
+    lighthouse: [-36, -160, 72, 166], rink: [-104, -86, 208, 92], generic: [-50, -104, 100, 110] };
   // tegning (x = midten, y = bunnlinja)
   function projArt(kind, x, y, p = {}) {
     switch (kind) {
@@ -2259,7 +2531,8 @@ export function createUI(rootEl, deps = {}) {
       case 'carousel': return carousel(x, y);
       case 'bandstand': return bandstand(x, y);
       case 'ferris': return ferris(x, y);
-      case 'bridge': return lanternBridge(x, y);
+      case 'bridge': return (p.__creek ? creek(x, y) : '') + lanternBridge(x, y);
+      case 'rink': return iceRink(x, y);
       case 'stage': return festStage(x, y);
       case 'garden': return garden(x, y, p.__mini);
       case 'balloon': return balloon(x, y);
@@ -2298,8 +2571,8 @@ export function createUI(rootEl, deps = {}) {
     <circle class="sun" cx="540" cy="70" r="30"/>
     <g class="clouds"><g class="cloud c1"><ellipse cx="120" cy="70" rx="38" ry="14"/><ellipse cx="146" cy="60" rx="24" ry="16"/></g>
       <g class="cloud c2"><ellipse cx="380" cy="44" rx="30" ry="10"/><ellipse cx="398" cy="37" rx="18" ry="12"/></g></g>`;
-    const piece = (L, layer) => L.filter(o => SLOT[o.slot].layer === layer).map(o => {
-      const sl = SLOT[o.slot], art = projArt(o.kind, sl.x, sl.y, o.p);
+    const piece = (L, layer) => L.filter(o => SLOT[o.slot].layer === layer).sort((a, b) => SLOT[a.slot].y - SLOT[b.slot].y).map(o => {
+      const sl = SLOT[o.slot], art = projArt(o.kind, sl.x, sl.y, sl.creek ? { ...o.p, __creek: true } : o.p);
       if (built.has(o.p.id)) return o.p.id === opts.just ? `<g class="pj just" style="transform-origin:${sl.x}px ${sl.y}px">${art}</g>` : `<g class="pj">${art}</g>`;
       if (avail.has(o.p.id) && opts.ghosts !== false) return `<g class="ghost-sil" aria-hidden="true">${art}</g>`;
       return '';
@@ -2337,7 +2610,7 @@ export function createUI(rootEl, deps = {}) {
       </div>
       <section class="card town-card" aria-label="Build"></section>
       ${doneCh.length ? `<section class="card town-stories"><h3 class="sub-h">Town stories</h3>
-        ${doneCh.slice().reverse().map((ch, i) => `<details class="story-item" ${i === 0 ? 'open' : ''}><summary><span class="ch-num" style="--ch:${COLOR_HEX[(ch.id - 1) % 6]}">${ch.id}</span><b>${esc(ch.name)}</b></summary>${storyHtml(ch)}</details>`).join('')}</section>` : ''}
+        ${doneCh.slice().reverse().map((ch, i) => `<details class="story-item" ${i === 0 ? 'open' : ''}><summary><span class="ch-num" style="--ch:${chColor(ch)}">${ch.id}</span><b>${esc(ch.name)}</b></summary>${storyHtml(ch)}</details>`).join('')}</section>` : ''}
       ${RARES().length ? `<button class="btn row-btn" data-act="album"><span class="row-ico ri-album">${ALBUM_SVG}</span><span class="row-txt"><b>Album</b><small>${albumKnown().length} of ${RARES().length} friends met</small></span><span class="row-chev" aria-hidden="true">›</span></button>` : ''}
       <div class="card town-folk"><h3 class="sub-h">Rescued so far: ${fmt(total)}</h3>
         <ul class="people">${COLOR_HEX.map((c, i) => `<li><svg viewBox="24 -4 52 54" aria-hidden="true">${F.fig(i, { face: 'happy', shadow: false }, 5 + i, look())}</svg><b>${fmt(people[i] || 0)}</b><span>${COLOR_PL[i]}</span></li>`).join('')}</ul></div>`, opts);
@@ -2525,6 +2798,25 @@ export function createUI(rootEl, deps = {}) {
       <path d="M${x - 80},${y - 30} Q${x},${y - 72} ${x + 80},${y - 30}" fill="none" stroke="#8a6a4a" stroke-width="3"/>
       <path d="M${x - 70},${y - 36}v-22M${x + 70},${y - 36}v-22" stroke="#6b4226" stroke-width="4" stroke-linecap="round"/>
       <path d="M${x - 70},${y - 58} Q${x},${y - 98} ${x + 70},${y - 58}" fill="none" stroke="#4a2f52" stroke-width="1.6"/>${lan}</g>`;
+  }
+  // bekk under lyktebrua (bare i byen, ikke på kortet)
+  function creek(x, y) {
+    return `<path class="water creek" d="M${x - 128},${y + 12} C${x - 110},${y - 14} ${x - 60},${y - 22} ${x},${y - 20} S${x + 112},${y - 6} ${x + 136},${y + 12}Z"/>
+      <path d="M${x - 60},${y - 10} q10,-4 20,0 M${x + 30},${y - 12} q10,-4 20,0" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>`;
+  }
+  // skøytebane: is i en snøvoll, et lite gjerde, vimpler og en snømann
+  function iceRink(x, y) {
+    let posts = '', flags = '';
+    for (let i = 0; i < 7; i++) { const a = Math.PI * (1 + i / 6), px = f1(x + Math.cos(a) * 88), py = f1(y - 30 + Math.sin(a) * 22); posts += `<rect x="${f1(px - 2.5)}" y="${f1(py - 16)}" width="5" height="18" rx="2" fill="#a86c3c"/>`; }
+    for (let i = 0; i < 8; i++) { const k = i / 7, fx = x - 80 + k * 160, fy = y - 64 + Math.sin(Math.PI * k) * -10; flags += `<path class="flag" style="--i:${i}" d="M${f1(fx - 6)},${f1(fy)}h12l-6,11z" fill="${COLOR_HEX[(i * 2) % 6]}"/>`; }
+    return `<g class="rink">
+      <ellipse cx="${x}" cy="${y - 22}" rx="98" ry="26" fill="#f4fbff" stroke="#bfe0f5" stroke-width="2"/>
+      ${posts}
+      <path d="M${x - 88},${y - 46} Q${x},${y - 60} ${x + 88},${y - 46}" fill="none" stroke="#a86c3c" stroke-width="3"/>
+      <path d="M${x - 82},${y - 64} Q${x},${y - 84} ${x + 82},${y - 64}" fill="none" stroke="#4a2f52" stroke-width="1.4"/>${flags}
+      <ellipse cx="${x}" cy="${y - 24}" rx="84" ry="18" class="ice"/>
+      <path class="ice-shine" d="M${x - 50},${y - 28} q20,-6 44,-2 M${x + 12},${y - 18} q22,-5 40,0 M${x - 20},${y - 14} q10,-3 20,-1" fill="none" stroke-width="2.4" stroke-linecap="round"/>
+      <g transform="translate(${x + 70},${y - 40}) scale(.42) translate(-50,-96)">${snowmanArt(2, 0)}</g></g>`;
   }
   function festStage(x, y) {
     let bulbs = '';
@@ -2935,7 +3227,7 @@ export function createUI(rootEl, deps = {}) {
     get data() { return data; },
     get current() { return cur?.name || null; },
     boosterCount, spendBooster, setBoosterActive, offerContinue, showSkip, rescueFly, hint,
-    roundSummary, hintButton, setHints,
+    roundSummary, hintButton, setHints, announce, goalTarget, goalPulse,
     destroy() {
       if (cur) for (const f of cur.cleanups.splice(0)) try { f(); } catch (e) {}
       anims.clear(); if (raf) cancelAnimationFrame(raf); raf = 0;

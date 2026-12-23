@@ -83,6 +83,51 @@ function setPaused(s, reason, on) {
 }
 document.addEventListener('visibilitychange', () => { if (session) setPaused(session, 'hidden', document.hidden); });
 
+
+// ---- skjermleser: én setning etter hver runde (engine.summarizeRound + målframdrift), via ui.announce
+const COLOR_PL = ['reds', 'yellows', 'greens', 'blues', 'purples', 'oranges'];
+const GOAL_NOUN = { score: 'points', rescue: 'figures', chain: 'chains', square: 'squares', special: 'specials', wake: 'sleepers woken', crate: 'crates smashed',
+  paint: 'squares decorated', home: 'travellers home', guard: 'guards sent off', umbrella: 'umbrellas popped', snow: 'snowy squares cleared', snowman: 'snowmen melted' };
+const GOAL_ONE = { chain: 'chain', square: 'square', special: 'special', wake: 'sleeper woken', crate: 'crate smashed', paint: 'square decorated', home: 'traveller home',
+  guard: 'guard sent off', umbrella: 'umbrella popped', snow: 'snowy square cleared', snowman: 'snowman melted' };
+const goalNoun = (g, n) => (g.type === 'rescue' && g.color != null ? COLOR_PL[g.color] || 'figures' : (n === 1 && GOAL_ONE[g.type]) || GOAL_NOUN[g.type] || g.type);
+function roundSpeech(sum, state) {
+  const bits = [];
+  bits.push(sum.matches ? `${sum.matches} ${sum.matches === 1 ? 'match' : 'matches'}` : 'No matches');
+  if (sum.bestChain > 1) bits.push(`chain ×${sum.bestChain}`);
+  if (sum.cascades > 1) bits.push(`cascade ×${sum.cascades}`);
+  if (sum.specials) bits.push(`${sum.specials} special${sum.specials > 1 ? 's' : ''}`);
+  if (sum.points) bits.push(`+${sum.points} points`);
+  for (const g of sum.gains || []) if (g.n > 0 && g.type !== 'score') bits.push(`${g.n} ${g.type === 'rescue' ? (g.color != null ? (g.n === 1 ? COLOR_PL[g.color].replace(/s$/, '') : COLOR_PL[g.color]) : 'figures') + ' rescued' : goalNoun(g, g.n)}`);
+  let text = bits.join(', ') + '.';
+  try {
+    const gp = engine.goalProgress(state).filter(g => !g.done && g.type !== 'score');
+    for (const g of gp.slice(0, 3)) text += ` ${Math.min(g.have, g.n)} of ${g.n} ${goalNoun(g)}.`;
+  } catch (e) {}
+  if (!state.over) text += ` Round ${state.round} of ${state.level?.rounds ?? '?'}.`;
+  return text;
+}
+function announce(text) { try { ui.announce?.(text); } catch (e) {} }
+
+// ---- tastatur: Enter = Ferdig, Z/Backspace = Angre, H = hint (piltaster og Shift+pil tas av brettet)
+document.addEventListener('keydown', e => {
+  const s = session;
+  if (!s || s.dead || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
+  if (document.querySelector('.sheet.on')) return;                       // et ark (meny, fortsett …) er åpent
+  if (!s.board.el.isConnected) return;
+  const onBtn = t && t.closest && t.closest('button,a,[role=button]');
+  const k = e.key;
+  if (k === 'Enter' && !onBtn) { if (s.running || s.state.over || s.board.busy) return; e.preventDefault(); runRound(); }
+  else if (k === 'z' || k === 'Z' || (k === 'Backspace' && !onBtn)) { if (s.running || s.board.busy) return; e.preventDefault(); undoMove(); announce(`Undone. ${s.state.movesLeft} ${s.state.movesLeft === 1 ? 'slide' : 'slides'} left.`); }
+  else if (k === 'h' || k === 'H') { if (s.running || s.state.over || s.board.busy) return; e.preventDefault();
+    if (onHint() === false) { announce('No hint available.'); return; }
+    const sh = s.hinted && s.hinted.shift;
+    if (sh) announce(`Hint: slide ${sh.axis === 'row' ? 'row' : 'column'} ${sh.idx + 1} ${sh.axis === 'row' ? (sh.steps > 0 ? 'right' : 'left') : (sh.steps > 0 ? 'down' : 'up')}${Math.abs(sh.steps) > 1 ? ' ' + Math.abs(sh.steps) + ' steps' : ''}. Use Shift and arrow keys.`);
+  }
+});
+
 // ---- små beskjeder over brettet: ui.hint (fra ui.js) hvis den finnes, ellers brettets eget banner
 function hint(s, text, ms = 3600, opts = {}) {
   if (s) s.hintKind = text ? (opts.kind || null) : null;
@@ -255,16 +300,9 @@ function startLevel(level) {
         if (ui.rescueFly && pts.length) ui.rescueFly(pts, 60);
         return;
       }
+      // målikoner flyr til HUD (alle måltyper); tallene teller opp når de lander
+      if (live) { try { if (goalEvent(s, ev)) return; } catch (e) { console.warn(e); } }
       if (ev.type === 'specialCreated') { explainSpecial(s, ev.kind); return; }
-      // nye mål følger også avspillingen: malte ruter, hjemkomne reisende, vakter sendt bort
-      if (live && (ev.type === 'paint' || ev.type === 'home' || ev.type === 'guard' || ev.type === 'umbrella')) {
-        if (ev.type === 'paint') for (const [r, c] of ev.cells || []) { if (live.paint && live.paint[r] && !live.paint[r][c]) { live.paint[r][c] = true; live.painted++; } else if (!live.paint) live.painted++; }
-        else if (ev.type === 'home') live.home += (ev.tileIds || []).length;
-        else if (ev.type === 'guard') live.guards += (ev.tileIds || []).length;
-        else live.umbrellas += (ev.tileIds || []).length;
-        hudLive(s);
-        return;
-      }
       if (ev.type === 'bank') { s.lastBank = ev; return; }
       if (ev.type !== 'score') return;
       if (live) live.score = ev.total;
@@ -273,6 +311,7 @@ function startLevel(level) {
   });
   s.fx = createFx(s.board.el);
   s.board.attach({ fx: s.fx, audio });
+  s.board.setWinter?.(!!level.winter);
   s.board.setLook(lookNow());
   s.board.setState(state);
   ui.updateHud(state, { instant: true });
@@ -344,6 +383,91 @@ function armAutoHint(s) {
 }
 
 // Mål-fremdrift følger avspillingen: start fra tilstanden før det som spilles av, tell opp ved hver «remove».
+// ---- målikoner som flyr fra brettet til målet sitt i HUD (alle måltyper unntatt redning – den tar ui.rescueFly – og poeng).
+// Tallet i HUD teller opp idet ikonet lander (ui.goalPulse). Redusert bevegelse / ingen mål-ikon: telles straks.
+const LIVE_KEYS = ['painted', 'home', 'guards', 'umbrellas', 'woken', 'crates', 'chains', 'squares', 'specials', 'snow', 'snowmen'];
+const GOAL_KEY = { paint: 'painted', home: 'home', guard: 'guards', umbrella: 'umbrellas', wake: 'woken', crate: 'crates', chain: 'chains', square: 'squares', special: 'specials', snow: 'snow', snowman: 'snowmen' };
+const reducedMo = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+function goalFly(s, type, pts, apply) {
+  // pts: [{r, c, n}] – n enheter per punkt; apply(n) teller dem i den levende HUD-en
+  const goals = s.state.goals || s.level.goals || [];
+  const gi = goals.findIndex(g => g.type === type);
+  const total = pts.reduce((a, p) => a + (p.n ?? 1), 0);
+  const now = () => { apply(total); hudLive(s); };
+  if (gi < 0 || !total) { now(); return; }
+  let target = null;
+  try { target = ui.goalTarget?.(gi) || null; } catch (e) {}
+  const b = s.board.el.querySelector('.sb-board');
+  if (!target || !b || reducedMo() || document.hidden) { now(); try { ui.goalPulse?.(gi); } catch (e) {} return; }
+  const br = b.getBoundingClientRect(), cs = br.width / s.state.N;
+  const use = pts.slice(0, 4), rest = total - use.reduce((a, p) => a + (p.n ?? 1), 0);
+  use.forEach((p, k) => {
+    const n = (p.n ?? 1) + (k === use.length - 1 ? rest : 0);
+    later(s, () => {
+      if (s.dead) return;
+      const tr = target.getBoundingClientRect();
+      if (!tr.width) { apply(n); hudLive(s); return; }
+      const x0 = br.left + (p.c + .5) * cs, y0 = br.top + (p.r + .45) * cs, tx = tr.left + tr.width / 2, ty = tr.top + tr.height / 2;
+      const el = target.cloneNode(true);
+      el.removeAttribute('id'); el.setAttribute('aria-hidden', 'true');
+      const w = Math.max(22, tr.width), h = Math.max(22, tr.height);
+      Object.assign(el.style, { position: 'fixed', left: (tx - w / 2) + 'px', top: (ty - h / 2) + 'px', width: w + 'px', height: h + 'px', margin: '0', zIndex: '60', pointerEvents: 'none',
+        filter: 'drop-shadow(0 3px 2px #0005)', willChange: 'transform' });
+      document.body.appendChild(el);
+      const dx = x0 - tx, dy = y0 - ty, side = (k % 2 ? 1 : -1) * 24, arc = -Math.min(90, 40 + Math.abs(dy) * .15);
+      const kf = [];
+      for (let j = 0; j <= 12; j++) {
+        const u = j / 12, e = u * u * (3 - 2 * u), q = 1 - e;
+        const x = dx * q + side * Math.sin(Math.PI * u), y = dy * q + arc * Math.sin(Math.PI * u);
+        const sc = j === 0 ? .4 : u < .2 ? .4 + 1.3 * (u / .2) : 1.7 - .7 * ((u - .2) / .8);
+        kf.push({ transform: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${sc.toFixed(3)})`, opacity: j === 0 ? 0 : 1, offset: u });
+      }
+      const an = el.animate(kf, { duration: 640 + Math.min(240, Math.hypot(dx, dy) * .3), easing: 'linear', fill: 'both' });
+      const land = () => { el.remove(); apply(n); hudLive(s); try { ui.goalPulse?.(gi); } catch (e) {} if (k === 0) audio.pop?.(); };
+      an.onfinish = land; an.oncancel = land;
+    }, 90 + k * 90);
+  });
+}
+// en hendelse fra brettet -> målikoner (kalles før brettet spiller den av, så posisjonene er de gamle)
+function goalEvent(s, ev) {
+  const L = s.live; if (!L) return false;
+  const add = key => n => { L[key] = (L[key] | 0) + n; };
+  const at = id => { try { return s.board.cellOfId?.(id) || null; } catch (e) { return null; } };
+  const ids = list => (list || []).map(at).filter(Boolean).map(([r, c]) => ({ r, c }));
+  switch (ev.type) {
+    case 'paint': {
+      const pts = [];
+      for (const [r, c] of ev.cells || []) {
+        if (L.paint && L.paint[r]) { if (L.paint[r][c]) continue; L.paint[r][c] = true; }
+        pts.push({ r, c });
+      }
+      if (L.paint) hudLive(s);
+      goalFly(s, 'paint', pts, add('painted'));
+      return true;
+    }
+    case 'home': goalFly(s, 'home', (ev.cells || []).map(([r, c]) => ({ r, c })), add('home')); return true;
+    case 'guard': goalFly(s, 'guard', (ev.cells || []).map(([r, c]) => ({ r, c })), add('guards')); return true;
+    case 'umbrella': goalFly(s, 'umbrella', ids(ev.tileIds), add('umbrellas')); return true;
+    case 'wake': goalFly(s, 'wake', ids(ev.tileIds), add('woken')); return true;
+    case 'crate': goalFly(s, 'crate', ids(ev.tileIds), add('crates')); return true;
+    case 'snow': goalFly(s, 'snow', (ev.cells || []).filter(x => !x[2]).map(([r, c]) => ({ r, c })), add('snow')); return true;
+    case 'snowman': goalFly(s, 'snowman', (ev.cells || []).filter((x, i) => !(ev.left || [])[i]).map(([r, c]) => ({ r, c })), add('snowmen')); return true;
+    case 'specialCreated': goalFly(s, 'special', [{ r: ev.r, c: ev.c }], add('specials')); return false;
+    case 'match': {
+      const ch = [], sq = [];
+      for (const g of ev.groups || []) {
+        const cells = g.cells || []; if (!cells.length) continue;
+        let r = 0, c = 0; for (const [a, b] of cells) { r += a; c += b; } r /= cells.length; c /= cells.length;
+        if (g.chain > 1) { const before = Math.round(L.chainAcc); L.chainAcc += 1 / g.chain; const n = Math.round(L.chainAcc) - before; if (n > 0) ch.push({ r, c, n }); }
+        if (g.sq >= 2) sq.push({ r, c });
+      }
+      if (ch.length) goalFly(s, 'chain', ch, add('chains'));
+      if (sq.length) goalFly(s, 'square', sq, add('squares'));
+      return false;
+    }
+  }
+  return false;
+}
 function trackStart(s, st) {
   const idColor = new Map();
   // vakter og reisende teller ikke som reddede figurer (de har egne mål)
@@ -351,6 +475,7 @@ function trackStart(s, st) {
   const S0 = st.stats || {};
   s.live = { byColor: st.stats.removedByColor.slice(), idColor, score: st.score,
     painted: S0.painted | 0, home: S0.home | 0, guards: S0.guards | 0, umbrellas: S0.umbrellas | 0,
+    woken: S0.woken | 0, crates: S0.crates | 0, chains: S0.chains | 0, squares: S0.squares | 0, specials: S0.specials | 0, snow: S0.snow | 0, snowmen: S0.snowmen | 0, chainAcc: 0,
     paint: Array.isArray(st.paint) ? st.paint.map(row => row.slice()) : null };
 }
 function hudLive(s, score) {
@@ -359,7 +484,7 @@ function hudLive(s, score) {
   const byColor = L ? L.byColor.map((v, i) => Math.min(v, fin[i] ?? v)) : fin;
   const stats = { ...F, removedByColor: byColor };
   // nye mål: aldri mer enn motorens sluttverdi
-  if (L) for (const k of ['painted', 'home', 'guards', 'umbrellas']) if (F[k] != null) stats[k] = Math.min(L[k] | 0, F[k]);
+  if (L) for (const k of LIVE_KEYS) if (F[k] != null) stats[k] = Math.min(L[k] | 0, F[k]);
   const fake = { ...s.state, score: score ?? L?.score ?? s.state.score, round: B.round, movesLeft: B.movesLeft, undoStack: [], over: false, stats };
   if (L && L.paint && Array.isArray(s.state.paint)) fake.paint = L.paint;
   if (B.bank != null) fake.bank = B.bank;
@@ -400,6 +525,11 @@ async function runRound() {
   // Festparade: vunnet før siste runde – skyvene som er igjen blir spesialer som går av (trykk: ×2, to trykk: hopp over).
   // Høyst ~4 s: tar den lenger tid (treg maskin), hoppes resten over.
   let finale = null;
+  // banen er nettopp vunnet: et kort øyeblikk på brettet før Festparaden / resultatet (ikke dagens brett)
+  if (state.won && !before.won && !s.level.daily) {
+    try { await s.board.winMoment?.(); } catch (e) { console.warn(e); }
+    if (s.dead) return;
+  }
   if (state.won && engine.finaleCount(state) > 0) {
     await swait(s, 350 * PACE());
     if (s.dead) return;
@@ -444,7 +574,8 @@ async function runRound() {
   if (state.over && !state.won && !s.level.daily && !s.continued && ui.boosterCount('plus') > 0) {
     await swait(s, (700 + lines.length * 420) * PACE());
     if (s.dead || session !== s) return;
-    const yes = await ui.offerContinue(state);
+    setPaused(s, 'sheet', true);
+    const yes = await ui.offerContinue(state).finally(() => setPaused(s, 'sheet', false));
     if (s.dead || session !== s) return;
     if (yes && ui.spendBooster('plus') && engine.extraRound(state)) {
       s.continued = true;
@@ -471,7 +602,7 @@ async function runRound() {
     if (!finale && typeof ui.roundSummary === 'function') {
       try {
         const sum = typeof engine.summarizeRound === 'function' ? engine.summarizeRound(res, before, state) : null;
-        if (sum) { if (s.lastBank && s.lastBank.n > 0 && sum.banked == null) sum.banked = s.lastBank.n; ui.roundSummary(sum); s.sumShown = true; }
+        if (sum) { if (s.lastBank && s.lastBank.n > 0 && sum.banked == null) sum.banked = s.lastBank.n; ui.roundSummary(sum); s.sumShown = true; announce(roundSpeech(sum, state)); }
       } catch (e) { console.warn(e); }
     }
     armAutoHint(s);

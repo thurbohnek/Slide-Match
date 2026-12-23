@@ -11,11 +11,16 @@
 // et lovlig skyv; etter siste trinn gir «Done» et treff (sjekkes i levels.verify.mjs). steps > 0 = høyre/ned.
 // `teach` sier hva som er nytt (baneintroen viser det): 'shift' | 'match' | 'long' | 'cascade' | 'unused' | 'square' |
 // 'chain' | 'bearer' | 'acrobat' | 'conductor' | 'circus' | 'sleep' | 'stubborn' | 'crate' | 'door' | 'mix' |
-// 'paint' | 'home' | 'umbrella' | 'bank' | 'void' | 'guard' (kapittel 9–10).
+// 'paint' | 'home' | 'umbrella' | 'bank' | 'void' | 'guard' (kapittel 9–10) | 'snow' | 'snowman' (kapittel 11).
 // Pass 2 (kapittel 9–10): layout-token `#` = void (ingen celle; brettformer), mod `u` paraply, `g` vakt (låser raden),
 // `h` reisende (går hjem fra nederste rad); bare mod uten siffer (`u`, `g`, `h`) = tilfeldig farge.
 // `goals` kan ha `paint` (n:'all' = alle spillbare celler), `home`, `guard`. `bank: maks` = ubrukte skyv spares til
 // neste runde (i stedet for +50). `travellers: {max, total}` = nye reisende kommer inn ovenfra med påfyllet.
+
+// Pass 4 (kapittel 11 «Snow Day»): suffiks `*` / `**` på et token = snø med 1 / 2 lag på cellen (`.*`, `2**`, `3s*`;
+// snøen hører til cellen og flytter seg ikke med skyv), mod `m` = snømann (smelter etter 2 treff inntil, låser ingenting).
+// Mål `snow` (n:'all' = alle snødekte celler; teller celler som er helt ryddet) og `snowman`. `winter: true` = vinterpynt
+// (luer/øreklokker på figurene, vintertema) – kapittel 11 og snø-stoppene i Touren (fra stopp 41).
 
 // `story` (pass 3): 2–3 short lines by named townsfolk, shown once when the chapter is completed (town screen).
 // The names match store.js PROJECTS: completing chapter k unlocks the project with `chapter: k`.
@@ -74,6 +79,12 @@ export const CHAPTERS = [
       { who: 'Mayor Puff', text: 'Even the guards are smiling. The town is complete – almost.' },
       { who: 'Ringmaster Rollo', text: 'Every town needs a Festival Stage. And every stage needs a Tour!' },
       { who: 'Lamplighter Lou', text: 'Pack your hoods, everyone. The road is calling.' },
+    ] },
+  { id: 11, name: 'Snow Day', intro: 'Snow covers the town! Match on snowy squares to clear them, and melt the snowmen.', winter: true,
+    story: [
+      { who: 'Mayor Puff', text: 'Every snowy square is swept! I found my hat, two mittens and somebody’s sledge.' },
+      { who: 'Granny Knit', text: 'I knitted woolly hats for the whole town. Now they need somewhere to show them off.' },
+      { who: 'Tilly the Builder', text: 'Flood the meadow, wait one cold night – an Ice Rink! My easiest build ever.' },
     ] },
 ];
 
@@ -669,6 +680,99 @@ export const LEVELS = [
     travellers: { max: 2, total: 4 },
     goals: [{ type: 'home', n: 4 }, { type: 'guard', n: 2 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
   },
+
+  // ------------------------------------------------------------------ 11 Snow Day (snø, snømenn) – vinter
+  {
+    id: 43, chapter: 11, name: 'First Snow', teach: 'snow', winter: true,
+    intro: 'Snow fell overnight! A match on a snowy square clears the snow there. Sweep every snowy square.',
+    N: 7, C: 5, moves: 2, maxLen: 2, rounds: 7, seed: 'forste-sno',
+    layout: [
+      '. . . . . . .',
+      '. .* .* .* .* .* .',
+      '. .* .* .* .* .* .',
+      '. .* .* .* .* .* .',
+      '. .* .* .* .* .* .',
+      '. .* .* .* .* .* .',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'snow', n: 'all' }], starRounds: [4, 3],
+  },
+  {
+    id: 44, chapter: 11, name: 'Snowmen', teach: 'snowman', winter: true,
+    intro: 'Snowmen can’t join matches, and they’re in no hurry. Two matches right next to one and it melts away.',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'snomenn',
+    layout: [
+      '. . . . . . .',
+      '. m . . . . .',
+      '. . . . . m .',
+      '. . . . . . .',
+      '. m . . . . .',
+      '. . . . . m .',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'snowman', n: 4 }, { type: 'rescue', color: 1, n: 20 }], starRounds: [5, 4],
+  },
+  {
+    id: 45, chapter: 11, name: 'Deep Drifts', teach: 'snow', winter: true,
+    intro: 'Some drifts are deep: two snowflakes means two matches on that square. Dig them all out!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'dype-fonner',
+    layout: [
+      '.* .* . . . .* .*',
+      '.* .** . . . .** .*',
+      '. . . . . . .',
+      '. . . .* . . .',
+      '. . . . . . .',
+      '.* .** . . . .** .*',
+      '.* .* . . . .* .*',
+    ],
+    goals: [{ type: 'snow', n: 'all' }], starRounds: [6, 4],
+  },
+  {
+    id: 46, chapter: 11, name: 'Sledding Hill', teach: 'mix', winter: true,
+    intro: 'A snowy hill with a hole in the middle and snowmen at the top. Clear the slope!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'akebakken',
+    layout: [
+      '. . m . m . .',
+      '. .* .* .* .* .* .',
+      '. .* # # # .* .',
+      '. .* # # # .* .',
+      '. .* # # # .* .',
+      '. .* .* .* .* .* .',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 2 }], starRounds: [4, 3],
+  },
+  {
+    id: 47, chapter: 11, name: 'Snowball Fight', teach: 'mix', winter: true,
+    intro: 'Snowmen guard the forts and a few kids fell asleep in the snow. Wake them, melt the forts!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 6, seed: 'snoballkrig',
+    layout: [
+      '. . . . . . .',
+      '. m . . . m .',
+      '.* .* z* .* z* .* .*',
+      '.* .** .* .** .* .** .*',
+      '.* .* z* .* z* .* .*',
+      '. m . . . m .',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'snowman', n: 4 }, { type: 'wake', n: 4 }, { type: 'snow', n: 'all' }], starRounds: [5, 4],
+  },
+  {
+    id: 48, chapter: 11, name: 'The Big Freeze', hard: true, teach: 'mix', winter: true,
+    intro: 'Deep snow from wall to wall, snowmen everywhere and guards stamping their feet. The whole town is watching!',
+    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 6, seed: 'storfrosten', bank: 1,
+    layout: [
+      '. . . . . . . .',
+      '. m .* .* .* .* m .',
+      '. .* .** .** .** .** .* .',
+      '. g .** . . .** . .',
+      '. . .** . . .** g .',
+      '. .* .** .** .** .** .* .',
+      '. m .* .* .* .* m .',
+      '. . . . . . . .',
+    ],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [5, 4],
+  },
 ];
 
 // ------------------------------------------------------------------ dagens brett
@@ -701,7 +805,7 @@ export const RARES = [
   { id: 'spark', name: 'Spark', title: 'The town electrician', color: 1, goal: 'crate', look: 'helmet', hint: 'Shows up where crates are smashed' },
   { id: 'wim', name: 'Captain Wim', title: 'Sails through every door', color: 3, chapters: [7], look: 'captain', hint: 'Appears in chapter 7' },
   { id: 'max', name: 'DJ Max', title: 'Plays at every party', color: 4, chapters: [8], look: 'dj', hint: 'Appears at the big party (chapter 8)' },
-  { id: 'lulu', name: 'Lulu', title: 'Fastest skates in town', color: 3, goal: 'home', look: 'skates', hint: 'Rolls along with the travellers' },
+  { id: 'lulu', name: 'Lulu', title: 'Fastest skates in town', color: 3, chapters: [11], goal: 'home', look: 'skates', hint: 'Rolls with the travellers, skates on Snow Day' },
   { id: 'rose', name: 'Nana Rose', title: 'Grows the flower garden', color: 5, goal: 'paint', look: 'flowerhat', hint: 'Likes chalked squares' },
   { id: 'hops', name: 'Sir Hops', title: 'A gentleman with a monocle', color: 5, chapters: [9], goal: 'score', look: 'monocle', hint: 'Appears in chapter 9 and on points boards' },
   { id: 'owl', name: 'Professor Owl', title: 'Knows every odd shape', color: 2, chapters: [10], goal: 'guard', look: 'professor', hint: 'Appears in chapter 10 and near guards' },
@@ -801,6 +905,7 @@ const TOUR_INTRO = {
   guard: () => 'Guards block the rows. Match next to them so they go off duty.',
   special: () => 'Show off your tricks: make special figures!',
   chain: () => 'Line up matches end to end – chains hold this stop together.',
+  snow: () => 'Snowed in! Match on the snowy squares to sweep them clear.',
 };
 export const COLOR_WORDS = ['red', 'yellow', 'green', 'blue', 'purple', 'orange'];
 // void-mønstre ('#'), N = 7 og 8
@@ -827,6 +932,19 @@ const TOUR_RATIO = { rescue: 1.45, score: 1.45, square: 1.6, special: 1.45, chai
 // modellen alene (samme fordeling). Laget med scratch-skriptet tourcal.mjs, sjekket av levels.verify.mjs --tour.
 export const TOUR_TUNE = { 1: [1, 1], 2: [1.27, 0], 3: [1.158, 1], 4: [0.9, 0], 5: [1.05, 1], 6: [1.06, 0], 7: [0.895, -1], 8: [0.94, -1], 9: [1.071, 1], 10: [1.23, 0], 11: [1.125, 1], 12: [1, 1], 14: [1, -1], 15: [0.9, 0], 16: [1.277, 0], 19: [0.94, 0], 23: [1.071, 1], 24: [1.103, -2], 25: [1, 1], 26: [0.834, -1], 28: [1, 1], 29: [0.87, 0, [6, 4], 7], 30: [1.334, 0], 31: [1.15, 0], 32: [1.6, 0, [4, 2]], 33: [0.777, 0], 34: [0.88, 1], 35: [1.1, -1], 36: [1.103, 0], 38: [0.95, 1], 39: [0.94, 0], 40: [1.155, 0] };
 const OBSTACLE_PARTNER = { wake: 'rescue', crate: 'rescue', guard: 'paint', home: 'rescue' };
+// Pass 4: snø-stopp fra stopp 41 (stopp 1–40 er urørt). Ett vanlig stopp per blokk på 5 (plassen roterer) og festivalen
+// «Snow Carnival» (hver 10. blokk) blir snødekte: mål `snow` (alle snødekte celler), noen snømenn, `winter: true`.
+export const TOUR_SNOW_FROM = 41;
+const TOUR_WINTER_PLACES = ['Frosty Lane', 'Sledge Hill', 'Icicle Bridge', 'Snowball Square', 'Mitten Market', 'Pinecone Park'];
+// Andel snødekte celler (vanlige stopp / festival) og runder – kalibrert med botene (scratch-skriptet tourcal), samme
+// mål som de andre stoppene: Menneske ~70–90 %, festival ~50–70 %.
+export const TOUR_SNOW = { frac: { 6: 0.54, 7: 0.5, 8: 0.68 }, fracDiff: 0.04, deep: 0.15, deepDiff: 0.3, men: [1, 3], slack: 0.1, R: 5 };
+export const isTourSnowStop = n => {
+  n = Math.floor(+n) || 0;
+  if (n < TOUR_SNOW_FROM) return false;
+  const block = Math.floor((n - 1) / 5), pos = (n - 1) % 5;
+  return pos === 4 ? TOUR_FESTIVALS[block % TOUR_FESTIVALS.length] === 'Snow Carnival' : pos === block % 4;
+};
 
 export function tourLevel(n) {
   n = Math.max(1, Math.floor(+n) || 1);
@@ -835,20 +953,22 @@ export function tourLevel(n) {
   const ramp = Math.min(1, block / 8);                          // 0 → 1 over de første 40 stoppene
   const saw = [0, 0.33, 0.66, 1, 0.5][pos];                     // sagtann innen blokka
   const diff = 0.5 * ramp + 0.5 * saw;                          // 0..1
-  const main = TOUR_GOALS[(block * 3 + pos) % TOUR_GOALS.length];
+  const snowy = isTourSnowStop(n);
+  const main = snowy ? 'snow' : TOUR_GOALS[(block * 3 + pos) % TOUR_GOALS.length];
   const N = festival ? 8 : main === 'chain' || main === 'home' ? 7 : (block === 0 && pos < 2) ? 6 : r.next() < 0.3 ? 6 : 7;
   const C = main === 'square' || (block === 0 && !festival && main !== 'special') ? 4 : 5;
   const [moves, maxLen] = r.next() < 0.25 && main !== 'chain' ? [2, 3] : [3, 2];
   const level = {
     id: `tour-${n}`, tour: n, chapter: 'tour', festival, hard: festival || undefined,
-    name: festival ? TOUR_FESTIVALS[block % TOUR_FESTIVALS.length] : TOUR_PLACES[(n * 5 + block * 3) % TOUR_PLACES.length],
+    name: festival ? TOUR_FESTIVALS[block % TOUR_FESTIVALS.length] : snowy ? TOUR_WINTER_PLACES[block % TOUR_WINTER_PLACES.length] : TOUR_PLACES[(n * 5 + block * 3) % TOUR_PLACES.length],
     N, C, moves, maxLen, seed: `tour-${n}`, goals: [],
   };
+  if (snowy) level.winter = true;
   // ---- brettform
   const grid = Array.from({ length: N }, () => Array(N).fill('.'));
   const [km, ks, srFix, rFix] = TOUR_TUNE[n] ?? [1, 0];
   let shapeF = 1;
-  if (N >= 7 && !['square', 'chain', 'score', 'special'].includes(main) && r.next() < (festival ? 0.6 : 0.45)) {
+  if (N >= 7 && !['square', 'chain', 'score', 'special', 'snow'].includes(main) && r.next() < (festival ? 0.6 : 0.45)) {
     const si = r.int(TOUR_SHAPES[N].length), sh = TOUR_SHAPES[N][si];
     shapeF = N === 7 && si === 0 ? 0.82 : 0.95;            // ringen deler linjene: tyngre
     sh.forEach((row, i) => row.split(' ').forEach((t, j) => { if (t === '#') grid[i][j] = '#'; }));
@@ -877,6 +997,22 @@ export function tourLevel(n) {
     goals.push({ type: 'crate', n: k });
   }
   if (main === 'guard') goals.push({ type: 'guard', n: place('g', Math.min(N === 8 ? 4 : 3, 2 + Math.round(diff * 1.4)), (i, j) => i > 0 && i < N - 1) });
+  // snø (bare stopp fra 41): snømenn først (de står på bar bakke), så snø på en andel av de spillbare cellene
+  const snowG = Array.from({ length: N }, () => Array(N).fill(0));
+  if (main === 'snow') {
+    const men = place('m', TOUR_SNOW.men[festival ? 1 : 0] + (diff > 0.6 ? 1 : 0), inner);
+    // ingen snø i hjørnene, dyp snø bare innenfor kanten (der treff er lette å få til)
+    const cand = [], corner = (i, j) => (i === 0 || i === N - 1) && (j === 0 || j === N - 1);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (grid[i][j] === '.' && !corner(i, j)) cand.push([i, j]);
+    const k = Math.round(cand.length * Math.min(0.75, (TOUR_SNOW.frac[N] + TOUR_SNOW.fracDiff * diff) * km));
+    let deep = Math.round(k * (TOUR_SNOW.deep + TOUR_SNOW.deepDiff * diff));
+    for (let q = 0; q < k && cand.length; q++) {
+      const [i, j] = cand.splice(r.int(cand.length), 1)[0];
+      snowG[i][j] = deep > 0 && inner(i, j) ? (deep--, 2) : 1;
+    }
+    goals.push({ type: 'snow', n: k - Math.ceil(k * TOUR_SNOW.slack), f: 1 });
+    if (festival && men) goals.push({ type: 'snowman', n: men });
+  }
   let deco = 0;
   if (block >= 1) deco += place('s', r.int(1 + Math.round(3 * diff)), inner);
   if (block >= 2 && main !== 'home') deco += place('u', r.int(1 + Math.round(2 * diff)), inner);
@@ -906,10 +1042,11 @@ export function tourLevel(n) {
     }
   };
   if (main === 'paint' || main === 'guard') R = festival ? 6 : 5;
+  if (main === 'snow') R = festival ? TOUR_SNOW.R + 1 : TOUR_SNOW.R;
   if (rFix) R = rFix;
   const lead = goals.length ? OBSTACLE_PARTNER[main] : main;
   const sub = goals.length ? 1 : 0;
-  goals.push(volume(lead, sub ? 0.9 : 1));
+  if (lead) goals.push(volume(lead, sub ? 0.9 : 1));
   if (main === 'home') goals.push(volume('rescue', 0.5));
   // festivaler: et mål til (litt mindre, siden begge må nås) – ikke når hindringen alt har et mål ved siden av
   if (festival && goals.length === 1) {
@@ -922,13 +1059,13 @@ export function tourLevel(n) {
   }
   level.rounds = R;
   // stjerner: God spiller vinner typisk rundt R·t·f/RATIO (tyngste mål); 3★ en runde før det, 2★ en runde etter
-  const med = Math.max(2, ...goals.filter(g => g.f).map(g => Math.ceil(R * t * g.f / TOUR_RATIO[g.type])));
+  const med = Math.max(2, ...goals.filter(g => g.f && g.type !== 'snow').map(g => Math.ceil(R * t * g.f / TOUR_RATIO[g.type])));
   for (const g of goals) delete g.f;
   level.goals = goals;
-  const lay = grid.map(row => row.join(' '));
+  const lay = grid.map((row, i) => row.map((tok, j) => tok + '*'.repeat(snowG[i][j])).join(' '));
   if (lay.some(row => /[^.\s]/.test(row))) level.layout = lay;
   const r3 = Math.max(1, Math.min(R - 2, med - 1 + ks)), r2 = Math.max(r3 + 1, Math.min(R - 1, med + 1 + ks));
-  level.starRounds = Array.isArray(srFix) ? srFix.slice() : [r2, r3];
+  level.starRounds = Array.isArray(srFix) ? srFix.slice() : main === 'snow' ? [R - 1, R - 2] : [r2, r3];
   const g0 = goals[0];
   level.intro = (festival ? 'Festival stop! ' : '') + TOUR_INTRO[g0.type](g0.color ?? 0) + (goals.length > 1 ? ' And there is more to do.' : '');
   return level;

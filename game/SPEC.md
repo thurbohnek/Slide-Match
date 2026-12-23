@@ -494,3 +494,80 @@ tourUnlocked(data)   tourNext(data)   isTourStopUnlocked(data, n)
   (helpers ≥ 0). `townStage(data)` = number of TOWN_STEPS ids built; `nextTownStep(data)` = first unbuilt old place
   with `at = spent + cost`. All other new fields default safely; invalid outfits/settings are dropped.
 - Tour stars do not count in `starsTotal` (hoods/chests unchanged); festival stops give a chest (`chestItems(n/5)`) once.
+
+
+## Pass 4 (English): Snow Day – snow, snowmen, chapter 11, Ice Rink, snowy Tour stops
+
+Levels 1–42, Tour stops 1–40 and the daily puzzle play **exactly** as before (fingerprinted before/after: all events,
+scores, final boards, hint/nearMiss/summarizeRound/goalProgress/masteryDone, finale and hammer for human & good bot;
+identical, ignoring the new zero-valued `snow`/`snowmen` summary fields). Only Tour stops that are now snowy changed.
+
+### Layout tokens
+- Suffix `*` / `**` on any non-void token = **snow** with 1 / 2 layers on that cell: `.*`, `2**`, `3s*`, `m*`, `z**`
+  (a bare `*` / `**` = `.` with snow). `#*` and `***` are errors. Snow belongs to the **cell** (like paint): it never
+  moves when a line slides or refills.
+- Mod `m` = **snowman** (`tile.snowman = 2` = hits left; `engine.SNOWMAN_HITS`). With or without a colour digit
+  (`m`, `3m`); its colour is cosmetic.
+
+### Rules
+- `state.snow` = N×N numbers (layers left, 0 = none), or `null` when the layout has no snow. `state.snowInit` = the
+  starting layers (never mutated). `cloneState` copies `snow`.
+- Whenever a figure is **removed** from a snowy cell (match, special, combo, hammer, finale, a guard walking off, a
+  snowman melting) one layer there is cleared. Figures that merely react (stubborn, umbrella pop, waking, crate)
+  are not removed, so the snow stays; a cell that becomes a new special keeps its figure (and its snow). Travellers
+  going home and figures leaving through doors do not clear snow.
+- **Snowman**: never matches, never locks a line, slides/refills/shuffles like a sleeper. It takes one **hit** per
+  resolve step from a removal on a 4-neighbour cell, a special/combo area covering it, or the hammer (at most one hit
+  per step, like crates). At 0 it **melts**: removed (not counted as rescued), its cell painted / cleared of one snow
+  layer, refilled. Conductor colour areas skip snowmen; the finale, startSpecial and rares never pick them.
+- Stats (only on levels with snow or snowmen; otherwise the keys are absent, so old stats objects are unchanged):
+  `stats.snow` = cells **fully** cleared (layers reached 0), `stats.snowLayers` = layers cleared, `stats.snowmen` =
+  snowmen melted, `stats.snowmanHits` = hits.
+
+### Goals
+`{type:'snow', n}` "Clear N snowy squares" (`have = stats.snow`; `n:'all'` = number of snowy cells in the layout) and
+`{type:'snowman', n}` "Melt N snowmen" (`have = stats.snowmen`; `n:'all'` = snowmen in the layout). Both resolved by
+`newGame` / `engine.resolveGoals(level)`.
+`hint` / `nearMiss` rank half-done work too (a first snowman hit = ½ snowman; one of two layers = ½ cell). Such a gain
+appears in `hint().gains` as `{type, color, n:0, partial:true}`; `nearMiss().gains` never contains partial entries.
+Hint reasons: "Clears 3 snowy squares", "Digs into the deep snow", "Melts a snowman" / "Melts 2 snowmen", "Thaws a
+snowman halfway", and "Two slides …"/"Sets up …" variants. nearMiss text for snow/snowman misses (when nothing else
+names it): "1 slide away from clearing 3 snowy squares" / "… melting a snowman" / "… thawing a snowman".
+`summarizeRound` → also `snow` (cells fully cleared this round) and `snowmen` (melted this round); always present.
+
+### Events
+```js
+{type:'snow', cells:[[r, c, layersLeft]…]}       // directly after the 'remove' (and its 'rare'/'paint') that caused it;
+                                                  // also after 'guard'(+paint) and after a melting 'snowman'(+paint)
+{type:'snowman', tileIds:[…], left:[…], cells:[[r,c]…]}   // hits this step; left[i] = hits left (0 = melted & gone)
+```
+Order inside a step: …, stubborn, umbrella, wake, crate, guard(+paint+snow), snowman(+paint+snow for the melted),
+specialCreated, score, fillStep… A melted snowman's cell is refilled like a guard's.
+
+### Content
+- `CHAPTERS[10]` = `{id: 11, name: 'Snow Day', intro, winter: true, story}` (Mayor Puff, Granny Knit, Tilly the
+  Builder; the story names the Ice Rink).
+- Levels 43–48 (all `winter: true`): 43 First Snow (snow, 2 slides), 44 Snowmen (snowman + rescue), 45 Deep Drifts
+  (two-layer snow), 46 Sledding Hill (void ring + snow + snowmen), 47 Snowball Fight (snowmen, sleepers, snow),
+  48 The Big Freeze (`hard`: deep snow, snowmen, guards, bank 1). New `teach` values `'snow' | 'snowman'`.
+  Calibrated (48 seeds): human 90/90/90/81/83 %, hard 48: 46 % (good bot 92 %); 3★ in 17–46 % of good-bot wins.
+- `level.winter: true` = purely cosmetic hint for the board (hats/earmuffs) and screens (winter theme).
+- Rares: no new rare; Lulu (skates) now also has `chapters: [11]`, so she can appear in Snow Day. Pools for levels
+  1–42 are unchanged.
+- store.js: new project `{id: 'rink', name: 'Ice Rink', cost: 700, chapter: 11, by: 'Tilly the Builder'}` (13 projects,
+  costs sum 4650). `tourUnlocked` is tied to level 42 (`TOUR_UNLOCK_LEVEL`), not to the last level, so the Tour stays
+  open for players who finished chapter 10. Level 43 unlocks when 42 has a star (as always).
+
+### Tour snow stops (from stop 41)
+`isTourSnowStop(n)`: from `TOUR_SNOW_FROM = 41`, one ordinary stop per block of 5 (position `block % 4`: 41, 47, 53,
+59, 61, …) and the "Snow Carnival" festival (every 10th block: 70, 120, …). Such a stop has `winter: true`, a winter
+place name, main goal `{type:'snow', n}` (n = snowy cells − 10 % slack), 1–2 snowmen (festival 3–4, plus a `snowman`
+goal), no void shape, no snow in the corners, two-layer snow only inside the edge, 5 rounds (festival 6), star rounds
+`[R−1, R−2]`. Tuned with `TOUR_SNOW` (bots, 24 seeds, stops 41–200): ordinary stops human ≈ 81 % on average
+(50–100 %), Snow Carnival ≈ 58 %. Stops 1–40 never have snow (checked in levels.verify.mjs and the tests).
+
+### Verify bots
+`visibleValue` counts snow under visible matches (1 per one-layer cell, ½ per deep cell, more for the last ones) and
+snowmen next to visible matches (220 for a melting hit, 130 for a first hit). `levels.verify.mjs` now expects 48 levels,
+checks snow/snowman goals against the layout, `winter` on chapter 11 / snowy levels, and Tour stops 1–160 (no snow
+before 41, `winter` ⇔ snow, valid & deterministic).

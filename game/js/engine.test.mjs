@@ -1421,8 +1421,8 @@ test('store: migrering av gammel lagring (by fra terskler, ingen progresjon tapt
   mem.set(S.KEY, '{broken'); assert.deepEqual(S.load(), S.defaults());
 });
 test('store: byen – tilgjengelige prosjekter (2–3), kapitler låser opp, build bruker hjelpere', () => {
-  assert.equal(S.PROJECTS.length, 12);
-  for (const p of S.PROJECTS) assert.ok(p.id && p.name && p.cost > 0 && p.desc && p.chapter >= 0 && p.chapter <= 10);
+  assert.equal(S.PROJECTS.length, 13);
+  for (const p of S.PROJECTS) assert.ok(p.id && p.name && p.cost > 0 && p.desc && p.chapter >= 0 && p.chapter <= 11);
   const d = S.defaults();
   let st = S.townState(d);
   assert.deepEqual(st.available.map(p => p.id), ['houses', 'bakery']); assert.equal(st.helpers, 0);
@@ -1440,6 +1440,8 @@ test('store: byen – tilgjengelige prosjekter (2–3), kapitler låser opp, bui
   // alle prosjekter i et fullført spill
   winAll(d, 10); d.totalRescued = 99999;
   for (let i = 0; i < 20; i++) { const a = S.townState(d).available[0]; if (a) S.build(d, a.id); }
+  assert.ok(!S.townState(d).done); assert.deepEqual(S.townState(d).locked.map(p => p.id), ['rink']);   // kapittel 11 mangler
+  winAll(d, 11); assert.ok(S.build(d, 'rink'));
   assert.ok(S.townState(d).done); assert.equal(S.townStage(d), 5); assert.equal(S.nextTownStep(d), null);
   // kostnadene følger omtrent hva man redder gjennom spillet
   const total = S.PROJECTS.reduce((a, p) => a + p.cost, 0); assert.ok(total >= 3000 && total <= 6000, String(total));
@@ -1474,6 +1476,163 @@ test('store: Tour – låses opp av bane 42, rekorder per stopp, kiste på festi
   assert.equal(S.recordTour(d, 5, 950, 3).chest, null);
   assert.equal(S.starsTotal(d), 1);                                  // Tour-stjerner teller ikke i bane-stjernene
   assert.deepEqual(S.recordMastery(d, 'tour-5', ['noUndo']), ['noUndo']); assert.deepEqual(d.tour.stops[5].mastery, ['noUndo']);
+});
+}
+
+// ======================================================================= pass 4: snø og snømenn
+console.log('pass 4: snow, snowmen, chapter 11');
+{
+const L = await import('./levels.js');
+const S = await import('./store.js');
+const snowLv = (layout, goals, extra = {}) => ({ id: 'sn', N: layout.length, C: 6, moves: 3, maxLen: 2, rounds: 5, seed: 7, goals, layout, ...extra });
+// 6×6 fyll uten treff med overlay; tokens kan ha snø
+const lay6 = (ovl = {}) => Array.from({ length: 6 }, (_, r) => Array.from({ length: 6 }, (_, c) => ovl[`${r},${c}`] ?? filler(r, c)).join(' '));
+test('snø: «*»/«**»-suffiks gir state.snow (lag per celle), null uten snø; token-varianter; feil på void', () => {
+  const s = E.newGame(snowLv(lay6({ '0,0': '0*', '1,1': '.**', '2,2': '*', '3,3': '1s*', '4,4': 'm**' }), [{ type: 'snow', n: 'all' }]));
+  assert.equal(s.snow[0][0], 1); assert.equal(s.snow[1][1], 2); assert.equal(s.snow[2][2], 1); assert.equal(s.snow[3][3], 1); assert.equal(s.snow[4][4], 2);
+  assert.equal(s.snow.flat().filter(x => x).length, 5);
+  assert.equal(s.grid[0][0].color, 0); assert.ok(s.grid[3][3].stubborn && s.grid[3][3].color === 1); assert.equal(s.grid[4][4].snowman, 2);
+  assert.equal(s.goals[0].n, 5);                                     // n:'all' = snødekte celler
+  assert.deepEqual(E.resolveGoals(snowLv(lay6({ '0,0': '0*', '5,5': '**', '2,3': 'm' }), [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 'all' }])).map(g => g.n), [2, 1]);
+  assert.deepEqual([s.stats.snow, s.stats.snowLayers, s.stats.snowmen, s.stats.snowmanHits], [0, 0, 0, 0]);
+  assert.equal(E.newGame(lvl()).snow, null); assert.ok(!('snow' in E.newGame(lvl()).stats));
+  assert.throws(() => E.newGame(snowLv(lay6({ '0,0': '#*' }), [{ type: 'score', n: 9 }])));
+  assert.throws(() => E.newGame(snowLv(lay6({ '0,0': '0***' }), [{ type: 'score', n: 9 }])));
+  const c = E.cloneState(s); c.snow[0][0] = 0; assert.equal(s.snow[0][0], 1);   // cloneState kopierer snøen
+});
+test('snø: treff tar ett lag (snow-hendelse rett etter remove), snøen flytter seg ikke med skyv; stats og mål', () => {
+  const s = E.newGame(snowLv(lay6({ '0,0': '0*', '0,1': '0**', '0,4': '1*', '1,2': '0*' }), [{ type: 'snow', n: 'all' }]));
+  assert.ok(E.applyShift(s, 'col', 2, -1));                         // rød fra (1,2) opp til (0,2): 0 0 0
+  assert.equal(s.snow[1][2], 1); assert.equal(s.snow[0][2], 0);      // snøen ble liggende i cella
+  const res = E.resolveRound(s), ev = res.events;
+  const ri = ev.findIndex(e => e.type === 'remove'), si = ev.findIndex(e => e.type === 'snow');
+  assert.ok(ri >= 0 && si > ri && ev.slice(ri + 1, si).every(e => e.type === 'rare' || e.type === 'paint'));
+  assert.deepEqual(ev[si].cells.sort(), [[0, 0, 0], [0, 1, 1]]);
+  assert.equal(s.snow[0][0], 0); assert.equal(s.snow[0][1], 1);
+  assert.equal(s.stats.snow, 1); assert.equal(s.stats.snowLayers, 2);
+  assert.deepEqual(E.goalProgress(s).map(g => [g.have, g.n]), [[1, 4]]);
+  const sum = E.summarizeRound(res, null, null); assert.equal(sum.snow, 1);
+});
+test('snø: hammer og spesialeffekter rydder også; vakt som går, rydder cella si', () => {
+  let s = E.newGame(snowLv(lay6({ '2,2': '1**' }), [{ type: 'snow', n: 'all' }]));
+  const r1 = E.useHammer(s, 2, 2);
+  assert.ok(r1.events.some(e => e.type === 'snow' && e.cells[0][0] === 2 && e.cells[0][2] === 1)); assert.equal(s.snow[2][2], 1);
+  s = E.newGame(snowLv(lay6({ '2,2': '1B', '5,2': '4*', '0,2': '3**' }), [{ type: 'snow', n: 'all' }]));
+  const rb = E.useHammer(s, 2, 2);                                  // bæreren tar hele kolonne 2
+  const ai = rb.events.findIndex(e => e.type === 'activate'), sb = rb.events.findIndex(e => e.type === 'snow');
+  assert.ok(ai >= 0 && sb > ai); assert.equal(s.snow[5][2], 0); assert.equal(s.snow[0][2], 1);
+  s = E.newGame(snowLv(lay6({ '2,2': 'g*' }), [{ type: 'snow', n: 'all' }]));
+  const r2 = E.useHammer(s, 2, 2);
+  const gi = r2.events.findIndex(e => e.type === 'guard'), sn = r2.events.findIndex(e => e.type === 'snow');
+  assert.ok(gi >= 0 && sn > gi); assert.equal(s.snow[2][2], 0); assert.equal(s.stats.snow, 1);
+});
+test('snømann: aldri med i treff, låser ingenting, 2 treff inntil (ett per steg) → smelter, fylles på', () => {
+  const s = E.newGame(snowLv(lay6({ '1,1': 'm', '0,0': '0', '0,1': '0', '1,2': '0' }), [{ type: 'snowman', n: 1 }]));
+  const m = s.grid[1][1];
+  assert.equal(m.snowman, 2); assert.ok(E.canShift(s, 'row', 1) && E.canShift(s, 'col', 1));
+  assert.ok(!E.analyze(s.grid).groups.some(g => g.cells.some(([r, c]) => r === 1 && c === 1)));
+  assert.ok(E.applyShift(s, 'col', 2, -1));
+  const res = E.resolveRound(s);
+  const sm = res.events.filter(e => e.type === 'snowman');
+  assert.ok(sm.length >= 1); assert.deepEqual(sm[0].tileIds, [m.id]); assert.deepEqual(sm[0].left, [1]); assert.deepEqual(sm[0].cells, [[1, 1]]);
+  assert.equal(s.stats.snowmanHits >= 1, true);
+  // andre treff: hammer
+  const where = () => { for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) if (s.grid[r][c]?.id === m.id) return [r, c]; return null; };
+  if (s.stats.snowmen === 0) {
+    const [r, c] = where(); const h = E.useHammer(s, r, c);
+    const e = h.events.find(x => x.type === 'snowman'); assert.deepEqual(e.left, [0]);
+    assert.equal(where(), null); assert.ok(full(s)); assert.ok(h.events.some(x => x.type === 'fillStep'));
+  }
+  assert.equal(s.stats.snowmen, 1); assert.equal(E.goalProgress(s)[0].have, 1); assert.equal(s.stats.removedByColor.reduce((a, b) => a + b, 0) > 0, true);
+});
+test('snømann: spesialområde treffer, dirigent hopper over, finale/stokk om/startSpecial velger den aldri', () => {
+  let s = E.newGame(snowLv(lay6({ '2,2': '3m', '2,3': '3m' }), [{ type: 'snowman', n: 2 }]));
+  const r = E.useHammer(s, 2, 0);                                   // vanlig figur: snømennene står (ikke nabo-effekt fra hammer)
+  assert.ok(!r.events.some(e => e.type === 'snowman' && e.left.includes(0)));
+  s = E.newGame(snowLv(lay6({ '2,2': '3m', '0,0': '3D' }), [{ type: 'snowman', n: 1 }]));
+  const r2 = E.useHammer(s, 0, 0);                                  // dirigent i farge 3: snømann i farge 3 er ikke med
+  const act = r2.events.find(e => e.type === 'activate');
+  assert.ok(act && !act.cells.some(([a, b]) => a === 2 && b === 2));
+  s = E.newGame(snowLv(lay6({ '2,2': '1m', '2,0': '1C' }), [{ type: 'snowman', n: 1 }]));
+  const r3 = E.useHammer(s, 2, 0);                                  // sirkus (5×5) treffer snømannen én gang
+  assert.deepEqual(r3.events.find(e => e.type === 'snowman')?.left, [1]);
+  for (let seed = 1; seed < 15; seed++) {
+    const lv = { ...snowLv(lay6({ '1,1': 'm', '2,4': 'm', '4,2': 'm' }), [{ type: 'score', n: 1e9 }]), seed, layout: lay6({ '1,1': 'm', '2,4': 'm', '4,2': 'm' }).map(row => row.replace(/[0-9]/g, '.')) };
+    const g = E.newGame(lv, { startSpecial: 'bearer' });
+    assert.ok(g.grid.flat().every(t => !(t.snowman && t.kind !== 'normal')));
+    g.won = true; g.round = 2; const f = E.finale(g);
+    assert.ok(f.events.filter(e => e.type === 'finale').every(e => e.specials.every(p => !(p.r === 1 && p.c === 1) || !g.grid[1][1]?.snowman)));
+  }
+});
+test('snø/snømenn: hint og nearMiss ser halve jobber; reason-tekster; summarizeRound teller', () => {
+  const s = E.newGame(snowLv(lay6({ '0,0': '0', '0,1': '0', '1,2': '0', '1,1': 'm' }), [{ type: 'snowman', n: 1 }]));
+  const h = E.hint(s);
+  assert.ok(h && h.gains[0]?.type === 'snowman', JSON.stringify(h));
+  assert.match(h.reason, /snowman/i);
+  const s2 = E.newGame(snowLv(lay6({ '0,0': '0**', '0,1': '0**', '1,2': '0' }), [{ type: 'snow', n: 'all' }]));
+  const h2 = E.hint(s2);
+  assert.ok(h2 && h2.gains[0]?.type === 'snow' && h2.gains[0].partial, JSON.stringify(h2));
+  assert.match(h2.reason, /snow/i);
+  const s3 = E.newGame(snowLv(lay6({ '0,0': '0*', '0,1': '0*', '1,2': '0' }), [{ type: 'snow', n: 'all' }]));
+  const h3 = E.hint(s3); assert.match(h3.reason, /^(Clears|Two slides clear) 2 snowy squares$/);
+  // nearMiss: Done uten skyv → glippen gjelder snømålet
+  const nm = E.nearMiss(s3);
+  assert.ok(nm && nm.goal === 'snow' && /snowy square/.test(nm.text) && nm.gains.every(g => !g.partial), JSON.stringify(nm));
+  const b = E.cloneState(s3); E.applyShift(s3, h3.axis, h3.idx, h3.steps);
+  if (h3.followUp) E.applyShift(s3, h3.followUp.axis, h3.followUp.idx, h3.followUp.steps);
+  const res = E.resolveRound(s3);
+  const sum = E.summarizeRound(res, b, s3);
+  assert.equal(sum.snow, 2); assert.deepEqual(sum.gains, [{ type: 'snow', color: undefined, n: 2 }]);
+});
+test('snø/snømenn: deterministisk; cloneState/angre; brettet fullt og uten treff etter mange runder', () => {
+  const lv = { id: 'w', N: 7, C: 5, moves: 3, maxLen: 2, rounds: 30, seed: 5, goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 'all' }],
+    layout: ['. . . . . . .', '. m .* .* .* m .', '. .** .** .* .* .* .', '. .* . m . .* .', '. .* .* .* .** .* .', '. m .* .* .* m .', '. . . . . . .'] };
+  const run = () => {
+    const s = E.newGame(lv), rnd = E.createRng(3), out = [];
+    for (let k = 0; k < 12 && !s.over; k++) {
+      for (let m = 0; m < 3; m++) { const ax = rnd.int(2) ? 'row' : 'col'; E.applyShift(s, ax, rnd.int(7), rnd.int(2) ? 1 : -1); }
+      const res = E.resolveRound(s); out.push(res.events);
+      assert.ok(full(s) && noMatches(s));
+      assert.ok(s.snow.flat().every(x => x >= 0 && x <= 2));
+      assert.equal(s.stats.snow, s.snowInit.flat().filter((x, i) => x > 0 && s.snow.flat()[i] === 0).length);
+      assert.equal(s.stats.snowmen, 5 - s.grid.flat().filter(t => t.snowman).length);
+    }
+    return { out, s };
+  };
+  const a = run(), b = run();
+  assert.deepEqual(a.out, b.out);
+  assert.ok(a.s.stats.snowLayers > 0 && a.s.stats.snowmanHits > 0);
+  const s = E.newGame(lv); const w0 = JSON.stringify(s.snow); E.applyShift(s, 'row', 0, 1); E.undo(s); assert.equal(JSON.stringify(s.snow), w0);
+});
+test('kapittel 11: seks vinterbaner 43–48, siste hard, snø/snømann-mål, historie og prosjekt', () => {
+  const ch = L.LEVELS.filter(l => l.chapter === 11);
+  assert.deepEqual(ch.map(l => l.id), [43, 44, 45, 46, 47, 48]);
+  assert.ok(ch.every(l => l.winter === true)); assert.ok(ch[5].hard && ch.slice(0, 5).every(l => !l.hard));
+  assert.ok(L.LEVELS.filter(l => l.chapter <= 10).every(l => !l.winter));
+  assert.ok(ch.some(l => l.goals.some(g => g.type === 'snow')) && ch.some(l => l.goals.some(g => g.type === 'snowman')));
+  const c11 = L.CHAPTERS.find(c => c.id === 11);
+  assert.equal(c11.name, 'Snow Day'); assert.ok(c11.story.length >= 2 && c11.story.every(x => L.TOWNSFOLK.includes(x.who)));
+  assert.ok(c11.story.some(x => /Ice Rink/.test(x.text)));
+  assert.equal(S.PROJECTS.find(p => p.chapter === 11)?.name, 'Ice Rink');
+  for (const l of ch) { const s = E.newGame(l); assert.ok(noMatches(s)); assert.equal(E.masteryFor ? 0 : 0, 0); assert.equal(L.masteryFor(l).length, 3); }
+  // sjeldne: Lulu kan dukke opp i kapittel 11 (ny pool-oppføring), ingen ny sjelden
+  assert.equal(L.RARES.length, 12); assert.ok(E.rarePoolFor(ch[0]).includes('lulu'));
+  assert.ok(!E.rarePoolFor(L.LEVELS.find(l => l.id === 40)).includes('lulu'));
+});
+test('Tour: snø-stopp først fra stopp 41 (winter, snow-mål), 1–40 uten snø; Touren låses fortsatt opp av bane 42', () => {
+  for (let n = 1; n <= 40; n++) { const l = L.tourLevel(n); assert.ok(!l.winter && !(l.layout ?? []).some(r => /\*|m/.test(r)) && !l.goals.some(g => g.type === 'snow')); }
+  const snowy = []; for (let n = 41; n <= 100; n++) if (L.isTourSnowStop(n)) snowy.push(n);
+  assert.ok(snowy[0] === 41 && snowy.length >= 10, snowy.join());
+  for (const n of snowy) {
+    const l = L.tourLevel(n), s = E.newGame(l);
+    assert.ok(l.winter && l.goals[0].type === 'snow' && s.snow && l.goals[0].n <= s.snow.flat().filter(x => x).length);
+    assert.ok(noMatches(s)); assert.equal(JSON.stringify(L.tourLevel(n)), JSON.stringify(l));
+    assert.ok(l.starRounds[1] < l.starRounds[0] && l.starRounds[0] <= l.rounds);
+  }
+  assert.ok(L.tourLevel(70).festival && L.tourLevel(70).goals.some(g => g.type === 'snowman'));
+  const d = S.defaults(); d.levels[42] = { stars: 1, best: 1 }; assert.ok(S.tourUnlocked(d));
+  const d2 = S.defaults(); d2.levels[48] = { stars: 1, best: 1 }; assert.ok(!S.tourUnlocked(d2));
+  assert.ok(S.isLevelUnlocked(d, L.LEVELS, 43) && !S.isLevelUnlocked(d, L.LEVELS, 44)); assert.equal(S.nextLevelId(d, L.LEVELS), 1);
 });
 }
 console.log(`\n${passed} ok, ${failed} feil`);

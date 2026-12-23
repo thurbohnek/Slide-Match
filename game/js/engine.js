@@ -2,6 +2,7 @@
 // Algoritmene for treff, kvadrater, kjeder og påfyll (nærmeste kant, ett steg om gangen) er hentet fra prototypen.
 // Pass 3: sjeldne figurer (egen RNG-strøm `rareRng`), mestringsstatistikk, masteryDone, startSpecial (egen RNG-strøm).
 // Hovedstrømmen (`rng`, `rngIncoming`) er urørt, så bane 1–42 spilles nøyaktig som før.
+// Pass 4: snø (state.snow, lag per celle) og snømann (tile.snowman = treff igjen). Uten snø/snømenn er alt som før.
 import { RARES, masteryFor } from './levels.js';
 
 export const SPECIAL_NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus' };
@@ -96,8 +97,8 @@ function rollRares(state, spawned) {
   }
 }
 
-// Brikker som aldri er med i treff: sovende, kasser, vakter (guard) og reisende (home)
-const unmatchable = t => !!(t.sleep || t.crate || t.guard || t.home);
+// Brikker som aldri er med i treff: sovende, kasser, vakter (guard), reisende (home) og snømenn
+const unmatchable = t => !!(t.sleep || t.crate || t.guard || t.home || t.snowman);
 // Fargegrid for treff: tomme, void, sovende, kasser, vakter og reisende er «hull» (kan ikke være med i treff)
 function matchColors(g) {
   return g.map(row => row.map(t => {
@@ -142,6 +143,21 @@ function pushRemove(state, events, cells, tileIds, reason) {
     if (t?.rare) { (state.stats.rares ||= []).push(t.rare); events.push({ type: 'rare', tileId: t.id, rare: t.rare }); }
   }
   paintCells(state, events, cells);
+  snowCells(state, events, cells);
+}
+// snø: en figur som fjernes fra en snødekt celle, tar ett lag der. {type:'snow', cells:[[r,c,lagIgjen]…]}
+// stats.snow = celler som er helt ryddet (lag 0), stats.snowLayers = lag ryddet i alt.
+function snowCells(state, events, cells) {
+  const W = state.snow; if (!W) return;
+  const out = [];
+  for (const [r, c] of cells) {
+    if (!(W[r]?.[c] > 0)) continue;
+    const left = --W[r][c];
+    out.push([r, c, left]);
+    state.stats.snowLayers = (state.stats.snowLayers | 0) + 1;
+    if (!left) state.stats.snow = (state.stats.snow | 0) + 1;
+  }
+  if (out.length) events.push({ type: 'snow', cells: out });
 }
 function paintCells(state, events, cells) {
   const P = state.paint; if (!P) return;
@@ -254,8 +270,9 @@ export function analyze(grid) {
 }
 
 // ---------------------------------------------------------------- nytt spill
-const MODS = { z: 'sleep', s: 'stubborn', k: 'crate', u: 'umbrella', g: 'guard', h: 'home', B: 'bearer', D: 'conductor', A: 'acrobat', C: 'circus' };
+const MODS = { z: 'sleep', s: 'stubborn', k: 'crate', u: 'umbrella', g: 'guard', h: 'home', m: 'snowman', B: 'bearer', D: 'conductor', A: 'acrobat', C: 'circus' };
 const FLAG_MODS = new Set(['sleep', 'stubborn', 'crate', 'umbrella', 'guard', 'home']);
+export const SNOWMAN_HITS = 2;
 const VOID = { void: true };
 
 // Token: fargesiffer + valgfri modifikator ("2", "1z", "3h"); bare modifikator ("u", "g", "h") = tilfeldig farge;
@@ -263,23 +280,45 @@ const VOID = { void: true };
 function parseToken(tok, C) {
   if (tok === '.' || tok === '' || tok == null) return null;
   if (tok === '#') return VOID;
-  const m = /^([0-9]?)([zskugBDACh]?)$/.exec(tok);
+  const m = /^([0-9]?)([zskugBDAChm]?)$/.exec(tok);
   if (!m || !tok) throw new Error(`Invalid layout token "${tok}"`);
   const color = m[1] === '' ? null : +m[1];
   if (color != null && color >= C) throw new Error(`Layout color ${color} does not exist (C=${C})`);
   const t = { color, kind: 'normal' };
   const mod = MODS[m[2]];
   if (FLAG_MODS.has(mod)) t[mod] = true;
+  else if (mod === 'snowman') t.snowman = SNOWMAN_HITS;
   else if (mod) { if (color == null) throw new Error(`Special "${tok}" needs a color`); t.kind = mod; }
   return t;
 }
 
-// Målene slik spillet bruker dem: paint med n:'all' blir antall spillbare celler.
+// Snø-suffiks på et token: "2*" = ett lag, ".**" / "**" = to lag. -> [token uten snø, lag]
+function splitSnow(tok) {
+  const m = /^(.*?)(\*{1,2})$/.exec(String(tok ?? ''));
+  if (!m) return [tok, 0];
+  if (m[1] === '#') throw new Error(`Snow on a void cell "${tok}"`);
+  return [m[1] === '' ? '.' : m[1], m[2].length];
+}
+// Målene slik spillet bruker dem: paint med n:'all' blir antall spillbare celler; snow med n:'all' antall snødekte
+// celler; snowman med n:'all' antall snømenn i layouten.
 export function resolveGoals(level) {
   const N = level.N | 0;
-  let cells = N * N;
-  if (level.layout) { cells = 0; for (const row of level.layout) for (const tok of String(row).trim().split(/\s+/)) if (tok !== '#') cells++; }
-  return (level.goals ?? []).map(g => (g.type === 'paint' && g.n === 'all' ? { ...g, n: cells } : { ...g }));
+  let cells = N * N, snowy = 0, men = 0;
+  if (level.layout) {
+    cells = 0;
+    for (const row of level.layout) for (const tok of String(row).trim().split(/\s+/)) {
+      if (tok !== '#') cells++;
+      if (/\*$/.test(tok)) snowy++;
+      if (/^[0-9]?m\**$/.test(tok)) men++;
+    }
+  }
+  return (level.goals ?? []).map(g => {
+    if (g.n !== 'all') return { ...g };
+    if (g.type === 'paint') return { ...g, n: cells };
+    if (g.type === 'snow') return { ...g, n: snowy };
+    if (g.type === 'snowman') return { ...g, n: men };
+    return { ...g };
+  });
 }
 
 // Gir fargen v i (r,c) et treff med cellene som allerede er kjent?
@@ -328,12 +367,15 @@ export function newGame(level, opts = {}) {
   const lay = level.layout;
   if (lay && lay.length !== N) throw new Error(`layout must have ${N} rows`);
   const g = state.grid;
+  let snow = null;
   for (let r = 0; r < N; r++) {
     const toks = lay ? String(lay[r]).trim().split(/\s+/) : [];
     if (lay && toks.length !== N) throw new Error(`layout row ${r} must have ${N} tokens`);
     g.push([]);
     for (let c = 0; c < N; c++) {
-      const t = lay ? parseToken(toks[c], C) : null;
+      const [tok, layers] = lay ? splitSnow(toks[c]) : ['.', 0];
+      if (layers) { snow ||= Array.from({ length: N }, () => Array(N).fill(0)); snow[r][c] = layers; }
+      const t = lay ? parseToken(tok, C) : null;
       if (t === VOID) { state.void[r][c] = true; state.hasVoid = true; g[r].push(null); continue; }
       g[r].push(t ? { id: 0, ...t } : null);
     }
@@ -352,6 +394,9 @@ export function newGame(level, opts = {}) {
   }
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) g[r][c].id = state.nextId++;
   if (state.goals.some(gl => gl.type === 'paint')) state.paint = Array.from({ length: N }, () => Array(N).fill(false));
+  // snø (pass 4): state.snow = N×N lag (0 = ingen), null uten snø; snowInit = lagene ved start (endres aldri)
+  state.snow = snow; state.snowInit = snow ? snow.map(row => row.slice()) : null;
+  if (snow || g.some(row => row.some(t => t?.snowman))) { state.stats.snow = 0; state.stats.snowLayers = 0; state.stats.snowmen = 0; state.stats.snowmanHits = 0; }
   // reisende som kan komme inn med påfyllet: level.travellers = {max: høyst så mange på brettet, total: i alt}
   if (level.travellers) {
     const onBoard = g.flat().filter(t => t?.home).length;
@@ -394,6 +439,7 @@ export function cloneState(state) {
     log: state.log.map(l => ({ ...l })),
     void: state.void ? state.void.map(row => row.slice()) : state.void,
     paint: state.paint ? state.paint.map(row => row.slice()) : null,
+    snow: state.snow ? state.snow.map(row => row.slice()) : state.snow,
     travellers: state.travellers ? { ...state.travellers } : state.travellers,
   };
 }
@@ -604,7 +650,7 @@ function specialArea(state, kind, r, c, color) {
     if (kind === 'bearer') hit = cc === c;
     else if (kind === 'acrobat') hit = rr === r;
     else if (kind === 'circus') hit = Math.abs(rr - r) <= 2 && Math.abs(cc - c) <= 2;
-    else if (kind === 'conductor') { const t = state.grid[rr][cc]; hit = !!t && t.color === color && !t.guard && !t.home; }
+    else if (kind === 'conductor') { const t = state.grid[rr][cc]; hit = !!t && t.color === color && !t.guard && !t.home && !t.snowman; }
     if (hit && !(rr === r && cc === c)) out.push([rr, cc]);
   }
   return out;
@@ -646,6 +692,7 @@ function fireQueue(state, queue, ctx) {
     if (t.sleep) { ctx.wakeSet.add(t); return; }
     if (t.crate) { ctx.crateSet.add(t); return; }
     if (t.guard) { ctx.guardSet.add(t); return; }
+    if (t.snowman) { ctx.snowmanSet.add(t); return; }
     if (t.stubborn) { ctx.stubbornHit.push(t); return; }
     if (t.umbrella) { ctx.umbrellaHit.push(t); return; }
     if (t.kind !== 'normal') { queue.push({ r: rr, c: cc, tile: t, chained: true, group: -1 }); triggers.push(t.id); return; }
@@ -685,7 +732,7 @@ function fireQueue(state, queue, ctx) {
         for (let rr = 0; rr < N; rr++) for (let cc = 0; cc < N; cc++) {
           const t = g[rr][cc];
           if (!t || claimed.has(idx(rr, cc)) || t.color !== cond.color) continue;
-          if (t.sleep || t.crate || t.stubborn || t.guard || t.home || t.umbrella) continue;
+          if (t.sleep || t.crate || t.stubborn || t.guard || t.home || t.umbrella || t.snowman) continue;
           mine.push([rr, cc]);
         }
         mine.sort((a, b) => (Math.abs(a[0] - r) + Math.abs(a[1] - c)) - (Math.abs(b[0] - r) + Math.abs(b[1] - c)) || a[0] - b[0] || a[1] - b[1]);
@@ -730,7 +777,7 @@ function fireQueue(state, queue, ctx) {
 // naboer til fjernede: sovende våkner, kasser knuses; så hendelsene for hindringene, og cellene tømmes
 function settle(state, ctx, created = []) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
-  const { events, removedAll, wakeSet, crateSet, stubbornHit, umbrellaHit, guardSet } = ctx;
+  const { events, removedAll, wakeSet, crateSet, stubbornHit, umbrellaHit, guardSet, snowmanSet } = ctx;
   const removedKeys = new Set(removedAll.map(([r, c]) => idx(r, c)));
   if (!ctx.noNeighbours) for (const [r, c] of removedAll) for (const [dr, dc] of DIRS4) {
     const rr = r + dr, cc = c + dc; if (!inside(N, rr, cc) || removedKeys.has(idx(rr, cc))) continue;
@@ -738,6 +785,7 @@ function settle(state, ctx, created = []) {
     if (t.sleep) wakeSet.add(t);
     if (t.crate) crateSet.add(t);
     if (t.guard) guardSet.add(t);
+    if (t.snowman) snowmanSet.add(t);
   }
   if (stubbornHit.length) { for (const t of stubbornHit) t.stubborn = false; events.push({ type: 'stubborn', tileIds: stubbornHit.map(t => t.id) }); }
   if (umbrellaHit.length) { for (const t of umbrellaHit) t.umbrella = false; state.stats.umbrellas += umbrellaHit.length; events.push({ type: 'umbrella', tileIds: umbrellaHit.map(t => t.id) }); }
@@ -751,6 +799,18 @@ function settle(state, ctx, created = []) {
     events.push({ type: 'guard', tileIds: cells.map(([r, c]) => g[r][c].id), cells: cells.map(x => x.slice()) });
     for (const [r, c] of cells) g[r][c] = null;
     paintCells(state, events, cells);
+    snowCells(state, events, cells);
+  }
+  if (snowmanSet.size) {
+    // snømenn: ett treff per steg; ved 0 smelter de (fjernes, ikke «reddet»), cellen males/ryddes for snø og fylles på
+    const hit = [], melted = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && snowmanSet.has(t)) hit.push([r, c, t]); }
+    for (const [r, c, t] of hit) { t.snowman = Math.max(0, (t.snowman | 0) - 1); if (!t.snowman) melted.push([r, c]); }
+    state.stats.snowmanHits = (state.stats.snowmanHits | 0) + hit.length;
+    state.stats.snowmen = (state.stats.snowmen | 0) + melted.length;
+    events.push({ type: 'snowman', tileIds: hit.map(x => x[2].id), left: hit.map(x => x[2].snowman), cells: hit.map(([r, c]) => [r, c]) });
+    for (const [r, c] of melted) g[r][c] = null;
+    if (melted.length) { paintCells(state, events, melted); snowCells(state, events, melted); }
   }
   for (const sp of created) {
     g[sp.r][sp.c].kind = sp.kind; state.stats.specials++;
@@ -760,7 +820,7 @@ function settle(state, ctx, created = []) {
   for (const [r, c] of removedAll) { if (!g[r][c]) continue; state.stats.removedByColor[g[r][c].color]++; g[r][c] = null; }
 }
 const newCtx = (events, casc, o = {}) => ({ casc, events, claimed: new Set(), removedAll: [], wakeSet: new Set(), crateSet: new Set(), stubbornHit: [],
-  umbrellaHit: [], guardSet: new Set(), combos: true, ptsTile: SPECIAL_PTS, ...o });
+  umbrellaHit: [], guardSet: new Set(), snowmanSet: new Set(), combos: true, ptsTile: SPECIAL_PTS, ...o });
 
 // ---------------------------------------------------------------- runden
 // Treff → fjern → spesialer → påfyll, gjentatt til brettet ikke har flere treff. Brukes av runden, Festparaden og hammeren,
@@ -903,7 +963,7 @@ export function finale(state) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
   const rng = createRng((state.rng.s ^ 0x5eedfe57) >>> 0);
   const free = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && t.kind === 'normal' && !t.sleep && !t.crate && !t.stubborn && !t.guard && !t.home && !t.umbrella) free.push([r, c]); }
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && t.kind === 'normal' && !t.sleep && !t.crate && !t.stubborn && !t.guard && !t.home && !t.umbrella && !t.snowman) free.push([r, c]); }
   for (let i = free.length - 1; i > 0; i--) { const j = rng.int(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
   const picks = free.slice(0, K).map(([r, c]) => {
     const x = rng.next();
@@ -949,7 +1009,7 @@ export function addMove(state) {
   return true;
 }
 // Hammer: vanlig figur fjernes (reddet, ingen poeng); spesial går av; sovende vekkes, kasse knuses, sta mister sta-heten,
-// paraplyen spretter, vakten går. Void og reisende kan ikke velges (null).
+// paraplyen spretter, vakten går, snømannen får ett treff. Void og reisende kan ikke velges (null).
 export function useHammer(state, r, c) {
   if (!canUseBooster(state, 'hammer') || !inside(state.N, r, c)) return null;
   const g = state.grid, t = g[r][c]; if (!t || t.home) return null;     // void/tomt eller reisende: ikke et mål
@@ -958,6 +1018,7 @@ export function useHammer(state, r, c) {
   let pts = 0;
   if (t.crate) ctx.crateSet.add(t);
   else if (t.guard) ctx.guardSet.add(t);
+  else if (t.snowman) ctx.snowmanSet.add(t);
   else if (t.sleep) ctx.wakeSet.add(t);
   else if (t.stubborn) ctx.stubbornHit.push(t);
   else if (t.umbrella) ctx.umbrellaHit.push(t);
@@ -1064,6 +1125,8 @@ export function goalProgress(state) {
       case 'home': have = st.home | 0; break;
       case 'guard': have = st.guards | 0; break;
       case 'umbrella': have = st.umbrellas | 0; break;
+      case 'snow': have = st.snow | 0; break;
+      case 'snowman': have = st.snowmen | 0; break;
     }
     return { ...gl, have, done: have >= gl.n };
   });
@@ -1114,13 +1177,37 @@ function roundFeatures(res) {
 // Måle-hjelp: hvor mye en tilstand `st` flytter målene som ikke var nådd (open) forbi basen (baseState).
 // score = sum over mål av andelen av det som manglet (0..1 per mål); gains = [{type, color, n}].
 const goalKey = g => g.type + ':' + (g.color ?? '');
+// Finere fremdrift for snø/snømenn (pass 4), så hint og «så nær» ser halve jobber: et snømann-treff er et halvt mål,
+// ett av to snølag en halv celle. Alle andre mål: `have` som før.
+function fineHave(st, g, have) {
+  if (g.type === 'snowman') return Math.max(have, (st.stats.snowmanHits | 0) / SNOWMAN_HITS);
+  if (g.type === 'snow' && st.snow && st.snowInit) {
+    let f = 0;
+    for (let r = 0; r < st.N; r++) for (let c = 0; c < st.N; c++) { const i = st.snowInit[r][c]; if (i > 0) f += (i - st.snow[r][c]) / i; }
+    return Math.max(have, f);
+  }
+  return have;
+}
+const FINE_TYPES = new Set(['snow', 'snowman']);
 function goalGainer(open, baseState) {
-  const baseHave = new Map(goalProgress(baseState).map(g => [goalKey(g), g.have]));
+  const fine = open.some(g => FINE_TYPES.has(g.type));
+  const haves = st => new Map(goalProgress(st).map(g => [goalKey(g), fine && FINE_TYPES.has(g.type) ? [g.have, fineHave(st, g, g.have)] : g.have]));
+  const baseHave = haves(baseState);
   return st => {
     let score = 0; const gains = [];
-    const prog = new Map(goalProgress(st).map(g => [goalKey(g), g.have]));
+    const prog = haves(st);
     for (const g of open) {
-      const k = goalKey(g), b = baseHave.get(k) ?? 0, need = Math.max(1, g.n - b);
+      const k = goalKey(g);
+      if (fine && FINE_TYPES.has(g.type)) {
+        const [b, bf] = baseHave.get(k) ?? [0, 0], [p, pf] = prog.get(k) ?? [0, 0], need = Math.max(1, g.n - bf);
+        const d = Math.min(pf, g.n) - Math.min(bf, g.n), dn = Math.min(p, g.n) - Math.min(b, g.n);
+        if (d > 1e-9) {
+          score += Math.min(d, need) / need;
+          gains.push(dn > 0 ? { type: g.type, color: g.color, n: dn } : { type: g.type, color: g.color, n: 0, partial: true });
+        }
+        continue;
+      }
+      const b = baseHave.get(k) ?? 0, need = Math.max(1, g.n - b);
       const d = Math.min((prog.get(k) ?? 0), g.n) - Math.min(b, g.n);
       if (d > 0) { score += Math.min(d, need) / need; gains.push({ type: g.type, color: g.color, n: d }); }
     }
@@ -1181,13 +1268,19 @@ export function nearMiss(stateBeforeResolve) {
   // strukturert for UI: kind, runden det gjaldt, og om glippen gjelder et mål som ikke er nådd (goal = måltypen)
   const openTypes = open.map(g => g.type);
   const goalType = { chain: 'chain', special: 'special', square: 'square', points: 'score', combo: 'score' }[kind];
-  const out = { text, delta, shift: best.shift, kind, round: s0.round, goalScore: best.gg.score, gains: best.gg.gains };
+  const out = { text, delta, shift: best.shift, kind, round: s0.round, goalScore: best.gg.score, gains: best.gg.gains.filter(g => !g.partial) };
   if (kind === 'chain') out.chain = best.f.chain;
   if (kind === 'special') out.special = newSpecial;
   if (kind === 'square') out.size = best.f.sq;
   if (kind === 'combo') out.cascade = best.f.casc;
   if (best.gg.gains.length) out.goal = best.gg.gains[0].type;
   else if (openTypes.includes(goalType)) out.goal = goalType;
+  if (kind === 'points' && best.gg.gains.some(g => FINE_TYPES.has(g.type))) {
+    // snø/snømann: si hva glippen hadde gjort for målet
+    const g = best.gg.gains[0];
+    out.text = g.type === 'snowman' ? (g.n > 0 ? `1 slide away from melting ${g.n === 1 ? 'a snowman' : g.n + ' snowmen'}` : '1 slide away from thawing a snowman')
+      : (g.n > 0 ? `1 slide away from clearing ${plural(g.n, 'snowy square', 'snowy squares')}` : '1 slide away from clearing deep snow');
+  }
   return out;
 }
 
@@ -1217,6 +1310,10 @@ function hintReason(gains, f, delta, setup) {
       case 'umbrella': return setup ? 'Sets up an umbrella pop for your next slide' : `Pops ${plural(g.n, 'umbrella', 'umbrellas')}`;
       case 'paint': return setup ? `Two slides chalk ${g.n} tiles` : `Chalks ${plural(g.n, 'tile', 'tiles')}`;
       case 'home': return setup ? 'Brings a traveller closer to home' : g.n > 1 ? `Brings ${g.n} travellers home` : 'Brings a traveller home';
+      case 'snow': if (g.partial) return setup ? 'Two slides dig into the deep snow' : 'Digs into the deep snow';
+        return setup ? `Two slides clear ${plural(g.n, 'snowy square', 'snowy squares')}` : `Clears ${plural(g.n, 'snowy square', 'snowy squares')}`;
+      case 'snowman': if (g.partial) return setup ? 'Sets up a snowman thaw for your next slide' : 'Thaws a snowman halfway';
+        return setup ? `Two slides melt ${g.n > 1 ? g.n + ' snowmen' : 'a snowman'}` : g.n > 1 ? `Melts ${g.n} snowmen` : 'Melts a snowman';
       case 'score': what = null; break;
     }
     if (what) return setup ? `Sets up ${what} for your next slide` : `Makes ${what}`;
@@ -1258,9 +1355,11 @@ export function hint(state) {
 // res = resolveRound(...)-resultatet, before = cloneState før resolveRound, after = tilstanden etter.
 // gains = fremdrift i runden for mål som ikke var nådd før runden (n = økning i `have`, ikke over målet).
 export function summarizeRound(res, before, after) {
-  const out = { matches: 0, bestChain: 1, squares: 0, specials: 0, combos: 0, cascades: 0, points: 0, gains: [] };
+  const out = { matches: 0, bestChain: 1, squares: 0, specials: 0, combos: 0, cascades: 0, points: 0, gains: [], snow: 0, snowmen: 0 };
   if (!res) return out;
   for (const e of res.events ?? []) {
+    if (e.type === 'snow') { out.snow += e.cells.filter(x => !x[2]).length; continue; }
+    if (e.type === 'snowman') { out.snowmen += (e.left ?? []).filter(x => !x).length; continue; }
     if (e.type === 'cascade') out.cascades = Math.max(out.cascades, e.level);
     else if (e.type === 'match') for (const gr of e.groups) { out.matches++; out.bestChain = Math.max(out.bestChain, gr.chain | 0 || 1); if (gr.sq >= 2) out.squares++; }
     else if (e.type === 'specialCreated') out.specials++;
