@@ -72,7 +72,7 @@ test('state har feltene fra SPEC', () => {
     assert.ok(k in s, k);
   assert.equal(s.round, 1); assert.equal(s.movesLeft, 3); assert.equal(s.score, 0);
   assert.ok(s.doors.rows instanceof Set && s.doors.rows.has(1) && s.doors.cols.has(3));
-  assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0 });
+  assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0 });
 });
 test('samme seed gir samme brett, annen seed annet brett; opts.seed overstyrer', () => {
   assert.deepEqual(colorsOf(E.newGame(lvl())), colorsOf(E.newGame(lvl())));
@@ -615,7 +615,7 @@ test('cloneState er uavhengig og gir samme resultat', () => {
   assert.equal(JSON.stringify(E.resolveRound(s)), r1);
 });
 test('egenskaper over mange tilfeldige spill: poengformel, fullt brett, ingen treff igjen, unike id-er', () => {
-  let cascSeen = 0, actSeen = 0, chainSeen = 0, specSeen = 0;
+  let cascSeen = 0, actSeen = 0, chainSeen = 0, specSeen = 0, comboSeen = 0;
   for (let seed = 1; seed <= 150; seed++) {
     const N = 5 + (seed % 4), C = 3 + (seed % 3);
     const L = lvl({ N, C, seed, rounds: 6, maxLen: 2, goals: [{ type: 'score', n: 1e9 }], doors: seed % 5 ? undefined : { rows: [1], cols: [2] } });
@@ -633,6 +633,7 @@ test('egenskaper over mange tilfeldige spill: poengformel, fullt brett, ingen tr
           sum += g.points;
         }
         if (e.type === 'activate') { actSeen++; assert.equal(e.points, 15 * casc * (e.cells.length + (e.chained ? 1 : 0))); sum += e.points; }
+        if (e.type === 'combo') { comboSeen++; assert.equal(e.points, (20 * (e.cells.length + (e.parts?.length ?? 0)) + E.COMBOS[e.key].bonus) * casc); sum += e.points; }
       }
       assert.equal(sum, res.points);
       assert.equal(s.score - before, res.points + res.roundBonus);
@@ -644,13 +645,164 @@ test('egenskaper over mange tilfeldige spill: poengformel, fullt brett, ingen tr
   assert.ok(cascSeen > 0 && chainSeen > 0 && specSeen > 0 && actSeen > 0, `dekning: kaskade ${cascSeen}, kjede ${chainSeen}, spesial ${specSeen}, aktivering ${actSeen}`);
 });
 
+console.log('Superkombo');
+const comboOf = s => E.resolveRound(s).events.find(e => e.type === 'combo');
+test('to bærere inntil hverandre (nabo) → Trippelløft: tre kolonner, ingen enkeltaktivering', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0B'], [3, 2, '0'], [4, 1, '2B']]));
+  const res = E.resolveRound(s), st = firstStep(res.events);
+  const cb = st.find(e => e.type === 'combo');
+  assert.ok(cb); assert.equal(cb.key, 'bearer+bearer'); assert.equal(cb.name, 'Triple Lift');
+  assert.deepEqual([cb.r, cb.c, ...cb.from], [3, 1, 4, 1]);
+  assert.ok(!st.some(e => e.type === 'activate'));
+  assert.ok(cb.cells.every(([r, c]) => Math.abs(c - 1) <= 1));
+  // tre kolonner minus treffcellene og de to spesialene
+  assert.equal(cb.cells.length, 21 - 3 - 1);
+  assert.equal(cb.points, (20 * cb.cells.length + 150) * 1);
+  const rm = st.filter(e => e.type === 'remove').flatMap(e => e.tileIds);
+  assert.equal(new Set(rm).size, rm.length);
+  assert.equal(s.stats.combos, 1);
+});
+test('to spesialer i samme treffgruppe smelter sammen (akrobat + akrobat → tre rader)', () => {
+  const s = board(7, ov([[3, 1, '1A'], [3, 2, '1'], [3, 3, '1A']]));
+  const cb = comboOf(s);
+  assert.equal(cb.key, 'acrobat+acrobat'); assert.equal(cb.name, 'Triple Flip');
+  assert.ok(cb.cells.every(([r]) => Math.abs(r - 3) <= 1));
+});
+test('kombo-former: kors, kanonparade, storsmell, dirigent+dirigent', () => {
+  let cb = comboOf(board(7, ov([[3, 0, '0'], [3, 1, '0B'], [3, 2, '0'], [2, 1, '2A']])));
+  assert.equal(cb.key, 'acrobat+bearer');
+  assert.ok(cb.cells.every(([r, c]) => r === 3 || c === 1 || (Math.abs(r - 3) <= 1 && Math.abs(c - 1) <= 1)));
+  cb = comboOf(board(7, ov([[3, 0, '0'], [3, 1, '0C'], [3, 2, '0'], [2, 1, '2A']])));
+  assert.equal(cb.key, 'acrobat+circus'); assert.equal(cb.name, 'Cannon Parade');
+  assert.ok(cb.cells.every(([r, c]) => Math.abs(r - 3) <= 1 || Math.abs(c - 1) <= 1));
+  cb = comboOf(board(9, ov([[4, 3, '0'], [4, 4, '0C'], [4, 5, '0'], [5, 4, '2C']])));
+  assert.equal(cb.key, 'circus+circus'); assert.equal(cb.cells.length, 81 - 2 - 2);
+  const s = board(6, ov([[2, 0, '0'], [2, 1, '0D'], [2, 2, '0'], [3, 1, '4D']]));
+  cb = comboOf(s); assert.equal(cb.key, 'conductor+conductor'); assert.equal(cb.cells.length, 36 - 4);
+  assert.equal(cb.points, 20 * 32 + 800);
+});
+test('dirigent + bærer: alle i dirigentens farge blir bærere og går av etter tur, nærmest først', () => {
+  const s = board(7, ov([[0, 0, '2'], [0, 1, '2D'], [0, 2, '2'], [1, 1, '0B'], [4, 4, '2'], [6, 6, '2'], [5, 2, '2']]));
+  const cb = comboOf(s);
+  assert.equal(cb.key, 'bearer+conductor'); assert.equal(cb.name, 'Lifter Choir');
+  assert.equal(cb.parts.length, 3);
+  assert.deepEqual(cb.parts.map(p => [p.r, p.c]).sort(), [[4, 4], [5, 2], [6, 6]].sort());
+  assert.ok(cb.parts.every(p => p.kind === 'bearer'));
+  const d = cb.parts.map(p => Math.abs(p.r - 0) + Math.abs(p.c - 1));
+  assert.deepEqual(d, [...d].sort((a, b) => a - b));
+  // hver del rydder sin kolonne (bare celler som ikke allerede er tatt)
+  for (const p of cb.parts) assert.ok(p.cells.every(([, c]) => c === p.c));
+  const all = cb.parts.flatMap(p => p.tileIds);
+  assert.equal(new Set(all).size, all.length);
+  assert.deepEqual(cb.cells.length, all.length);
+});
+test('kombo: hindringer i området reagerer som ved spesialer, og brettet er fullt og uten treff etterpå', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0B'], [3, 2, '0'], [4, 1, '2B'], [0, 0, '3z'], [6, 2, '1k'], [1, 1, '4s']]));
+  const st = firstStep(E.resolveRound(s).events);
+  assert.ok(st.find(e => e.type === 'wake').tileIds.length >= 1);
+  assert.ok(st.find(e => e.type === 'crate').tileIds.length >= 1);
+  assert.ok(st.find(e => e.type === 'stubborn').tileIds.length >= 1);
+  assert.ok(full(s)); assert.ok(noMatches(s));
+});
+test('en spesial som ikke står inntil en annen går av alene (ingen kombo)', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0B'], [3, 2, '0'], [6, 5, '2B']]));
+  const ev = E.resolveRound(s).events;
+  assert.ok(!ev.some(e => e.type === 'combo'));
+});
+
+console.log('Rolig påfyll');
+test('nye brikker lager ikke treff av seg selv (treff i øverste rad fylles uten dytt)', () => {
+  for (let seed = 1; seed <= 120; seed++) {
+    const N = 5 + (seed % 3), C = 3 + (seed % 2);
+    const layout = [];
+    for (let r = 0; r < N; r++) { const row = []; for (let c = 0; c < N; c++) row.push(r === 0 && c < 3 ? '0' : '.'); layout.push(row.join(' ')); }
+    const s = E.newGame(lvl({ N, C, seed, layout }));
+    if (E.analyze(s.grid).groups.length !== 1) continue;
+    const res = E.resolveRound(s);
+    const fills = res.events.filter(e => e.type === 'fillStep');
+    assert.ok(fills.length >= 1 && fills[0].moves.length === 0);
+    assert.equal(res.events.filter(e => e.type === 'cascade').length, 1, `frø ${seed}`);
+  }
+});
+
+console.log('Festparade');
+const wonState = () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'score', n: 10 }], rounds: 4 });
+  E.resolveRound(s); return s;
+};
+test('finale: skyvene som er igjen blir spesialer som går av; poeng legges til; deterministisk', () => {
+  const s = wonState();
+  assert.ok(s.won && s.over); assert.equal(s.round, 2);
+  assert.equal(E.finaleCount(s), 3 * 3);
+  const c = E.cloneState(s);
+  const sc0 = s.score, fin = E.finale(s);
+  assert.equal(fin.count, 9);
+  assert.equal(fin.events[0].type, 'finale'); assert.equal(fin.events.at(-1).type, 'finaleEnd');
+  assert.ok(fin.events.filter(e => e.type === 'finaleStep').length >= 1);
+  assert.equal(s.score, sc0 + fin.points); assert.ok(fin.points > 0);
+  assert.equal(JSON.stringify(E.finale(c)), JSON.stringify(fin));
+  assert.ok(full(s)); assert.equal(E.finaleCount(s), 0); assert.equal(E.finale(s).count, 0);
+});
+test('finale: ingen når banen ble vunnet i siste runde, ikke på dagens brett, ikke ved tap', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'score', n: 10 }], rounds: 1 });
+  E.resolveRound(s); assert.ok(s.won); assert.equal(E.finaleCount(s), 0);
+  const d = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'score', n: 10 }], rounds: 4 });
+  d.continueAfterWin = true; E.resolveRound(d); assert.equal(E.finaleCount(d), 0);
+  const l = board(7, {}, { rounds: 1 }); E.resolveRound(l); assert.ok(l.over && !l.won); assert.equal(E.finaleCount(l), 0);
+});
+
+console.log('Hjelpemidler');
+test('hammer fjerner én figur (reddet), fyller på rolig og tømmer angre', () => {
+  const s = board(6);
+  E.applyShift(s, 'row', 0, 1);
+  const t = s.grid[2][2], col = t.color;
+  const r = E.useHammer(s, 2, 2);
+  assert.equal(r.events[0].type, 'hammer');
+  assert.ok(r.events.some(e => e.type === 'remove' && e.reason === 'hammer' && e.tileIds[0] === t.id));
+  assert.ok(r.events.some(e => e.type === 'fillStep'));
+  assert.equal(s.stats.removedByColor[col], 1); assert.equal(s.score, 0);
+  assert.ok(full(s)); assert.ok(!s.grid.flat().some(x => x.id === t.id));
+  assert.equal(s.undoStack.length, 0); assert.equal(s.movesLeft, 2);
+});
+test('hammer på kasse knuser den, på sovende vekker, på spesial utløser den', () => {
+  let s = board(6, ov([[1, 1, '0k']]));
+  E.useHammer(s, 1, 1); assert.equal(s.grid[1][1].crate, false); assert.equal(s.stats.crates, 1);
+  s = board(6, ov([[1, 1, '0z']]));
+  E.useHammer(s, 1, 1); assert.equal(s.grid[1][1].sleep, false); assert.equal(s.stats.woken, 1);
+  s = board(6, ov([[1, 1, '0A']]));
+  const r = E.useHammer(s, 1, 1);
+  assert.ok(r.events.some(e => e.type === 'activate' && e.kind === 'acrobat')); assert.ok(s.score > 0); assert.ok(full(s));
+});
+test('+1 skyv gjelder bare denne runden og gir ikke bonus for ubrukte', () => {
+  const s = board(6);
+  assert.ok(E.addMove(s)); assert.equal(s.movesLeft, 4);
+  const res = E.resolveRound(s);
+  assert.equal(res.unusedBonus, 3 * 50); assert.equal(s.movesLeft, 3); assert.equal(s.extraMoves, 0);
+});
+test('stokk om: samme figurer, nye plasser, ingen treff, kasser står', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const s = E.newGame(lvl({ seed, N: 6, C: 4, layout: ['. . . . . .', '. 2k . . . .', '. . . . . .', '. . . . . .', '. . . . . .', '. . . . . .'] }));
+    const before = s.grid.flat().map(t => t.id).sort((a, b) => a - b), kid = s.grid[1][1].id;
+    const r = E.shuffleBoard(s);
+    assert.ok(r.events[0].type === 'shuffle' && r.events[0].moves.length > 10);
+    assert.deepEqual(s.grid.flat().map(t => t.id).sort((a, b) => a - b), before);
+    assert.equal(s.grid[1][1].id, kid); assert.ok(noMatches(s), `frø ${seed}`);
+  }
+});
+test('ekstra runde etter tap', () => {
+  const s = board(6, {}, { rounds: 1 });
+  assert.equal(E.extraRound(s), false);
+  E.resolveRound(s); assert.ok(s.over && !s.won);
+  assert.ok(E.extraRound(s)); assert.equal(s.over, false); assert.equal(s.rounds, 2); assert.equal(s.movesLeft, 3);
+});
+
 console.log('nearMiss');
 test('nearMiss finner et skyv som gir mer, uten å endre state', () => {
   const s = board(6, ov([[2, 0, '0'], [2, 1, '0'], [1, 2, '0'], [2, 3, '0']]));
   const snap = JSON.stringify(s.grid);
   const nm = E.nearMiss(s);
   assert.equal(JSON.stringify(s.grid), snap); assert.equal(s.round, 1); assert.equal(s.score, 0);
-  assert.ok(nm && nm.delta > 0); assert.match(nm.text, /^1 skyv unna/);
+  assert.ok(nm && nm.delta > 0); assert.match(nm.text, /^1 slide away from/);
   assert.ok(nm.text.includes(`+${nm.delta}`)); assert.ok(nm.delta >= 60, nm.text);
   assert.ok(E.applyShift(s, nm.shift.axis, nm.shift.idx, nm.shift.steps));
 });
@@ -659,7 +811,7 @@ test('nearMiss med alle skyv brukt prøver å bytte siste skyv; omtaler kjede', 
   const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [2, 2, '0'], [3, 3, '1'], [3, 4, '1'], [3, 5, '1']]), { moves: 1 });
   E.applyShift(s, 'row', 6, 1);
   const nm = E.nearMiss(s);
-  assert.ok(nm); assert.match(nm.text, /^1 skyv unna (kjede ×\d|Bæreren|Dirigenten|Akrobaten|Sirkus|kombo ×\d|kvadrat \d×\d) \(\+[\d ]+\)$/);
+  assert.ok(nm); assert.match(nm.text, /^1 slide away from (a chain ×\d|a Lifter|a Conductor|an Acrobat|a Circus|a combo ×\d|a \d×\d square) \(\+[\d,]+\)$/);
   assert.equal(s.movesLeft, 0); assert.equal(s.undoStack.length, 1);
 });
 test('nearMiss gir null når ingenting er bedre', () => {

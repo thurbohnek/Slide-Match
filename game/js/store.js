@@ -15,25 +15,50 @@
 // export function recordDaily(data, date, score, stars)     -> {first, prevBest, newBest, streak}
 // export function addRescued(data, removedByColor)          -> data.totalRescued etter påfyll
 // export function todayStr(d?)                       -> 'YYYY-MM-DD' i lokal tid
+// Hjelpemidler (tjenes, kjøpes aldri):
+// export const BOOSTERS, BOOSTER_KINDS, CHEST_EVERY    -> {hammer,plus,shuffle}: {name, desc}; kiste per 10. stjerne
+// export function chestsEarned(data)                 -> antall kister stjernene har gitt (opnet eller ikke)
+// export function claimChests(data)                  -> [{k, items:[kind…]}] nye kister åpnes og legges i beholdningen
+// export function chestItems(k)                      -> innholdet i kiste nr. k (deterministisk rotasjon)
+// export function useBooster(data, kind)             -> true hvis det var ett å bruke (trekkes fra)
+// export function addBooster(data, kind, n=1)
+//   recordDaily(...) gir også belønning for rekke (2+ dager på rad): resultatet har {reward:[kind…]}
 //
 // data = { levels:{[id]:{stars,best}}, daily:{[date]:{score,stars,plays}}, streak:{count,last},
-//          people:[antall reddede per farge 0..5], totalRescued, hood:'bear', muted:false, seenIntro:{[id]:true} }
+//          people:[antall reddede per farge 0..5], totalRescued, hood:'bear', muted:false, seenIntro:{[id]:true},
+//          boosters:{hammer,plus,shuffle}, chests: antall kister åpnet, streakReward: dato for siste rekke-belønning,
+//          townMin: steder i byen som beholdes fra eldre lagring (gamle terskler) }
+// Migrering: eldre lagring uten `boosters` får startpakken (1 av hver) og chests=0, så kister for stjerner man
+// allerede har, kan åpnes (claimChests) neste gang. Byens terskler ble hevet (100/400/1000/2000/3200); eldre lagring
+// får townMin = antall steder de hadde med de gamle tersklene (25/75/150/300/500), så ingen mister noe.
 // Funksjonene record*/addRescued muterer data men lagrer ikke; kall save(data) etterpå.
 
 export const KEY = 'skyv-v2';
 export const HOOD_STARS = { bear: 0, bunny: 6, cat: 15, frog: 30, dino: 45, unicorn: 70 };
 export const TOWN_STEPS = [
-  { at: 25, id: 'houses', name: 'Husene' },
-  { at: 75, id: 'square', name: 'Festplassen' },
-  { at: 150, id: 'circus', name: 'Sirkusteltet' },
-  { at: 300, id: 'fountain', name: 'Fontenen' },
-  { at: 500, id: 'carousel', name: 'Karusellen' },
+  { at: 100, id: 'houses', name: 'Houses' },
+  { at: 400, id: 'square', name: 'Party Square' },
+  { at: 1000, id: 'circus', name: 'Circus Tent' },
+  { at: 2000, id: 'fountain', name: 'Fountain' },
+  { at: 3200, id: 'carousel', name: 'Carousel' },
 ];
+// Tersklene før versjon 2 av mekanikken; lagring fra den gang beholder steder som alt var låst opp (townMin).
+const OLD_TOWN_AT = [25, 75, 150, 300, 500];
+
+export const BOOSTERS = {
+  hammer: { name: 'Hammer', desc: 'Remove one figure' },
+  plus: { name: '+1 Slide', desc: 'One extra slide this round' },
+  shuffle: { name: 'Shuffle', desc: 'Mix up the board (no matches)' },
+};
+export const BOOSTER_KINDS = Object.keys(BOOSTERS);
+export const CHEST_EVERY = 10;
+const BOOSTER_MAX = 99;
 
 export function defaults() {
   return {
     levels: {}, daily: {}, streak: { count: 0, last: null }, people: [0, 0, 0, 0, 0, 0],
     totalRescued: 0, hood: 'bear', muted: false, seenIntro: {},
+    boosters: { hammer: 1, plus: 1, shuffle: 1 }, chests: 0, streakReward: null, townMin: 0,
   };
 }
 
@@ -55,6 +80,12 @@ function sanitize(raw) {
   if (typeof raw.hood === 'string' && raw.hood in HOOD_STARS) d.hood = raw.hood;
   d.muted = !!raw.muted;
   if (isObj(raw.seenIntro)) for (const k of Object.keys(raw.seenIntro)) d.seenIntro[k] = true;
+  if (isObj(raw.boosters)) for (const k of BOOSTER_KINDS) d.boosters[k] = Math.max(0, Math.min(BOOSTER_MAX, num(raw.boosters[k]) | 0));
+  d.chests = Math.max(0, num(raw.chests) | 0);
+  d.streakReward = typeof raw.streakReward === 'string' ? raw.streakReward : null;
+  d.townMin = Math.max(0, Math.min(TOWN_STEPS.length, num(raw.townMin) | 0));
+  // eldre lagring (uten hjelpemidler): steder som var låst opp med de gamle tersklene, forsvinner ikke
+  if (!isObj(raw.boosters)) d.townMin = Math.max(d.townMin, OLD_TOWN_AT.filter(a => d.totalRescued >= a).length);
   return d;
 }
 
@@ -84,7 +115,7 @@ export function unlockedHoods(data) {
 
 export function townStage(data) {
   const n = data?.totalRescued | 0;
-  return TOWN_STEPS.filter(s => n >= s.at).length;
+  return Math.max(data?.townMin | 0, TOWN_STEPS.filter(s => n >= s.at).length);
 }
 
 export function nextTownStep(data) {
@@ -135,10 +166,46 @@ export function recordDaily(data, date, score, stars, rounds) {
     data.streak.count = data.streak.last === dayBefore(date) ? data.streak.count + 1 : 1;
     data.streak.last = date;
   }
+  // belønning for rekke: fra dag 2 på rad, én gang per dag (hver 7. dag: ett av hvert)
+  let reward = [];
+  if (data.streak.count >= 2 && data.streakReward !== date) {
+    data.streakReward = date;
+    const n = data.streak.count;
+    reward = n % 7 === 0 ? BOOSTER_KINDS.slice() : [BOOSTER_KINDS[n % 3]];
+    for (const k of reward) addBooster(data, k, 1);
+  }
   // hold lagringen liten: bare de siste 60 dagene
   const keys = Object.keys(data.daily).sort();
   for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete data.daily[k];
-  return { first, prevBest, newBest: !first && score > prevBest, streak: data.streak.count };
+  return { first, prevBest, newBest: !first && score > prevBest, streak: data.streak.count, reward };
+}
+
+// ---- hjelpemidler
+export function addBooster(data, kind, n = 1) {
+  if (!data.boosters) data.boosters = { hammer: 0, plus: 0, shuffle: 0 };
+  if (!(kind in BOOSTERS)) return;
+  data.boosters[kind] = Math.max(0, Math.min(BOOSTER_MAX, (data.boosters[kind] | 0) + n));
+}
+export function useBooster(data, kind) {
+  if (!data.boosters || !((data.boosters[kind] | 0) > 0)) return false;
+  data.boosters[kind]--;
+  return true;
+}
+export function chestsEarned(data) { return Math.floor(starsTotal(data) / CHEST_EVERY); }
+export function chestItems(k) {
+  const rot = [['hammer', 'shuffle'], ['plus', 'hammer'], ['shuffle', 'plus']][(k - 1) % 3];
+  return k % 3 === 0 ? [...rot, 'plus'] : rot;
+}
+export function claimChests(data) {
+  const out = [];
+  const earned = chestsEarned(data);
+  while ((data.chests | 0) < earned) {
+    data.chests = (data.chests | 0) + 1;
+    const items = chestItems(data.chests);
+    for (const k of items) addBooster(data, k, 1);
+    out.push({ k: data.chests, items });
+  }
+  return out;
 }
 
 export function addRescued(data, removedByColor) {

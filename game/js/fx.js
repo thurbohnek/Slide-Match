@@ -1,7 +1,10 @@
 // fx.js – effekter over brettet: partikler (canvas), skjermristing, sakte film, snakkebobler, flytende tekst.
 //
 // export function createFx(boardEl) -> { confetti(x,y,colors,n), burst(x,y,color,opts?), shake(power,ms),
-//   slowmo(factor,ms), bubble(x,y,text,ms), floatText(x,y,html), timeScale(), el, clear(), destroy() }
+//   slowmo(factor,ms), bubble(x,y,text,ms), floatText(x,y,html), title(text, sub?, ms?), flash(x,y,color,radius),
+//   timeScale(), el, clear(), destroy() }
+// title: stor tekst midt på brettet (navnet på en superkombo, «Festparade!»). Går i sanntid (ikke sakte film).
+// flash: et kort, rundt lysglimt (smellet i en superkombo).
 //
 // Koordinater er CSS-piksler relativt til øvre venstre hjørne av boardEl.
 // Alt drives av én requestAnimationFrame-løkke som bare går når noe er aktivt (ingen søppel når inaktiv).
@@ -17,6 +20,10 @@ const CSS = `
   font-size:clamp(17px,5.4cqw,28px);line-height:1;color:#fff;text-shadow:0 2px 0 #0009,0 0 10px #0006;will-change:transform,opacity}
 .fx-float small{display:block;font-size:.6em;color:#f4a72c;margin-top:.18em;text-shadow:0 1.5px 0 #000a}
 .fx-bubble{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity}
+.fx-title{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;font-weight:800;
+  font-size:clamp(28px,11cqw,60px);line-height:.95;color:#fff3c4;letter-spacing:.01em;will-change:transform,opacity;
+  text-shadow:0 .06em 0 #8a3f00,0 .1em 0 #4a1f00,0 0 .5em #f4a72caa,0 0 1.2em #f4a72c66}
+.fx-title small{display:block;font-size:.4em;color:#fff;margin-top:.3em;text-shadow:0 2px 0 #000a,0 0 8px #0008}
 .fx-bubble>div{position:relative;background:#fffaf3;color:#2a1d2e;font-weight:700;font-size:clamp(13px,3.9cqw,17px);line-height:1.15;
   padding:.38em .7em .42em;border-radius:1em;white-space:nowrap;box-shadow:0 3px 0 #0000002e,0 6px 14px -6px #0008}
 .fx-bubble>div::after{content:"";position:absolute;left:var(--tail,50%);bottom:-.42em;width:.9em;height:.9em;background:#fffaf3;
@@ -99,6 +106,51 @@ export function createFx(boardEl) {
     kick();
   }
 
+  // Stjernedrys: firetakkede glimt i lagfargene som spruter ut i en ring, bremser mykt og blinker før de slukner.
+  function sparkle(x, y, colors, n = 40, opts = {}) {
+    if (destroyed) return;
+    measure();
+    const u = unit(), cols = colors && colors.length ? colors : [HONEY];
+    n = Math.round(clamp(+n || 40, 1, 200) * (reducedMotion() ? 0.3 : 1));
+    const power = opts.power ?? 1;
+    for (let i = 0; i < n; i++) {
+      const p = part(), a = (i / n) * TAU + Math.random() * 0.6;
+      const sp = (140 + Math.random() * 380) * u * power;
+      p.kind = 2; p.x = x; p.y = y; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp;
+      p.g = 60 * u; p.drag = 3.4 + Math.random() * 1.2; p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * 3;
+      p.size = (3.5 + Math.random() * 5.5) * u; p.tw = 9 + Math.random() * 9; p.tp = Math.random() * TAU;
+      p.color = i % 4 === 0 ? '#fff6c2' : cols[i % cols.length];
+      p.age = -Math.random() * 0.08; p.life = 0.8 + Math.random() * 0.6;
+    }
+    kick();
+  }
+  // Lysstråler: en sol av myke stråler som folder seg ut fra punktet, dreier litt og blekner.
+  function rays(x, y, color = '#fff6c2', opts = {}) {
+    if (destroyed || reducedMotion()) return;
+    measure();
+    const u = unit(), p = part();
+    p.kind = 6; p.x = x; p.y = y; p.vx = p.vy = 0; p.g = 0; p.drag = 0;
+    p.rot = Math.random() * TAU; p.vr = opts.spin ?? 0.5; p.n = opts.n ?? 12;
+    p.r1 = (opts.radius ?? 190) * u; p.color = color; p.age = 0; p.life = opts.life ?? 0.9;
+    kick();
+  }
+  // Lyskuler: små, myke lys som stiger opp over et område (x0..x1 på linja y) og svaier – rolig feiring.
+  function motes(x0, x1, y, colors, n = 30, opts = {}) {
+    if (destroyed) return;
+    measure();
+    const u = unit(), cols = colors && colors.length ? colors : [HONEY];
+    n = Math.round(clamp(+n || 30, 1, 120) * (reducedMotion() ? 0.3 : 1));
+    for (let i = 0; i < n; i++) {
+      const p = part();
+      p.kind = 7; p.x = x0 + (x1 - x0) * Math.random(); p.y = y - Math.random() * (opts.depth ?? 0) ;
+      p.vx = 0; p.vy = -(120 + Math.random() * 160) * u * (opts.power ?? 1); p.g = 0; p.drag = 0.5;
+      p.sway = (Math.random() - 0.5) * 50 * u; p.sf = 1.5 + Math.random() * 2; p.sp = Math.random() * TAU;
+      p.size = (5 + Math.random() * 7) * u; p.color = cols[i % cols.length];
+      p.rot = 0; p.vr = 0; p.age = -Math.random() * 0.7; p.life = 1.3 + Math.random() * 0.8;
+    }
+    kick();
+  }
+
   function burst(x, y, color = '#fff', opts = {}) {
     if (destroyed) return;
     measure();
@@ -164,6 +216,7 @@ export function createFx(boardEl) {
     texts.push(t);
     placeText(t);
     kick();
+    return t;
   }
   function floatText(x, y, html) {
     if (destroyed) return;
@@ -178,10 +231,42 @@ export function createFx(boardEl) {
     const el = document.createElement('div'); el.className = 'fx-bubble';
     el.innerHTML = `<div>${escapeHtml(text)}</div>`;
     el.style.opacity = '0';
-    addText(el, x, y, 'bubble', Math.max(500, +ms || 1400));
+    const t = addText(el, x, y, 'bubble', Math.max(500, +ms || 1400));
+    // handle: close() lar boblen blekne mykt ut (~150 ms) i stedet for å vente til tiden er ute
+    return { close() { if (texts.includes(t) && t.life - t.age > 0.15) { t.fade = 0.15; t.life = t.age + 0.15; kick(); } } };
+  }
+  function title(text, sub = '', ms = 1500) {
+    if (destroyed) return;
+    measure();
+    const el = document.createElement('div'); el.className = 'fx-title';
+    el.innerHTML = escapeHtml(text) + (sub ? `<small>${escapeHtml(sub)}</small>` : '');
+    el.style.opacity = '0';
+    layer.appendChild(el);
+    const w = el.offsetWidth || 200;
+    const fit = Math.min(1, (W * 0.94) / w);               // lange navn krymper så de får plass
+    const t = { el, x: W / 2, y: H * 0.42, kind: 'title', age: 0, life: Math.max(600, +ms || 1500) / 1000, fit, real: true };
+    texts.push(t); placeText(t); kick();
+  }
+  function flash(x, y, color = '#fff6c2', radius = 120) {
+    if (destroyed) return;
+    measure();
+    const p = part();
+    p.kind = 5; p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.g = 0; p.drag = 0; p.rot = 0; p.vr = 0;
+    p.r1 = radius * unit(); p.color = color; p.age = 0; p.life = reducedMotion() ? 0.25 : 0.42;
+    kick();
   }
   function placeText(t) {
     const k = t.age / t.life;
+    if (t.kind === 'title') {
+      const rm = reducedMotion();
+      const inK = clamp(t.age / 0.34, 0, 1), outK = clamp((t.life - t.age) / 0.36, 0, 1);
+      const s = rm ? 1 : (t.age < 0.34 ? 0.3 + 0.7 * backOut(inK) : 1 + 0.04 * Math.sin(t.age * 7) * smooth(outK)) * (1 + 0.12 * (1 - smooth(outK)));
+      const rot = rm ? 0 : Math.sin(t.age * 9) * 2.2 * (1 - inK * 0.6) * smooth(outK);
+      const rise = rm ? 0 : (1 - smooth(outK)) * 18;
+      t.el.style.transform = `translate(${t.x.toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${(s * t.fit).toFixed(3)}) rotate(${rot.toFixed(2)}deg)`;
+      t.el.style.opacity = (Math.min(1, inK * 3) * smooth(outK)).toFixed(3);
+      return;
+    }
     if (t.kind === 'float') {
       // sprett inn, stig rolig, blekne mot slutten
       const pop = t.age < 0.22 ? 0.55 + 0.45 * backOut(t.age / 0.22) : 1;
@@ -190,7 +275,7 @@ export function createFx(boardEl) {
       t.el.style.transform = `translate(${(t.x).toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
       t.el.style.opacity = op.toFixed(3);
     } else {
-      const inK = clamp(t.age / 0.26, 0, 1), outK = clamp((t.life - t.age) / 0.22, 0, 1);
+      const inK = clamp(t.age / 0.26, 0, 1), outK = clamp((t.life - t.age) / (t.fade || 0.22), 0, 1);
       const s = t.age < 0.26 ? 0.4 + 0.6 * backOut(inK) : 0.9 + 0.1 * smooth(outK);
       const lift = (1 - smooth(outK)) * 8;
       const by = t.y - t.bh - 9 - lift;
@@ -212,7 +297,7 @@ export function createFx(boardEl) {
     if (Math.abs(scale - slowTarget) < 0.002) scale = slowTarget;
     const dt = rdt * scale;
 
-    measure();
+    if (!ro) measure();          // med ResizeObserver holdes størrelsen oppdatert uten tvungen layout hvert bilde
     // partikler
     if (parts.length || dirty) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -225,7 +310,7 @@ export function createFx(boardEl) {
         if (p.age < 0) continue;
         const dg = Math.exp(-p.drag * dt);
         p.vx *= dg; p.vy = p.vy * dg + p.g * dt;
-        p.x += p.vx * dt + (p.kind === 0 ? Math.sin(p.age * p.sf + p.sp) * p.sway * dt : 0);
+        p.x += p.vx * dt + (p.kind === 0 || p.kind === 7 ? Math.sin(p.age * p.sf + p.sp) * p.sway * dt : 0);
         p.y += p.vy * dt;
         p.rot += p.vr * dt;
         drawPart(p);
@@ -234,7 +319,7 @@ export function createFx(boardEl) {
     }
     // tekst
     for (let i = texts.length - 1; i >= 0; i--) {
-      const t = texts[i]; t.age += dt;
+      const t = texts[i]; t.age += t.real ? rdt : dt;
       if (t.age >= t.life) { t.el.remove(); texts.splice(i, 1); continue; }
       placeText(t);
     }
@@ -253,7 +338,7 @@ export function createFx(boardEl) {
   }
 
   function drawPart(p) {
-    const fade = p.kind === 3 ? 1 - p.age / p.life : clamp((p.life - p.age) / Math.min(0.4, p.life * 0.45), 0, 1);
+    const fade = p.kind === 3 || p.kind === 5 || p.kind === 6 ? 1 - p.age / p.life : clamp((p.life - p.age) / Math.min(0.4, p.life * 0.45), 0, 1);
     ctx.globalAlpha = fade;
     const X = (p.x + M) * dpr, Y = (p.y + M) * dpr;
     switch (p.kind) {
@@ -269,7 +354,8 @@ export function createFx(boardEl) {
         ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(0, 0, p.size * (0.5 + 0.5 * fade), 0, TAU); ctx.fill();
         break;
       case 2: {
-        const r = p.size * (0.6 + 0.4 * fade), c = Math.cos(p.rot), s = Math.sin(p.rot);
+        const tw = p.tw ? 0.55 + 0.45 * Math.abs(Math.sin(p.age * p.tw + p.tp)) : 1;
+        const r = p.size * (0.6 + 0.4 * fade) * tw, c = Math.cos(p.rot), s = Math.sin(p.rot);
         ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, X, Y);
         ctx.fillStyle = p.color; ctx.beginPath();
         ctx.moveTo(0, -r); ctx.quadraticCurveTo(r * .16, -r * .16, r, 0); ctx.quadraticCurveTo(r * .16, r * .16, 0, r);
@@ -281,6 +367,34 @@ export function createFx(boardEl) {
         ctx.setTransform(dpr, 0, 0, dpr, X, Y);
         ctx.globalAlpha = 0.55 * (1 - k);
         ctx.strokeStyle = p.color; ctx.lineWidth = 2.4 * (1 - k) + 0.6; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+        break;
+      }
+      case 5: {          // lysglimt: hvit kjerne og farget glorie som vokser og blekner
+        const k = easeOut(p.age / p.life), r = Math.max(1, p.r1 * (0.35 + 0.65 * k));
+        ctx.setTransform(dpr, 0, 0, dpr, X, Y);
+        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, p.color); gr.addColorStop(1, p.color + '00');
+        ctx.globalAlpha = 0.9 * (1 - k) * (1 - k);
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+        break;
+      }
+      case 6: {          // lysstråler
+        const k = p.age / p.life, e = easeOut(Math.min(1, k * 1.6)), R = p.r1 * (0.25 + 0.75 * e);
+        ctx.setTransform(dpr, 0, 0, dpr, X, Y); ctx.rotate(p.rot);
+        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.25, p.color); gr.addColorStop(1, p.color + '00');
+        ctx.globalAlpha = 0.6 * Math.sin(Math.PI * Math.min(1, k)) ; ctx.fillStyle = gr; ctx.beginPath();
+        const w = Math.PI / p.n * 0.45;
+        for (let i = 0; i < p.n; i++) { const a = i / p.n * TAU; ctx.moveTo(0, 0); ctx.arc(0, 0, R * (i % 2 ? 0.8 : 1), a - w, a + w); ctx.closePath(); }
+        ctx.fill();
+        break;
+      }
+      case 7: {          // lyskule
+        const r = p.size * (0.8 + 0.2 * Math.sin(p.age * 6 + p.sp));
+        ctx.setTransform(dpr, 0, 0, dpr, X, Y);
+        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2);
+        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, p.color); gr.addColorStop(1, p.color + '00');
+        ctx.globalAlpha = fade * Math.min(1, p.age / 0.25) * 0.85; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 2, 0, TAU); ctx.fill();
         break;
       }
       case 4: {
@@ -305,5 +419,5 @@ export function createFx(boardEl) {
   }
 
   measure();
-  return { confetti, burst, shake, slowmo, bubble, floatText, timeScale, clear, destroy, el: host };
+  return { confetti, sparkle, rays, motes, burst, shake, slowmo, bubble, floatText, title, flash, timeScale, clear, destroy, el: host };
 }

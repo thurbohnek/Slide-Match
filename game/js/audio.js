@@ -1,7 +1,9 @@
 // audio.js – all lyd syntetisert med WebAudio, ingen lydfiler.
 //
 // export function createAudio() -> { unlock(), hei(step), clasp(), snap(), whoosh(), cheer(size), star(i), pop(),
-//   stomp(), door(), thud(), ui(), win(), lose(), setMuted(b), muted }
+//   stomp(), door(), thud(), ui(), win(), lose(), setMuted(b), muted,
+//   charge(sec), boom(power), hammer(), chest(), parade(on) }
+// charge: glød som bygger seg opp (superkombo), boom: smellet. parade(true/false): Festparadens marsj (løkke) av/på.
 //
 // Kjede: stemmer -> bus -> (tørr + liten romklang) -> master-gain -> kompressor -> myk metning (tanh) -> ut.
 // Metningskurven er begrenset til ±0.92, så signalet kan aldri klippe uansett hvor mange lyder som overlapper.
@@ -96,6 +98,8 @@ export function createAudio(opts = {}) {
   // Returnerer starttid, eller -1 hvis lyden ikke skal spilles (dempet/ikke låst opp/for mye stabling).
   function begin(name, maxStack = 3, windowSec = 0.045) {
     if (muted) return -1;
+    // ingen lydkontekst før første brukerhandling (unngår nettleservarsel ved f.eks. kistelyd på forsiden)
+    if (!ctx && !external && typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) return -1;
     if (!ensure()) return -1;
     if (!external && ctx.state !== 'running') {
       // ikke bygg opp kø av lyder mens konteksten er pauset
@@ -523,6 +527,98 @@ export function createAudio(opts = {}) {
     });
   }
 
+  // ---------- superkombo ----------
+  // oppladning: støy som sveiper opp + stigende tone med raskere og raskere tremolo
+  function charge(sec = 0.8) {
+    const t = begin('charge', 1, 0.2); if (t < 0) return;
+    const d = Math.max(0.3, Math.min(2.5, +sec || 0.8)), end = t + d + 0.1;
+    const out = gainNode(0); out.connect(nodes.bus);
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.5, t + d * 0.95); out.gain.linearRampToValueAtTime(0, end);
+    const n = noise(t, end, 1);
+    const bp = filter('bandpass', 250, 2.2);
+    bp.frequency.setValueAtTime(250, t); bp.frequency.exponentialRampToValueAtTime(3800, t + d);
+    const ng = gainNode(0.55); n.connect(bp); bp.connect(ng); ng.connect(out);
+    for (const [type, f0, f1, g] of [['sawtooth', 110, 440, 0.16], ['triangle', 220, 880, 0.22]]) {
+      const o = osc(type, f0, t, end); o.frequency.exponentialRampToValueAtTime(f1, t + d);
+      const lp = filter('lowpass', 900, 1); lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(4200, t + d);
+      const trem = gainNode(g);
+      const lfo = osc('sine', 5, t, end); lfo.frequency.exponentialRampToValueAtTime(22, t + d);
+      const lg = gainNode(g * 0.6); lfo.connect(lg); lg.connect(trem.gain);
+      o.connect(lp); lp.connect(trem); trem.connect(out);
+    }
+  }
+  // smell: dyp bass som faller, støystøt, gnistrende diskant og en dur-akkord i messing
+  function boom(power = 1) {
+    const t = begin('boom', 1, 0.15); if (t < 0) return;
+    const p = Math.max(0.4, Math.min(1.5, +power || 1));
+    const out = gainNode(0.85 * p); out.connect(nodes.bus);
+    const o = osc('sine', 120, t, t + 0.9); o.frequency.exponentialRampToValueAtTime(32, t + 0.6);
+    const og = gainNode(0); env(og.gain, t, 1, 0.004, 0.75); o.connect(og); og.connect(out);
+    const n = noise(t, t + 0.6, 0.8); const lp = filter('lowpass', 1600, 0.7);
+    lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(180, t + 0.5);
+    const ng = gainNode(0); env(ng.gain, t, 0.9, 0.002, 0.5); n.connect(lp); lp.connect(ng); ng.connect(out);
+    const hn = noise(t + 0.04, t + 1.1, 1.3); const hp = filter('highpass', 5200, 0.7);
+    const hg = gainNode(0); hg.gain.setValueAtTime(0, t + 0.04);
+    for (let j = 0; j < 14; j++) { const tj = t + 0.05 + j * 0.06 + Math.random() * 0.03; hg.gain.setValueAtTime(0.32 * (1 - j / 14), tj); hg.gain.setTargetAtTime(0.0001, tj + 0.004, 0.012); }
+    hn.connect(hp); hp.connect(hg); hg.connect(out);
+    const bo = gainNode(0.2); bo.connect(nodes.bus);
+    for (const st of [0, 4, 7, 12]) brass(t + 0.03, 261.63 * Math.pow(2, st / 12), 0.42, 0.7, bo);
+  }
+  // hammer: tre-bank + liten metallisk klang
+  function hammer() {
+    const t = begin('hammer', 2, 0.08); if (t < 0) return;
+    const out = gainNode(0.6); out.connect(nodes.bus);
+    const w = osc('triangle', 320, t, t + 0.2); w.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+    const wg = gainNode(0); env(wg.gain, t, 0.9, 0.001, 0.12); w.connect(wg); wg.connect(out);
+    for (const [f, a] of [[1870, 0.12], [2950, 0.07]]) { const m = osc('sine', f, t, t + 0.5); const mg = gainNode(0); env(mg.gain, t, a, 0.002, 0.4); m.connect(mg); mg.connect(out); }
+  }
+  // kiste: lokket knirker opp, så glitter oppover
+  function chest() {
+    const t = begin('chest', 1, 0.3); if (t < 0) return;
+    const out = gainNode(0.3); out.connect(nodes.bus);
+    [0, 4, 7, 12, 16].forEach((st, j) => {
+      const tj = t + 0.12 + j * 0.07, f = 784 * Math.pow(2, st / 12);
+      const o = osc('sine', f, tj, tj + 0.5); const g = gainNode(0); env(g.gain, tj, 0.5, 0.003, 0.4); o.connect(g); g.connect(out);
+    });
+  }
+
+  // ---------- Festparadens marsj ----------
+  // Enkel oom-pa-marsj (C–G–F–G), 132 slag/min, planlagt litt fram i tid med en tidtaker. Går gjennom master (demping virker).
+  const MEL = [7, null, 4, 7, 12, null, 7, null, 11, null, 7, 11, 14, null, 11, null, 9, null, 5, 9, 12, null, 9, 12, 11, 9, 7, 5, 4, null, 0, null];
+  const BASS = [[0, 7], [-5, 2], [-7, 0], [-5, 2]];
+  let march = null;
+  function parade(on) {
+    if (!on) {
+      if (march) { clearInterval(march.timer); try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.12); } catch (e) {} march = null; }
+      return;
+    }
+    if (march || muted || !ensure() || (!external && ctx.state !== 'running')) return;
+    const out = gainNode(0); out.connect(nodes.bus);
+    out.gain.setValueAtTime(0, ctx.currentTime); out.gain.linearRampToValueAtTime(0.16, ctx.currentTime + 0.3);
+    const step = 60 / 132 / 2;               // åttendedeler
+    march = { out, next: ctx.currentTime + 0.08, i: 0, timer: 0 };
+    const tick = () => {
+      if (!march) return;
+      while (march.next < ctx.currentTime + 0.25) {
+        const t = march.next, i = march.i % 32, bar = (i / 8) | 0;
+        const m = MEL[i];
+        if (m != null) brass(t, 523.25 * Math.pow(2, m / 12), step * 0.7, 0.55, out);
+        if (i % 2 === 0) {                     // oom-pa: grunntone på 1 og 3, kvint på 2 og 4
+          const beat = (i / 2) % 4, st = BASS[bar][beat % 2];
+          const b = osc('triangle', 130.81 * Math.pow(2, st / 12) / (beat % 2 ? 1 : 2), t, t + 0.3);
+          const bg = gainNode(0); env(bg.gain, t, beat % 2 ? 0.5 : 0.9, 0.005, 0.22); b.connect(bg); bg.connect(out);
+          if (beat % 2) {                      // liten skarptromme på 2 og 4
+            const n = noise(t, t + 0.12, 1.2), hp = filter('highpass', 1800, 0.8), ng = gainNode(0);
+            env(ng.gain, t, 0.35, 0.001, 0.09); n.connect(hp); hp.connect(ng); ng.connect(out);
+          }
+        }
+        march.next += step; march.i++;
+      }
+    };
+    tick();
+    march.timer = setInterval(tick, 60);
+  }
+
   // ---------- kontroll ----------
   function unlock() {
     if (!ensure()) return Promise.resolve(false);
@@ -550,11 +646,12 @@ export function createAudio(opts = {}) {
 
   const api = {
     unlock, hei, clasp, snap, whoosh, cheer, star, pop, stomp, door, thud, ui, win, lose, setMuted,
+    charge, boom, hammer, chest, parade,
     get muted() { return muted; },
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose']) {
+  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

@@ -1,11 +1,30 @@
 // Skyv og match – motor. REN logikk, ingen DOM. Deterministisk: samme seed + samme skyv = samme resultat.
 // Algoritmene for treff, kvadrater, kjeder og påfyll (nærmeste kant, ett steg om gangen) er hentet fra prototypen.
 
-export const SPECIAL_NAMES = { bearer: 'Bæreren', conductor: 'Dirigenten', acrobat: 'Akrobaten', circus: 'Sirkus' };
+export const SPECIAL_NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus' };
 const SPECIAL_PTS = 15;          // per brikke fjernet av en spesialeffekt (× kaskade)
+const COMBO_PTS = 20;            // per brikke fjernet av en superkombo (× kaskade)
 const UNUSED_PTS = 50;           // per ubrukte skyv
 const PERFECT_PTS = 100;
 const MAX_CASCADES = 60;
+const FINALE_MAX = 10;           // Festparade: høyst så mange spesialer
+const FINALE_PTS = 15;           // per brikke i Festparaden
+const FINALE_BONUS = 60;         // per spesial i Festparaden
+
+// Superkomboer: to spesialer som utløses sammen. Nøkkel = de to typene sortert alfabetisk.
+export const COMBOS = {
+  'bearer+bearer': { name: 'Triple Lift', bonus: 150 },
+  'acrobat+acrobat': { name: 'Triple Flip', bonus: 150 },
+  'acrobat+bearer': { name: 'Star Cross', bonus: 200 },
+  'bearer+circus': { name: 'Cannon Parade', bonus: 300 },
+  'acrobat+circus': { name: 'Cannon Parade', bonus: 300 },
+  'circus+circus': { name: 'Big Bang', bonus: 500 },
+  'bearer+conductor': { name: 'Lifter Choir', bonus: 400 },
+  'acrobat+conductor': { name: 'Acrobat Orchestra', bonus: 400 },
+  'circus+conductor': { name: 'Circus Orchestra', bonus: 450 },
+  'conductor+conductor': { name: 'The Whole Town Dances', bonus: 800 },
+};
+export const comboKey = (a, b) => [a, b].sort().join('+');
 
 // ---------------------------------------------------------------- RNG (mulberry32)
 function seedToInt(seed) {
@@ -157,9 +176,9 @@ const MODS = { z: 'sleep', s: 'stubborn', k: 'crate', B: 'bearer', D: 'conductor
 function parseToken(tok, C) {
   if (tok === '.' || tok === '' || tok == null) return null;
   const m = /^([0-9])([zskBDAC]?)$/.exec(tok);
-  if (!m) throw new Error(`Ugyldig layout-token «${tok}»`);
+  if (!m) throw new Error(`Invalid layout token "${tok}"`);
   const color = +m[1];
-  if (color >= C) throw new Error(`Layout-farge ${color} finnes ikke (C=${C})`);
+  if (color >= C) throw new Error(`Layout color ${color} does not exist (C=${C})`);
   const t = { color, kind: 'normal' };
   const mod = MODS[m[2]];
   if (mod === 'sleep' || mod === 'stubborn' || mod === 'crate') t[mod] = true;
@@ -196,20 +215,20 @@ export function newGame(level, opts = {}) {
     rngIncoming: createRng((base ^ 0x9e3779b9) + 0x632be5ab),
     round: 1, rounds: level.rounds ?? 10, moves: level.moves ?? 3, movesLeft: level.moves ?? 3, maxLen: level.maxLen ?? 2,
     score: 0, undoStack: [],
-    stats: { removedByColor: Array(C).fill(0), chains: 0, squares: 0, specials: 0, woken: 0, crates: 0 },
+    stats: { removedByColor: Array(C).fill(0), chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0 },
     doors: { rows: new Set(level.doors?.rows ?? []), cols: new Set(level.doors?.cols ?? []) },
     goals: (level.goals ?? []).map(g => ({ ...g })),
     stars: level.stars ?? [0, 0, 0],
     continueAfterWin: !!opts.continueAfterWin,
-    over: false, won: false, log: [], nextId: 1,
+    over: false, won: false, log: [], nextId: 1, extraMoves: 0,
   };
   // Layout: faste brikker først, så trekkes resten fra RNG uten å lage treff
   const lay = level.layout;
-  if (lay && lay.length !== N) throw new Error(`layout må ha ${N} rader`);
+  if (lay && lay.length !== N) throw new Error(`layout must have ${N} rows`);
   const g = state.grid;
   for (let r = 0; r < N; r++) {
     const toks = lay ? String(lay[r]).trim().split(/\s+/) : [];
-    if (lay && toks.length !== N) throw new Error(`layout-rad ${r} må ha ${N} token`);
+    if (lay && toks.length !== N) throw new Error(`layout row ${r} must have ${N} tokens`);
     g.push([]);
     for (let c = 0; c < N; c++) {
       const t = lay ? parseToken(toks[c], C) : null;
@@ -319,17 +338,19 @@ export function undo(state) {
 // ---------------------------------------------------------------- påfyll (prototypens «nærmeste kant»)
 // Hvert tomrom fylles fra nærmeste ytterkant. Alt mellom kanten og tomrommet dyttes én rute inn per steg, og en ny
 // brikke kommer inn fra kanten. Likt: ovenfra, nedenfra, venstre, høyre. Kasser dyttes helst ikke (andre kanter velges).
-// Fra kaskade CALM_FROM og utover trekkes nye brikker helst slik at de ikke gir treff med en gang (deterministisk),
-// så brett med få farger ikke kaskaderer i det uendelige.
-const CALM_FROM = 4;
+// Rolig påfyll (tempo): fra kaskade CALM_FROM trekkes NYE brikker slik at de ikke gir treff av seg selv der de kommer
+// inn (første farge fra RNG, ellers neste farge som ikke gir treff – deterministisk, ett RNG-trekk per brikke).
+// Brikker som dyttes inn av påfyllet kan fortsatt lage treff, så kaskader skjer – men sjeldnere, og spillerens egne
+// skyv betyr mest. CALM_FROM = 1: også påfyllet etter første treff-steg er rolig.
+export const CALM_FROM = 1;
 function fillBoard(state, events, calm = false) {
   const N = state.N, g = state.grid;
   const draw = (r, c) => {
-    if (!calm) return state.rng.int(state.C);
+    const v0 = state.rng.int(state.C);
+    if (!calm) return v0;
     const cg = matchColors(g);
-    let v = 0;
-    for (let tries = 0; tries < 8; tries++) { v = state.rng.int(state.C); if (!makesMatch(cg, N, r, c, v)) break; }
-    return v;
+    for (let k = 0; k < state.C; k++) { const v = (v0 + k) % state.C; if (!makesMatch(cg, N, r, c, v)) return v; }
+    return v0;
   };
   const SIDES = [
     (r, c) => [r, k => [r - k, c]], (r, c) => [N - 1 - r, k => [r + k, c]],
@@ -399,14 +420,149 @@ function specialArea(state, kind, r, c, color) {
   return out;
 }
 
-// ---------------------------------------------------------------- runden
-export function resolveRound(state) {
-  const events = [];
-  if (state.over) return { events, points: 0, roundBonus: 0, perfect: false, unusedBonus: 0, roundPoints: 0 };
-  const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
-  const movesUsed = state.moves - state.movesLeft;
-  let casc = 0, points = 0, firstGroups = 0, groupsN = 0, tilesN = 0;
+// Område for en superkombo med sentrum (r,c). Dirigent-komboer har egne «deler» (se fireQueue).
+function comboArea(state, key, r, c) {
+  const N = state.N, out = [];
+  for (let rr = 0; rr < N; rr++) for (let cc = 0; cc < N; cc++) {
+    const dr = Math.abs(rr - r), dc = Math.abs(cc - c);
+    let hit = false;
+    switch (key) {
+      case 'bearer+bearer': hit = dc <= 1; break;                         // tre kolonner
+      case 'acrobat+acrobat': hit = dr <= 1; break;                       // tre rader
+      case 'acrobat+bearer': hit = dr === 0 || dc === 0 || (dr <= 1 && dc <= 1); break;   // kors + 3×3 i midten
+      case 'bearer+circus': case 'acrobat+circus': hit = dr <= 1 || dc <= 1; break;      // tre rader og tre kolonner
+      case 'circus+circus': hit = dr <= 4 && dc <= 4; break;              // 9×9
+      case 'conductor+conductor': hit = true; break;                      // hele brettet
+    }
+    if (hit && !(dr === 0 && dc === 0)) out.push([rr, cc]);
+  }
+  return out;
+}
 
+const isLiveSpecial = t => t && t.kind !== 'normal' && !t.sleep && !t.crate;
+
+// Spesialer i køen utløses én om gangen (de kan utløse hverandre). En spesial som utløses mens en annen spesial står
+// inntil den (4-nabo) eller er med i samme treffgruppe, smelter sammen med den til en superkombo.
+// ctx = {casc, claimed:Set, removedAll:[], wakeSet, crateSet, stubbornHit, events, combos:bool, ptsTile, ptsChained}
+function fireQueue(state, queue, ctx) {
+  const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
+  const { claimed, events } = ctx;
+  let pts = 0;
+  // én celle i et spesialområde: hindringer reagerer, spesialer køes (kjedereaksjon), resten fjernes
+  const take = (rr, cc, cells, triggers) => {
+    const k = idx(rr, cc), t = g[rr][cc];
+    if (!t || claimed.has(k)) return;
+    claimed.add(k);
+    if (t.sleep) { ctx.wakeSet.add(t); return; }
+    if (t.crate) { ctx.crateSet.add(t); return; }
+    if (t.stubborn) { ctx.stubbornHit.push(t); return; }
+    if (t.kind !== 'normal') { queue.push({ r: rr, c: cc, tile: t, chained: true, group: -1 }); triggers.push(t.id); return; }
+    cells.push([rr, cc]);
+  };
+  const findPartner = s => {
+    if (!ctx.combos || s.noCombo) return null;
+    const cands = [];
+    for (let qi = 0; qi < queue.length; qi++) {                 // ventende i køen: samme gruppe eller nabo
+      const q = queue[qi];
+      if (q.noCombo || !isLiveSpecial(q.tile)) continue;
+      const adj = Math.abs(q.r - s.r) + Math.abs(q.c - s.c) === 1;
+      if (adj || (s.group >= 0 && q.group === s.group)) cands.push({ r: q.r, c: q.c, tile: q.tile, qi, d: adj ? 0 : 1 });
+    }
+    for (const [dr, dc] of DIRS4) {                              // nabo som ikke er rørt ennå
+      const rr = s.r + dr, cc = s.c + dc;
+      if (!inside(N, rr, cc) || claimed.has(idx(rr, cc))) continue;
+      const t = g[rr][cc];
+      if (isLiveSpecial(t) && !t.stubborn) cands.push({ r: rr, c: cc, tile: t, qi: -1, d: 0 });
+    }
+    if (!cands.length) return null;
+    cands.sort((a, b) => a.d - b.d || a.r - b.r || a.c - b.c);
+    return cands[0];
+  };
+  while (queue.length) {
+    const s = queue.shift(), { r, c, tile } = s;
+    const p = findPartner(s);
+    if (p) {
+      if (p.qi >= 0) queue.splice(p.qi, 1); else claimed.add(idx(p.r, p.c));
+      const key = comboKey(tile.kind, p.tile.kind), info = COMBOS[key];
+      const cells = [], triggers = [], parts = [];
+      const cond = tile.kind === 'conductor' ? tile : p.tile.kind === 'conductor' ? p.tile : null;
+      const other = cond === tile ? p.tile : tile;
+      if (cond && other.kind !== 'conductor') {
+        // alle i dirigentens farge blir den andre spesialen og går av etter tur (nærmest først)
+        const mine = [];
+        for (let rr = 0; rr < N; rr++) for (let cc = 0; cc < N; cc++) {
+          const t = g[rr][cc];
+          if (!t || claimed.has(idx(rr, cc)) || t.color !== cond.color) continue;
+          if (t.sleep || t.crate || t.stubborn) continue;
+          mine.push([rr, cc]);
+        }
+        mine.sort((a, b) => (Math.abs(a[0] - r) + Math.abs(a[1] - c)) - (Math.abs(b[0] - r) + Math.abs(b[1] - c)) || a[0] - b[0] || a[1] - b[1]);
+        for (const [rr, cc] of mine) claimed.add(idx(rr, cc));
+        for (const [rr, cc] of mine) {
+          const t = g[rr][cc], pc = [];
+          // spesialer i dirigentens farge går av som seg selv (ingen ny kombo), resten blir den andre typen
+          const kind = t.kind !== 'normal' ? t.kind : other.kind;
+          for (const [ar, ac] of specialArea(state, kind, rr, cc, t.color)) take(ar, ac, pc, triggers);
+          parts.push({ tileId: t.id, r: rr, c: cc, kind, was: t.kind, cells: pc, tileIds: pc.map(([a, b2]) => g[a][b2].id) });
+          cells.push(...pc);
+        }
+      } else {
+        for (const [ar, ac] of comboArea(state, key, r, c)) { if (ar === p.r && ac === p.c) continue; take(ar, ac, cells, triggers); }
+      }
+      const n = cells.length + parts.length;
+      const cp = (COMBO_PTS * n + info.bonus) * ctx.casc;
+      pts += cp;
+      state.stats.combos = (state.stats.combos || 0) + 1;
+      const ev = { type: 'combo', key, name: info.name, kinds: [tile.kind, p.tile.kind], tileId: tile.id, partnerId: p.tile.id,
+        r, c, from: [p.r, p.c], color: tile.color, partnerColor: p.tile.color, cells: cells.map(x => x.slice()),
+        tileIds: cells.map(([a, b2]) => g[a][b2].id), points: cp, triggers, chained: !!s.chained };
+      if (parts.length) ev.parts = parts;
+      events.push(ev);
+      const rem = [[r, c], [p.r, p.c], ...parts.map(x => [x.r, x.c]), ...cells];
+      events.push({ type: 'remove', cells: rem.map(x => x.slice()), tileIds: rem.map(([a, b2]) => g[a][b2].id), reason: 'special' });
+      ctx.removedAll.push(...rem);
+      continue;
+    }
+    const cells = [], triggers = [];
+    for (const [rr, cc] of specialArea(state, tile.kind, r, c, tile.color)) take(rr, cc, cells, triggers);
+    const sp = ctx.ptsTile * ctx.casc * (cells.length + (s.chained ? 1 : 0)) + (s.bonus || 0);
+    pts += sp;
+    events.push({ type: 'activate', tileId: tile.id, kind: tile.kind, r, c, cells: cells.map(x => x.slice()), tileIds: cells.map(([a, b2]) => g[a][b2].id), points: sp, triggers, chained: s.chained });
+    const rem = [[r, c], ...cells];
+    events.push({ type: 'remove', cells: rem.map(x => x.slice()), tileIds: rem.map(([a, b2]) => g[a][b2].id), reason: 'special' });
+    ctx.removedAll.push(...rem);
+  }
+  return pts;
+}
+
+// naboer til fjernede: sovende våkner, kasser knuses; så hendelsene for hindringene, og cellene tømmes
+function settle(state, ctx, created = []) {
+  const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
+  const { events, removedAll, wakeSet, crateSet, stubbornHit } = ctx;
+  const removedKeys = new Set(removedAll.map(([r, c]) => idx(r, c)));
+  if (!ctx.noNeighbours) for (const [r, c] of removedAll) for (const [dr, dc] of DIRS4) {
+    const rr = r + dr, cc = c + dc; if (!inside(N, rr, cc) || removedKeys.has(idx(rr, cc))) continue;
+    const t = g[rr][cc]; if (!t) continue;
+    if (t.sleep) wakeSet.add(t);
+    if (t.crate) crateSet.add(t);
+  }
+  if (stubbornHit.length) { for (const t of stubbornHit) t.stubborn = false; events.push({ type: 'stubborn', tileIds: stubbornHit.map(t => t.id) }); }
+  if (wakeSet.size) { for (const t of wakeSet) t.sleep = false; state.stats.woken += wakeSet.size; events.push({ type: 'wake', tileIds: [...wakeSet].map(t => t.id) }); }
+  if (crateSet.size) { for (const t of crateSet) t.crate = false; state.stats.crates += crateSet.size; events.push({ type: 'crate', tileIds: [...crateSet].map(t => t.id) }); }
+  for (const sp of created) {
+    g[sp.r][sp.c].kind = sp.kind; state.stats.specials++;
+    events.push({ type: 'specialCreated', tileId: sp.tileId, kind: sp.kind, r: sp.r, c: sp.c });
+  }
+  for (const [r, c] of removedAll) { if (!g[r][c]) continue; state.stats.removedByColor[g[r][c].color]++; g[r][c] = null; }
+}
+const newCtx = (events, casc, o = {}) => ({ casc, events, claimed: new Set(), removedAll: [], wakeSet: new Set(), crateSet: new Set(), stubbornHit: [], combos: true, ptsTile: SPECIAL_PTS, ...o });
+
+// ---------------------------------------------------------------- runden
+// Treff → fjern → spesialer → påfyll, gjentatt til brettet ikke har flere treff. Brukes av runden, Festparaden og hammeren,
+// slik at ingenting blir stående med treff på brettet når noe er ferdig.
+function runCascades(state, events, casc = 0) {
+  const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
+  let points = 0, firstGroups = 0, groupsN = 0, tilesN = 0, combosN = 0;
   while (casc < MAX_CASCADES) {
     const { groups, chains } = findGroups(matchColors(g));
     if (!groups.length) break;
@@ -416,9 +572,9 @@ export function resolveRound(state) {
     state.stats.chains += chains.length;
 
     let stepPts = 0;
-    const claimed = new Set();          // celler som allerede er håndtert i dette steget
+    const ctx = newCtx(events, casc);
+    const { claimed } = ctx;
     const removeMatch = [];             // [r,c]
-    const stubbornHit = [], wakeSet = new Set(), crateSet = new Set();
     const created = [], queue = [];
     const evGroups = groups.map((gr, gi) => {
       const n = gr.cells.length;
@@ -447,8 +603,8 @@ export function resolveRound(state) {
         const k = idx(r, c); if (claimed.has(k)) continue;
         claimed.add(k);
         const t = g[r][c];
-        if (t.stubborn) stubbornHit.push(t);
-        else if (t.kind !== 'normal') queue.push({ r, c, tile: t, chained: false });
+        if (t.stubborn) ctx.stubbornHit.push(t);
+        else if (t.kind !== 'normal') queue.push({ r, c, tile: t, chained: false, group: gi });
         else removeMatch.push([r, c]);
       }
       const out = { id: `c${casc}g${gi}`, color: gr.color, cells: gr.cells.map(x => x.slice()), tileIds: gr.cells.map(([r, c]) => g[r][c].id), sq: gr.sq, chain: gr.chain, points: pts };
@@ -457,54 +613,31 @@ export function resolveRound(state) {
     });
     events.push({ type: 'match', groups: evGroups });
 
-    const removedAll = [];   // alle fjernede celler i steget
     if (removeMatch.length) {
       events.push({ type: 'remove', cells: removeMatch.map(x => x.slice()), tileIds: removeMatch.map(([r, c]) => g[r][c].id), reason: 'match' });
-      removedAll.push(...removeMatch);
+      ctx.removedAll.push(...removeMatch);
     }
-    // spesialer som er med i treff utløses; de kan utløse hverandre (kjedereaksjon)
-    while (queue.length) {
-      const s = queue.shift(), { r, c, tile } = s;
-      const cells = [], triggers = [];
-      for (const [rr, cc] of specialArea(state, tile.kind, r, c, tile.color)) {
-        const k = idx(rr, cc), t = g[rr][cc];
-        if (!t || claimed.has(k)) continue;
-        claimed.add(k);
-        if (t.sleep) { wakeSet.add(t); continue; }
-        if (t.crate) { crateSet.add(t); continue; }
-        if (t.stubborn) { stubbornHit.push(t); continue; }
-        if (t.kind !== 'normal') { queue.push({ r: rr, c: cc, tile: t, chained: true }); triggers.push(t.id); continue; }
-        cells.push([rr, cc]);
-      }
-      const pts = SPECIAL_PTS * casc * (cells.length + (s.chained ? 1 : 0));
-      stepPts += pts;
-      events.push({ type: 'activate', tileId: tile.id, kind: tile.kind, r, c, cells: cells.map(x => x.slice()), tileIds: cells.map(([a, b]) => g[a][b].id), points: pts, triggers, chained: s.chained });
-      const rem = [[r, c], ...cells];
-      events.push({ type: 'remove', cells: rem.map(x => x.slice()), tileIds: rem.map(([a, b]) => g[a][b].id), reason: 'special' });
-      removedAll.push(...rem);
-    }
-    // naboer til fjernede: sovende våkner, kasser knuses
-    const removedKeys = new Set(removedAll.map(([r, c]) => idx(r, c)));
-    for (const [r, c] of removedAll) for (const [dr, dc] of DIRS4) {
-      const rr = r + dr, cc = c + dc; if (!inside(N, rr, cc) || removedKeys.has(idx(rr, cc))) continue;
-      const t = g[rr][cc]; if (!t) continue;
-      if (t.sleep) wakeSet.add(t);
-      if (t.crate) crateSet.add(t);
-    }
-    if (stubbornHit.length) { for (const t of stubbornHit) t.stubborn = false; events.push({ type: 'stubborn', tileIds: stubbornHit.map(t => t.id) }); }
-    if (wakeSet.size) { for (const t of wakeSet) t.sleep = false; state.stats.woken += wakeSet.size; events.push({ type: 'wake', tileIds: [...wakeSet].map(t => t.id) }); }
-    if (crateSet.size) { for (const t of crateSet) t.crate = false; state.stats.crates += crateSet.size; events.push({ type: 'crate', tileIds: [...crateSet].map(t => t.id) }); }
-    for (const sp of created) {
-      g[sp.r][sp.c].kind = sp.kind; state.stats.specials++;
-      events.push({ type: 'specialCreated', tileId: sp.tileId, kind: sp.kind, r: sp.r, c: sp.c });
-    }
-    for (const [r, c] of removedAll) { state.stats.removedByColor[g[r][c].color]++; g[r][c] = null; }
+    // spesialer som er med i treff utløses; de kan utløse hverandre (kjedereaksjon) og smelte sammen (superkombo)
+    const c0 = state.stats.combos | 0;
+    stepPts += fireQueue(state, queue, ctx);
+    combosN += (state.stats.combos | 0) - c0;
+    settle(state, ctx, created);
     points += stepPts; state.score += stepPts;
     events.push({ type: 'score', points: stepPts, total: state.score });
     fillBoard(state, events, casc >= CALM_FROM);
   }
+  return { casc, points, firstGroups, groupsN, tilesN, combosN };
+}
 
-  const unusedBonus = state.movesLeft * UNUSED_PTS;
+export function resolveRound(state) {
+  const events = [];
+  if (state.over) return { events, points: 0, roundBonus: 0, perfect: false, unusedBonus: 0, roundPoints: 0 };
+  const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
+  const extra = state.extraMoves | 0;
+  const movesUsed = state.moves + extra - state.movesLeft;
+  const { casc, points, firstGroups, groupsN, tilesN, combosN } = runCascades(state, events);
+
+  const unusedBonus = Math.max(0, state.movesLeft - extra) * UNUSED_PTS;
   const perfect = state.moves > 0 && state.movesLeft === 0 && casc > 0 && firstGroups >= movesUsed;
   const roundBonus = unusedBonus + (perfect ? PERFECT_PTS : 0);
   state.score += roundBonus;
@@ -512,13 +645,129 @@ export function resolveRound(state) {
   const roundPoints = points + roundBonus;
   events.push({ type: 'roundEnd', unusedBonus, perfect, roundPoints });
 
-  state.log.push({ round: state.round, points, roundBonus, roundPoints, cascades: casc, groups: groupsN, tiles: tilesN, perfect, movesUsed });
+  state.log.push({ round: state.round, points, roundBonus, roundPoints, cascades: casc, groups: groupsN, tiles: tilesN, perfect, movesUsed, combos: combosN });
   state.round++;
   state.movesLeft = state.moves;
+  state.extraMoves = 0;
   state.undoStack = [];
   if (isWon(state)) state.won = true;
   if ((state.won && !state.continueAfterWin) || state.round > state.rounds) state.over = true;
   return { events, points, roundBonus, perfect, unusedBonus, roundPoints };
+}
+
+// ---------------------------------------------------------------- Festparade (finale)
+// Når banen er vunnet før siste runde, blir skyvene som er igjen (hele runder som ikke ble spilt) til spesialfigurer
+// på tilfeldige plasser (deterministisk fra spillets RNG). De går av én etter én, og poengene teller mot stjernene.
+export function finaleCount(state) {
+  if (!state.won || state.finaleDone || state.continueAfterWin) return 0;
+  const left = Math.max(0, state.rounds - state.round + 1) * state.moves;
+  return Math.min(FINALE_MAX, left);
+}
+export function finale(state) {
+  const events = [];
+  const K = finaleCount(state);
+  state.finaleDone = true;
+  if (!K) return { events, points: 0, count: 0 };
+  const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
+  const rng = createRng((state.rng.s ^ 0x5eedfe57) >>> 0);
+  const free = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && t.kind === 'normal' && !t.sleep && !t.crate && !t.stubborn) free.push([r, c]); }
+  for (let i = free.length - 1; i > 0; i--) { const j = rng.int(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
+  const picks = free.slice(0, K).map(([r, c]) => {
+    const x = rng.next();
+    const kind = x < .36 ? 'bearer' : x < .72 ? 'acrobat' : x < .92 ? 'circus' : 'conductor';
+    g[r][c].kind = kind;
+    return { tileId: g[r][c].id, kind, r, c };
+  });
+  events.push({ type: 'finale', count: picks.length, specials: picks.map(p => ({ ...p })) });
+  let points = 0;
+  picks.forEach((p, i) => {
+    // finn figuren igjen (påfyllet kan ha flyttet den); er den allerede gått av i en kjedereaksjon, hoppes den over
+    let at = null;
+    for (let r = 0; r < N && !at; r++) for (let c = 0; c < N; c++) if (g[r][c]?.id === p.tileId) { at = [r, c]; break; }
+    if (!at) return;
+    events.push({ type: 'finaleStep', index: i, total: picks.length, tileId: p.tileId, kind: p.kind, r: at[0], c: at[1] });
+    const ctx = newCtx(events, 1, { combos: false, ptsTile: FINALE_PTS });
+    ctx.claimed.add(idx(at[0], at[1]));
+    const pts = fireQueue(state, [{ r: at[0], c: at[1], tile: g[at[0]][at[1]], chained: false, group: -1, bonus: FINALE_BONUS }], ctx);
+    settle(state, ctx);
+    points += pts; state.score += pts;
+    events.push({ type: 'score', points: pts, total: state.score });
+    fillBoard(state, events, true);
+    const cz = runCascades(state, events, 1);   // figurer som dyttes inn kan lage treff – ta dem før neste
+    points += cz.points;
+  });
+  events.push({ type: 'finaleEnd', points });
+  state.finale = { count: picks.length, points };
+  return { events, points, count: picks.length };
+}
+
+// ---------------------------------------------------------------- hjelpemidler (tjenes, kjøpes ikke)
+// Alle er utenfor rundens treff: de gir ingen kaskader med en gang (treff som oppstår, tas når runden kjøres).
+// Hammer og Stokk om tømmer angre-stabelen (skyvene så langt i runden blir stående).
+export function canUseBooster(state, kind) {
+  if (state.over) return false;
+  if (kind === 'plus') return (state.extraMoves | 0) < 3;
+  return kind === 'hammer' || kind === 'shuffle';
+}
+export function addMove(state) {
+  if (!canUseBooster(state, 'plus')) return false;
+  state.movesLeft++; state.extraMoves = (state.extraMoves | 0) + 1;
+  return true;
+}
+// Hammer: vanlig figur fjernes (reddet, ingen poeng); spesial går av; sovende vekkes, kasse knuses, sta mister sta-heten.
+export function useHammer(state, r, c) {
+  if (!canUseBooster(state, 'hammer') || !inside(state.N, r, c)) return null;
+  const g = state.grid, t = g[r][c]; if (!t) return null;
+  const events = [{ type: 'hammer', r, c, tileId: t.id }];
+  const ctx = newCtx(events, 1, { combos: true, noNeighbours: true });
+  let pts = 0;
+  if (t.crate) ctx.crateSet.add(t);
+  else if (t.sleep) ctx.wakeSet.add(t);
+  else if (t.stubborn) ctx.stubbornHit.push(t);
+  else if (t.kind !== 'normal') { ctx.claimed.add(r * state.N + c); pts = fireQueue(state, [{ r, c, tile: t, chained: false, group: -1 }], ctx); }
+  else { events.push({ type: 'remove', cells: [[r, c]], tileIds: [t.id], reason: 'hammer' }); ctx.removedAll.push([r, c]); }
+  settle(state, ctx);
+  if (pts) { state.score += pts; events.push({ type: 'score', points: pts, total: state.score }); }
+  fillBoard(state, events, true);
+  const cz = runCascades(state, events);       // treff som oppstår av påfyllet tas med en gang
+  pts += cz.points;
+  state.undoStack = [];
+  return { events, points: pts };
+}
+// Stokk om: figurene (ikke kasser) bytter plass tilfeldig, uten at det blir treff.
+export function shuffleBoard(state) {
+  if (!canUseBooster(state, 'shuffle')) return null;
+  const N = state.N, g = state.grid, pos = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c] && !g[r][c].crate) pos.push([r, c]);
+  const tiles = pos.map(([r, c]) => g[r][c]);
+  // tilfeldig rekkefølge, så bytt bort treff ett og ett (deterministisk fra spillets RNG)
+  const order = tiles.slice();
+  for (let i = order.length - 1; i > 0; i--) { const j = state.rng.int(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+  const best = g.map(row => row.slice());
+  pos.forEach(([r, c], i) => { best[r][c] = order[i]; });
+  let bad = analyze(best).matched.size;
+  for (let tries = 0; tries < 400 && bad > 0; tries++) {
+    const m = [...analyze(best).matched], k = m[state.rng.int(m.length)];
+    const a = [(k / N) | 0, k % N], b = pos[state.rng.int(pos.length)];
+    if (best[a[0]][a[1]].crate || (a[0] === b[0] && a[1] === b[1])) continue;
+    [best[a[0]][a[1]], best[b[0]][b[1]]] = [best[b[0]][b[1]], best[a[0]][a[1]]];
+    const nb = analyze(best).matched.size;
+    if (nb <= bad) bad = nb; else [best[a[0]][a[1]], best[b[0]][b[1]]] = [best[b[0]][b[1]], best[a[0]][a[1]]];
+  }
+  const from = new Map(); pos.forEach(([r, c]) => from.set(g[r][c].id, [r, c]));
+  const moves = [];
+  for (const [r, c] of pos) { const t = best[r][c]; const f = from.get(t.id); if (f[0] !== r || f[1] !== c) moves.push({ tileId: t.id, from: f, to: [r, c] }); }
+  state.grid = best;
+  state.undoStack = [];
+  return { events: [{ type: 'shuffle', moves }] };
+}
+// Ærlig «fortsett»: etter et tap kan et +1-hjelpemiddel byttes i én ekstra runde (UI bestemmer hvor mange ganger).
+export function extraRound(state) {
+  if (!state.over || state.won) return false;
+  state.rounds++; state.over = false; state.movesLeft = state.moves; state.extraMoves = 0; state.undoStack = [];
+  state.extraRounds = (state.extraRounds | 0) + 1;
+  return true;
 }
 
 // ---------------------------------------------------------------- mål og stjerner
@@ -548,7 +797,7 @@ export function starsFor(state) {
 }
 
 // ---------------------------------------------------------------- «så nær»
-const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 function roundFeatures(res) {
   const f = { points: res.points,   // treff- og spesialpoeng (bonus for ubrukte skyv teller ikke)
@@ -585,10 +834,10 @@ export function nearMiss(stateBeforeResolve) {
   const order = ['circus', 'conductor', 'acrobat', 'bearer'];
   const newSpecial = order.find(k => best.f.specials.includes(k) && !base.specials.includes(k));
   let what;
-  if (best.f.chain > base.chain && best.f.chain >= 2) what = `kjede ×${best.f.chain}`;
-  else if (newSpecial) what = SPECIAL_NAMES[newSpecial];
-  else if (best.f.casc > base.casc && best.f.casc >= 2) what = `kombo ×${best.f.casc}`;
-  else if (best.f.sq > base.sq) what = `kvadrat ${best.f.sq}×${best.f.sq}`;
-  const text = what ? `1 skyv unna ${what} (+${fmt(delta)})` : `1 skyv unna +${fmt(delta)} poeng`;
+  if (best.f.chain > base.chain && best.f.chain >= 2) what = `a chain ×${best.f.chain}`;
+  else if (newSpecial) what = (/^[AEIOU]/.test(SPECIAL_NAMES[newSpecial]) ? 'an ' : 'a ') + SPECIAL_NAMES[newSpecial];
+  else if (best.f.casc > base.casc && best.f.casc >= 2) what = `a combo ×${best.f.casc}`;
+  else if (best.f.sq > base.sq) what = `a ${best.f.sq}×${best.f.sq} square`;
+  const text = what ? `1 slide away from ${what} (+${fmt(delta)})` : `1 slide away from +${fmt(delta)} points`;
   return { text, delta, shift: best.shift };
 }

@@ -15,15 +15,19 @@
 //    tilstandene mellom rundene. Vunne tilstander lagres mens søket fortsetter med de ikke-vunne, så den finner også
 //    «vent med siste mål til et stort treff». Brukes til å bevise at 3 stjerner faktisk er mulig på banens frø.
 //
-// Krav per bane (ellers FEIL):
-//  - Spiller vinner på banens frø med minst én runde til gode.
-//  - Spiller vinner på ≥ 85 % av de andre frøene (≥ 90 % i kapittel 1–2).
+// Poengene teller med Festparaden (engine.finale) når banen vinnes før siste runde – slik som i spillet.
+//
+// Krav per bane (ellers FEIL). Banene skal være vinnbare, men knappe:
+//  - Spiller vinner på banens frø.
+//  - Vanlig bane: Spiller vinner på 72–96 % av de andre frøene (kapittel 1: ≥ 80 %), og median seiersrunde er
+//    nest siste eller siste runde (kapittel 1: tidligst to før siste).
+//  - Toppbane (level.hard, omtrent hver 5. bane): vinner på 50–82 % av frøene, median seiersrunde ≥ nest siste.
 //  - s1 < s2 < s3, s1 ≤ poengmålet.
-//  - 3 stjerner mulig: s3 ≤ framsyns beste på banens frø, og Spiller når s3 på minst ett frø.
+//  - 3 stjerner mulig: Spiller når s3 på minst ett frø, og s3 ≤ framsyns beste på banens frø (når Framsyn vinner).
 //  - 3 stjerner krevende: Spiller når s3 på høyst 50 % av frøene.
-//  - 2 stjerner rimelig: Spiller når s2 på 35–90 % av frøene.
+//  - 2 stjerner rimelig: Spiller når s2 på 30–85 % av frøene.
 
-import { Worker, isMainThread, parentPort } from 'node:worker_threads';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import * as E from './engine.js';
@@ -95,7 +99,7 @@ function visibleValue(st, goals) {
   return pts + gv + st.movesLeft * 50 + perfect;
 }
 
-function playerRound(s, W) {
+export function playerRound(s, W, out) {
   const goals = remainingOf(s);
   let best = { st: s, v: visibleValue(s, goals) };
   let frontier = [s];
@@ -114,20 +118,26 @@ function playerRound(s, W) {
     frontier = kids.slice(0, W).map(x => x.st);
     if (!frontier.length) break;
   }
-  const r = E.cloneState(best.st); E.resolveRound(r);
+  const r = E.cloneState(best.st); const res = E.resolveRound(r);
+  if (out) out.push(res);
   return r;
 }
 
-function player(level, seed, { W = 8, cont = !!level.continueAfterWin } = {}) {
+export function player(level, seed, { W = 8, cont = !!level.continueAfterWin, out } = {}) {
   let s = E.newGame(level, { seed, continueAfterWin: cont });
   const timeline = [];
   let winRound = null, winScore = null;
+  let finalePts = 0;
   while (!s.over) {
-    s = playerRound(s, W);
+    s = playerRound(s, W, out);
     timeline.push({ score: s.score, goals: E.goalProgress(s).map(g => g.have) });
-    if (s.won && winRound == null) { winRound = s.round - 1; winScore = s.score; }
+    if (s.won && winRound == null) {
+      winRound = s.round - 1;
+      if (!cont) { const f = E.finale(s); finalePts = f.points; if (out) out.push({ events: f.events, finale: true }); }
+      winScore = s.score;
+    }
   }
-  return { won: s.won, winRound, score: cont ? s.score : (winScore ?? s.score), stars: E.starsFor(s), timeline };
+  return { won: s.won, winRound, score: cont ? s.score : (winScore ?? s.score), stars: E.starsFor(s), timeline, finalePts };
 }
 
 // ------------------------------------------------------------------ «Framsyn»: stråle-søk med fullt resultat
@@ -162,7 +172,7 @@ function foresight(level, seed, B = 5, W = 4) {
   for (let r = 1; r <= level.rounds && states.length; r++) {
     const pool = [], seen = new Set();
     for (const s of states) for (const o of foresightRound(s, W)) {
-      if (o.res.won) { best = Math.max(best, o.res.score); if (firstWin == null) firstWin = r; }
+      if (o.res.won) { const f = E.cloneState(o.res); if (!cont) E.finale(f); best = Math.max(best, f.score); if (firstWin == null) firstWin = r; }
       if (o.res.over) continue;
       const k = gridKey(o.res); if (seen.has(k)) continue; seen.add(k); pool.push(o);
     }
@@ -197,20 +207,24 @@ function judge(level, r) {
   const all = [r.main, ...r.alts];
   const rate = r.alts.filter(x => x.won).length / r.alts.length;
   if (!r.main.won) errs.push('Spiller taper på banens frø');
-  else if (r.main.winRound > level.rounds - 1) errs.push(`Spiller vinner først i siste runde`);
-  const need = level.chapter <= 2 ? 0.9 : 0.85;
-  if (rate < need) errs.push(`Spiller vinner bare ${Math.round(rate * 100)} % av andre frø`);
+  const R = level.rounds, hard = !!level.hard;
+  const [lo, hi] = hard ? [0.5, 0.82] : [level.chapter === 1 ? 0.8 : 0.72, 0.96];
+  if (rate < lo) errs.push(`Spiller vinner bare ${Math.round(rate * 100)} % av andre frø (krav ${Math.round(lo * 100)} %)`);
+  if (rate > hi) errs.push(`for lett: vinner ${Math.round(rate * 100)} % av andre frø (maks ${Math.round(hi * 100)} %)`);
+  const wr = [r.main, ...r.alts].filter(x => x.won).map(x => x.winRound);
+  const med = pct(wr, 0.5), minMed = hard ? R - 1 : level.chapter === 1 ? R - 2 : R - 1;
+  if (wr.length && med < minMed) errs.push(`ikke knapp: median seiersrunde ${med} av ${R} (ønsket ≥ ${minMed})`);
   if (!(s1 < s2 && s2 < s3)) errs.push('stjernene må stige');
   const sg = level.goals.find(g => g.type === 'score');
   if (sg && s1 > sg.n) errs.push('s1 over poengmålet');
-  if (!r.fs.won) errs.push('Framsyn vinner ikke');
-  else if (s3 > r.fs.best) errs.push(`s3 ${s3} > Framsyns beste ${r.fs.best}`);
+  // Framsyn er en øvre grense; på kjede-baner finner den ikke alltid seieren (da beviser Spiller at banen kan vinnes)
+  if (r.fs.won && s3 > r.fs.best) errs.push(`s3 ${s3} > Framsyns beste ${r.fs.best}`);
   const won = all.filter(x => x.won);
   const f3 = won.filter(x => x.score >= s3).length / all.length, f2 = won.filter(x => x.score >= s2).length / all.length;
   if (f3 === 0) errs.push('Spiller får aldri 3 stjerner');
   if (f3 > 0.5) errs.push(`3 stjerner for lett (${Math.round(f3 * 100)} %)`);
-  if (f2 < 0.35 || f2 > 0.9) errs.push(`2 stjerner ${Math.round(f2 * 100)} % (ønsket 35–90 %)`);
-  return { errs, rate, f2, f3, won };
+  if (f2 < 0.3 || f2 > 0.85) errs.push(`2 stjerner ${Math.round(f2 * 100)} % (ønsket 30–85 %)`);
+  return { errs, rate, f2, f3, won, med };
 }
 
 function suggestStars(level, won) {
@@ -219,7 +233,7 @@ function suggestStars(level, won) {
   const sg = level.goals.find(g => g.type === 'score');
   const s1 = sg ? sg.n : 100;
   const s2 = Math.max(s1 + 100, nice(pct(sc, 0.4)));
-  return [s1, s2, Math.max(s2 + 100, nice(pct(sc, 0.75)))];
+  return [s1, s2, Math.max(s2 + 100, nice(pct(sc, 0.78)))];
 }
 
 // ------------------------------------------------------------------ dagens brett
@@ -235,7 +249,8 @@ function verifyDaily(date) {
 }
 
 // ------------------------------------------------------------------ arbeidertråd
-if (!isMainThread) {
+const IS_CLI = isMainThread && process.argv[1] && fileURLToPath(new URL('file://' + (await import('node:path')).resolve(process.argv[1]))) === SELF;
+if (!isMainThread && workerData === 'levels.verify') {
   parentPort.on('message', job => {
     let res;
     if (job.type === 'level') res = verifyLevel(LEVELS.find(l => l.id === job.id));
@@ -243,7 +258,7 @@ if (!isMainThread) {
     else res = verifyDaily(job.date);
     parentPort.postMessage({ type: job.type, res });
   });
-} else {
+} else if (IS_CLI) {
   const args = process.argv.slice(2);
   const calib = args.includes('--calib');
   const dailyArg = args.find(a => a.startsWith('--daily'));
@@ -282,7 +297,7 @@ if (!isMainThread) {
   if (jobs.length) await new Promise(done => {
     let next = 0, completed = 0; const workers = [];
     for (let w = 0; w < Math.min(os.cpus().length, jobs.length); w++) {
-      const wk = new Worker(SELF); workers.push(wk);
+      const wk = new Worker(SELF, { workerData: 'levels.verify' }); workers.push(wk);
       const feed = () => { if (next < jobs.length) wk.postMessage(jobs[next++]); };
       wk.on('message', m => {
         if (m.type === 'daily') res.daily.push(m.res); else res[m.type].set(m.res.id, m.res);
@@ -319,17 +334,17 @@ if (!isMainThread) {
   } else {
     if (levels.length) {
       console.log(`\nBaneverifisering: Spiller på banens frø + ${K_SEEDS} andre frø, Framsyn på banens frø. ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
-      console.log(pad('id', 3) + pad('navn', 17) + pad('kap', 4) + pad('N/C/s/r', 10) + pad('Spiller (banens frø)', 23) + pad('andre frø', 12) + pad('Framsyn', 16) + pad('stjerner', 16) + pad('★★/★★★', 9) + 'status');
+      console.log(pad('id', 3) + pad('navn', 17 + 2) + pad('kap', 4) + pad('N/C/s/r', 10) + pad('Spiller (banens frø)', 23) + pad('andre frø', 12) + pad('Framsyn', 16) + pad('stjerner', 17) + pad('★★/★★★', 9) + 'status');
       for (const l of levels) {
         const r = res.level.get(l.id), j = judge(l, r);
         const mtxt = r.main.won ? `vant r${r.main.winRound}/${l.rounds} ${r.main.score}p ${r.main.stars}★` : `TAPTE ${r.main.score}p`;
         const rounds = r.alts.filter(x => x.won).map(x => x.winRound);
-        const atxt = `${Math.round(j.rate * 100)}% r~${pct(rounds, 0.5)}`;
+        const atxt = `${Math.round(j.rate * 100)}% r~${j.med}`;
         const ftxt = r.fs.won ? `r${r.fs.firstWin} ${r.fs.best}p` : 'tapte';
         const st = j.errs.length ? `FEIL: ${j.errs.join('; ')} [forslag ${suggestStars(l, j.won).join('/')}]` : 'OK';
         j.errs.length ? bad++ : ok++;
         if (args.includes('--suggest')) suggestions[l.id] = { stars: suggestStars(l, j.won) };
-        console.log(pad(l.id, 3) + pad(l.name, 17) + pad(l.chapter, 4) + pad(`${l.N}/${l.C}/${l.moves}/${l.rounds}`, 10) + pad(mtxt, 23) + pad(atxt, 12) + pad(ftxt, 16) + pad(l.stars.join('/'), 16) + pad(`${Math.round(j.f2 * 100)}/${Math.round(j.f3 * 100)}%`, 9) + st);
+        console.log(pad(l.id, 3) + pad(l.name + (l.hard ? ' ▲' : ''), 17 + 2) + pad(l.chapter, 4) + pad(`${l.N}/${l.C}/${l.moves}/${l.rounds}`, 10) + pad(mtxt, 23) + pad(atxt, 12) + pad(ftxt, 16) + pad(l.stars.join('/'), 17) + pad(`${Math.round(j.f2 * 100)}/${Math.round(j.f3 * 100)}%`, 9) + st);
       }
     }
     if (res.daily.length) {

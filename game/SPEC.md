@@ -39,6 +39,10 @@ game/js/ui.js          skjermer: kart, baneintro, resultat, dagens brett, by, ga
   (rekker av ulik farge ende mot ende i samme linje, se prototypen).
 - Fjernede celler fylles fra **nærmeste kant** (likt: ovenfra, nedenfra, venstre, høyre), én rute per steg, som i prototypen.
   Nye brikker trekkes fra motorens deterministiske RNG.
+- **Rolig påfyll** (tempo, `CALM_FROM = 1`): påfyllet etter et treff-steg trekker nye brikker slik at de ikke lager treff
+  der de kommer inn (første farge fra RNG; gir den treff, neste farge som ikke gjør det – ett RNG-trekk per brikke, så alt er
+  like deterministisk). Brikker som *dyttes* av påfyllet kan fortsatt lage treff, så kaskader finnes, men sjeldnere.
+  Mål: en vanlig god runde spilles av på 4–8 s.
 - **Ubrukte skyv**: +50 per skyv ved rundeslutt. **Perfekt runde**: alle skyv brukt, og første treff-steg har minst like
   mange grupper som brukte skyv → +100.
 
@@ -54,6 +58,38 @@ spesialfigur i gruppens farge – i stedet for å fjernes:
 Prioritet hvis flere passer: circus > conductor > acrobat > bearer. Spesialer kan utløse hverandre (kjedereaksjon).
 Hver fjernet brikke fra en spesialeffekt gir 15 poeng × kaskade. Spesialer blir liggende mellom runder.
 
+### Superkombo (to spesialer sammen)
+Når en spesial utløses og en annen levende spesial er **4-nabo** (enten ventende i køen eller urørt på brettet) eller er
+med i **samme treffgruppe**, slås de sammen til én superkombo i stedet for to vanlige effekter. Partneren går til den
+utløste spesialens rute. Valg ved flere kandidater: naboer før samme-gruppe, så øverst/venstre. Sovende/kasse/sta er aldri partner.
+| Kombo (`key` = typene sortert) | Navn | Område rundt (r,c) | Bonus |
+|---|---|---|---|
+| bearer+bearer | Trippelløft | 3 kolonner (c-1..c+1) | 150 |
+| acrobat+acrobat | Trippelsalto | 3 rader | 150 |
+| acrobat+bearer | Stjernekors | rad + kolonne + 3×3 i midten | 200 |
+| bearer+circus / acrobat+circus | Kanonparade | 3 rader og 3 kolonner | 300 |
+| circus+circus | Storsmell | 9×9 | 500 |
+| bearer/acrobat/circus+conductor | Bærerkoret / Akrobatorkesteret / Sirkusorkesteret | alle brikker i dirigentens farge (ikke sovende/kasse/sta) blir den andre typen (eksisterende spesialer beholder sin) og går av én og én, nærmest først, hver med sitt område | 400 / 400 / 450 |
+| conductor+conductor | Hele byen danser | hele brettet | 800 |
+Poeng: `(20 × (fjernede brikker + deler) + bonus) × kaskade`. Spesialer i området utløses som vanlig (kjede), og kan
+selv danne nye komboer. Kassene/sovende/sta i området behandles som ved vanlige spesialer. `stats.combos` teller.
+
+### Festparade (finale)
+Vinnes banen før siste runde (ikke i «fortsett etter seier»-modus), blir gjenstående skyv – `(rounds - round + 1) × moves`,
+høyst 10 – til spesialer på tilfeldige (seedede: `state.rng.s ^ 0x5eedfe57`) ruter: 36 % bearer, 36 % acrobat, 20 % circus,
+8 % conductor. De går av én og én med musikk. Poeng: 15 per brikke + 60 per spesial (ingen kaskade-ganging, ingen komboer,
+rolig påfyll). Poengene teller med i stjernene. Spilleren kan trykke hvor som helst for å hoppe over – resultatet er
+det samme (motoren har allerede regnet ut alt). `engine.finaleCount(state)`, `engine.finale(state)`.
+
+### Hjelpemidler (tjenes – kjøpes aldri)
+- **Hammer**: fjerner én figur (teller som reddet, 0 poeng). Spesial → utløses. Kasse knuses, sovende vekkes, sta mister sta-heten.
+- **+1 skyv**: ett ekstra skyv denne runden (høyst 3 per runde, `state.extraMoves`). Ubrukte ekstra skyv gir ikke +50.
+- **Stokk om**: blander brettet uten treff (kasser blir stående).
+Hammer og Stokk om tømmer angre-stakken (kan ikke angres). Ikke på dagens brett.
+Tjenes: startpakke (1 av hver), **kiste for hver 10. stjerne** (fast rotasjon av innhold) og **rekke på dagens brett**
+(2+ dager på rad: én om dagen, hver 7. dag én av hver). Taper man og har «+1 skyv», tilbys «én runde til» (koster ett, én gang
+per forsøk, `engine.extraRound`). Uten: ærlig tekst om hvordan hjelpemidler tjenes. Ingen kjøp, ingen tidtakere.
+
 ### Hindringer
 - `sleep` (Sovende): har farge, men kan IKKE være med i treff. Våkner (sleep=false) når en nabo (4-nabo) fjernes i et treff.
 - `stubborn` (Sta): er med i treff, men fjernes ikke første gang – mister i stedet `stubborn`. Holder ikke hender mens sta.
@@ -66,7 +102,8 @@ Hver fjernet brikke fra en spesialeffekt gir 15 poeng × kaskade. Spesialer blir
 `goals: [{type, n, color?}]`, typer: `score` (nå n poeng), `rescue` (fjern n brikker av farge `color`), `chain`
 (lag n kjeder), `square` (lag n kvadrat-grupper), `special` (lag n spesialer), `wake` (vekk n sovende),
 `crate` (knus n kasser). Banen vinnes når alle mål er nådd innen `rounds` runder. Stjerner: `stars:[s1,s2,s3]`
-poenggrenser; 1 stjerne krever at banen er vunnet.
+poenggrenser; 1 stjerne krever at banen er vunnet. Stjernene regnes med Festparadens poeng.
+**Toppbane** (`level.hard: true`, omtrent hver 5. bane) er strammere og merkes med krone på kartet.
 
 ## engine.js – API
 
@@ -85,13 +122,21 @@ export function nearMiss(stateBeforeResolve)    // -> null | {text, delta}  f.ek
 export function goalProgress(state)             // -> [{type,n,color?,have,done}]
 export function isWon(state), isOver(state), starsFor(state)  // starsFor -> 0..3
 export function peekIncoming(state, axis, idx, steps)
+export const COMBOS, comboKey(a,b), CALM_FROM
+export function finaleCount(state)              // antall spesialer i Festparaden (0 hvis ingen)
+export function finale(state)                   // -> {events, points, count}; setter state.finale, finaleDone
+export function canUseBooster(state, kind)      // 'hammer'|'plus'|'shuffle'
+export function addMove(state)                  // +1 skyv denne runden -> true/false
+export function useHammer(state, r, c)          // -> {events, points} | null
+export function shuffleBoard(state)             // -> {events} | null
+export function extraRound(state)               // tapt spill: én runde til (rounds++, over=false) -> true/false
 ```
 
 ### state
 ```js
 { level, N, C, grid:[[tile|null]], rng, rngIncoming, round, rounds, moves, movesLeft, maxLen,
-  score, undoStack:[…], stats:{removedByColor:[…], chains, squares, specials, woken, crates},
-  doors:{rows:Set, cols:Set}, over:false, won:false, log:[…] }
+  score, undoStack:[…], stats:{removedByColor:[…], chains, squares, specials, woken, crates, combos},
+  doors:{rows:Set, cols:Set}, over:false, won:false, log:[…], extraMoves, extraRounds?, finale?, finaleDone? }
 tile = { id, color, kind:'normal'|'bearer'|'conductor'|'acrobat'|'circus', sleep?, stubborn?, crate? }
 ```
 
@@ -100,7 +145,10 @@ tile = { id, color, kind:'normal'|'bearer'|'conductor'|'acrobat'|'circus', sleep
 {type:'cascade', level}                                     // nytt treff-steg starter (1,2,3…)
 {type:'match', groups:[{id, color, cells:[[r,c]…], tileIds:[…], sq, chain, points, special?:{kind,r,c,tileId}}]}
 {type:'activate', tileId, kind, r, c, cells:[[r,c]…], tileIds:[…], points}  // spesial utløses (før remove)
-{type:'remove', cells:[[r,c]…], tileIds:[…], reason:'match'|'special'}
+{type:'combo', key, name, kinds:[a,b], tileId, partnerId, r, c, from:[pr,pc], color, partnerColor,
+ cells:[[r,c]…], tileIds:[…], points, triggers:[id…], chained, parts?:[{tileId,r,c,kind,was,cells,tileIds}]}
+                                                            // superkombo (før remove reason 'special'); parts = dirigentkombo
+{type:'remove', cells:[[r,c]…], tileIds:[…], reason:'match'|'special'|'hammer'}
 {type:'stubborn', tileIds:[…]}                              // sta mister sta-heten (blir stående)
 {type:'wake', tileIds:[…]}, {type:'crate', tileIds:[…]}
 {type:'specialCreated', tileId, kind, r, c}
@@ -108,6 +156,10 @@ tile = { id, color, kind:'normal'|'bearer'|'conductor'|'acrobat'|'circus', sleep
 {type:'score', points, total}
 {type:'roundEnd', unusedBonus, perfect, roundPoints}
 ```
+Fra `finale`: `{type:'finale', count, specials:[{tileId,kind,r,c}]}`, så per spesial `{type:'finaleStep', index, total,
+tileId, kind, r, c}` + activate/remove/wake/crate/stubborn/score/fillStep, til slutt `{type:'finaleEnd', points}`.
+Fra `useHammer`: `{type:'hammer', r, c, tileId}` først, så vanlige hendelser. Fra `shuffleBoard`:
+`{type:'shuffle', moves:[{tileId, from, to}]}`.
 Motoren må være testbar i Node (`node --input-type=module`), uten DOM.
 
 ## figures.js – API (SVG-streng for én 100×100-rute, fot ved y≈96)
@@ -139,6 +191,8 @@ export function createBoard(rootEl, {onShift, onChange})
   .setLook(look)
   .setInputEnabled(bool)
   .playEvents(events, {fx, audio}) // async; spiller av resolveRound-hendelser med perfekt timing; resolve når ferdig
+  .pickTile() / .cancelPick() / .picking   // hammer: neste trykk på brettet -> Promise<{r,c}|null>
+  .skip()                          // hopp over resten av avspillingen (Festparaden); brettet settes til motorens tilstand
   .destroy()
 ```
 - Gjenbruk prototypens kontinuerlige magnetiske dra (følger fingeren, magnet mot grid, gummistrikk forbi maks, snapper med
@@ -151,31 +205,40 @@ export function createBoard(rootEl, {onShift, onChange})
   treffet og klapper; `remove` → figurene hopper opp og ut (ikke «pop»); spesial-utløsning får egen animasjon (bearer bærer
   kolonnen opp og ut, conductor dirigerer og fargen marsjerer ut, acrobat salto bortover raden, circus konfetti-kanon);
   `fillStep` → bevegelser med figSide/hopp som i prototypen (gå inn fra siden, hopp opp nedenfra, skli ned i tau ovenfra).
-- Sakte film: fra kaskade 3 og ved spesialer kjøres avspillingen med tidsfaktor 0.6 og lett zoom; skjermristing ved circus/conductor.
+- Sakte film: lett (×0.75) i kaskade 3 og ved første spesial i et steg; fra kaskade 4 går tempoet gradvis opp (×1.16 per
+  steg, maks ×1.8), og etter 3,5 s avspilling i én runde øker tempoet jevnt (maks ×1.9) så lange runder ikke drar ut.
+  Skjermristing ved circus/conductor.
+- Superkombo: partneren går/klatrer til midten, de tar hender, glød bygger seg (lyd `charge`), kort sakte film (×0.35)
+  med stor tekst (`fx.title`: navn + poeng), så smell (`flash`, konfetti, risting, `boom`). Berørte figurer ser mot midten og
+  slynges ut. Dirigentkombo: delene merkes én og én og går av etter tur. Ingen hopp i posisjon/skala (testet med bremset klokke).
+- Festparade: tittel «Festparade!», marsj (`audio.parade`), spesialene merkes og går av én og én (tempo ×1.35).
+  Hammer: SVG-hammer slår ned. Stokk om: figurene hopper i bue til sine nye plasser.
 - Brettet skalerer til bredden (maks ~560px), touch-action:none, fungerer med mus og touch.
 - Respekter `prefers-reduced-motion` (kortere, ingen risting/zoom).
 
 ## fx.js – API
 ```js
 export function createFx(boardEl) -> { confetti(x,y,colors,n), burst(x,y,color), shake(power,ms),
-  slowmo(factor,ms), bubble(x,y,text,ms), floatText(x,y,html), timeScale() }
+  slowmo(factor,ms), bubble(x,y,text,ms), floatText(x,y,html), timeScale(),
+  title(text, sub, ms), flash(x,y,color,radius) }   // title: stor kombo-tekst (sanntid); flash: radial lysglimt
 ```
 Canvas-overlay med requestAnimationFrame; partikler med fysikk (tyngde, luftmotstand, rotasjon). Ingen søppel når inaktiv.
 
 ## audio.js – API
 ```js
 export function createAudio() -> { unlock(), hei(step), clasp(), snap(), whoosh(), cheer(size), star(i), pop(),
-  stomp(), door(), thud(), ui(), win(), lose(), setMuted(b), muted }
+  stomp(), door(), thud(), ui(), win(), lose(), setMuted(b), muted,
+  charge(sec), boom(power), hammer(), chest(), parade(on) }   // parade: marsj-løkke av/på (følger demping)
 ```
 Alt syntetisert med WebAudio. «hei» = kort stemmelignende formant-lyd (to formanter for «æi»), tonehøyde stiger med steg.
-Må lages første gang i en brukerhandling (`unlock`). Volum behagelig, ingen klipping (bruk en master-kompressor).
+Må lages første gang i en brukerhandling (`unlock`); lyder før første brukerhandling ignoreres. Volum behagelig, ingen klipping (bruk en master-kompressor).
 
 ## levels.js – API
 ```js
 export const LEVELS   // 30 baner, i kapitler som introduserer én ting om gangen
 export function dailyLevel(dateStr)  // 'YYYY-MM-DD' -> level, deterministisk fra dato
 ```
-level = `{ id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, stars:[s1,s2,s3], layout?, doors? }`.
+level = `{ id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, stars:[s1,s2,s3], layout?, doors?, hard? }`.
 `layout` (valgfri) = array av N strenger, én token per celle separert med mellomrom. Token = fargesiffer 0–5,
 eventuelt med modifikator: `0z` sovende, `0s` sta, `0k` kasse,
 `0B` bearer, `0D` conductor, `0A` acrobat, `0C` circus, `.` = trekkes fra RNG. Eksempel: `"0 1 2z 3 . 0k"`.
@@ -183,13 +246,21 @@ Kapitler: 1 Grunnleggende (5×5/6×6, 3–4 farger), 2 Kvadrater og kjeder, 3 Sp
 7 Dører, 8 Alt sammen. Hver bane må være vinnbar (verifiser med motoren: et enkelt søk/heuristikk-bot i Node som prøver
 mange skyv-kombinasjoner; logg hvilke som ble verifisert). Dagens brett: 7×7, 5 farger, 3 skyv, maxLen 2, 5 runder,
 mål score, stjerner skalert.
+Kalibrering (`node js/levels.verify.mjs`, botene teller med Festparaden): banen skal være vinnbar men knapp – en god spiller
+vinner typisk i nest siste/siste runde. Vanlig bane: 72–96 % seier over 20 andre frø (kapittel 1 ≥ 80 %), median
+seiersrunde ≥ nest siste (kap. 1: to før siste). Toppbane: 50–82 %. 2★ på 30–85 % av frøene, 3★ på >0 og ≤ 50 %.
 
 ## store.js – API
 ```js
 export function load() / save(data)  // nøkkel 'skyv-v2'
 data = { levels:{[id]:{stars,best}}, daily:{[date]:{score,stars}}, streak:{count,last}, people:[…per farge],
-         totalRescued, hood:'bear', muted:false, seenIntro:{} }
+         totalRescued, hood:'bear', muted:false, seenIntro:{},
+         boosters:{hammer,plus,shuffle}, chests, streakReward, townMin }
 export function starsTotal(data), unlockedHoods(data), townStage(data)
+export const BOOSTERS, BOOSTER_KINDS, CHEST_EVERY (10)
+export function chestsEarned(data), chestItems(k), claimChests(data), addBooster(data,k,n), useBooster(data,k)
+// recordDaily(...) returnerer også reward:[kind…] ved rekke. Migrering: lagring uten boosters får startpakken og chests=0
+// (kister for stjerner man alt har, åpnes ved neste besøk på Hjem).
 ```
 
 ## ui.js / main.js
@@ -199,8 +270,11 @@ poeng, skyv-prikker, mål med fremdrift-ikoner; brett; knapper Ferdig/Angre/Meny
 nytt, med animert figur som viser det), **Resultat** (stjerner som fyller seg én og én med lyd, poeng teller opp,
 «så nær»-tekst, knapper Neste/Igjen/Kart), **Dagens brett** (spill + resultat med «Kopier resultat»-knapp som lager tekst
 som `Skyv og match 9.12 ⭐⭐☆ 1 240 p` + emoji-rad per runde), **Byen** (SVG-scene: hus/festplass/sirkustelt/fontene/
-karusell låses opp ved 25/75/150/300/500 reddede; reddede figurer spaserer rundt med figSide, i sine farger og hetter),
+karusell låses opp ved 100/400/1000/2000/3200 reddede (eldre lagring beholder steder fra de gamle tersklene 25/75/150/300/500 via `townMin`); reddede figurer spaserer rundt med figSide, i sine farger og hetter),
 **Garderobe** (hetter låses opp med stjerner: bunny 6, cat 15, frog 30, dino 45, unicorn 70).
+Spill-skjermen har en rad med hjelpemidler (Hammer, +1 skyv, Stokk om med antall; skjult på dagens brett), et
+fortsett-ark ved tap (når man har «+1 skyv») og «Trykk hvor som helst for å hoppe over» under Festparaden. Kartet viser
+krone på toppbaner og «Kiste om N stjerner». Resultat viser Festparadens poeng, kister og rekke-belønning.
 Etter hver runde: små replikker fra figurene i snakkebobler (per farge, f.eks. rød «Endelig!», gul «Jippi!», grønn «Fint.»,
 blå «Så det der?», lilla «Drømmeaktig…», oransje «Lett match.»). Haptikk: `navigator.vibrate?.(…)` ved snap og store treff.
 
