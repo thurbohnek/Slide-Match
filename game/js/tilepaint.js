@@ -2,6 +2,7 @@
 // (tilecanvas.js) and by the painter's own thread (tileworker.js). Knows only what the figures use (paths, circles, ellipses, rects,
 // sprites, groups with transform and opacity, class "ey" = open eyes); parse() gives null for anything else.
 // setup({byName, byUrl, source}): sprite by name, by href, and the picture to cut it from.
+import { tint } from './tint.js';
 let R = null; export const setup = r => { R = r; };
 const mk = (w, h) => { if (typeof document === 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
@@ -73,7 +74,7 @@ const uni = (a, b) => a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(
 const TAG = /<(\/?)([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g, ATT = /([\w:-]+)="([^"]*)"/g;
 const STY = { fill: '#000', stroke: 'none', 'stroke-width': 1, 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-dasharray': 'none', 'stroke-dashoffset': 0, 'fill-opacity': 1, 'stroke-opacity': 1 };
 const NUM = new Set(['stroke-width', 'stroke-dashoffset', 'fill-opacity', 'stroke-opacity']);
-const GEO = { path: ['d'], circle: ['cx', 'cy', 'r'], ellipse: ['cx', 'cy', 'rx', 'ry'], rect: ['x', 'y', 'width', 'height', 'rx', 'ry'], image: ['x', 'y', 'width', 'height', 'href', 'preserveAspectRatio', 'class'], svg: ['x', 'y', 'width', 'height', 'viewBox', 'class', 'style', 'overflow', 'preserveAspectRatio'], g: ['class'] };
+const GEO = { text: ['x', 'y', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'paint-order'], path: ['d'], circle: ['cx', 'cy', 'r'], ellipse: ['cx', 'cy', 'rx', 'ry'], rect: ['x', 'y', 'width', 'height', 'rx', 'ry'], image: ['x', 'y', 'width', 'height', 'href', 'preserveAspectRatio', 'class'], svg: ['x', 'y', 'width', 'height', 'viewBox', 'class', 'style', 'overflow', 'preserveAspectRatio'], g: ['class'] };
 // one element's attributes, read once per text (the same sprite, eye or shadow is in most drawings); null = something unknown
 const elems = new Map();
 function attrs(tag, geo, text) {
@@ -124,6 +125,12 @@ export function parse(str) {
       crop = { x: a.x || 0, y: a.y || 0, w: a.width, h: a.height, vb }; stack.push({ m, st, out: cur.out, tag }); continue;
     }
     let o, box;
+    if (tag === 'text') {                                    // a short word in a bubble; its width is guessed
+      const e = str.indexOf('</text>', at); if (e < 0 || q[4]) return null; const txt = str.slice(at, e), fs = +(a['font-size'] || 16); if (/[<&]/.test(txt) || !(fs > 0)) return null; TAG.lastIndex = at = e + 7;
+      const w = txt.length * fs * .8 + 4, x = +a.x || 0, y = +a.y || 0, x0 = a['text-anchor'] === 'middle' ? x - w / 2 : x;
+      o = { txt, x, y, al: a['text-anchor'] === 'middle' ? 'center' : 'left', font: `${a['font-style'] || 'normal'} ${a['font-weight'] || 400} ${fs}px `, m, a: op, gb: [x0, y - fs, x0 + w, y + fs * .4], f: st.fill !== 'none' ? st.fill : '', s: st.stroke !== 'none' ? st.stroke : '', w: st['stroke-width'], join: st['stroke-linejoin'] };
+      add(cur.out, o, boxTf(o.gb, m)); continue;
+    }
     if (tag === 'image') {
       let s, r; if (a.s) { s = R.byName(a.s); r = s && s.r; } else if (crop) { s = R.byUrl(a.href); r = crop.vb; } else { s = R.byUrl(a.href); r = s && s.r; }
       if (!s) return null; const g = crop || { x: a.x || 0, y: a.y || 0, w: a.width, h: a.height };
@@ -152,7 +159,7 @@ export function parse(str) {
   return stack.length === 1 && !/\S/.test(str.slice(at)) ? root : null;
 }
 // the pictures a list is made of, and whether one has been cut out already (then its sheet is not needed)
-const cutKey = (q, r) => q.a + '|' + r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3];
+const cutKey = (q, r) => q.a + (q.ci ?? '') + '|' + r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3];
 export const pictures = l => flat(l.ops).filter(o => o.q);
 export const cutReady = o => cuts.has(cutKey(o.q, o.r));
 const flat = ops => ops.flatMap(o => o.sub ? flat(o.sub) : [o]);
@@ -160,16 +167,16 @@ function invert(m) { const d = m[0] * m[3] - m[1] * m[2]; if (!d) return null; r
 
 // ── sprites: the crop is cut out of the atlas once; a cut keeps the drawing sharp-edged and cheap (own mip levels, no big atlas) ──
 // halved copies are made for small sizes, the way the browser's own scaling does it (the mip level just above, then bilinear): same picture, half the work
-const cuts = new Map(); let cutPx = 0; const CUT_MAX = 4e6;      // pixels kept (16 MB)
-function newCut(w, h, img, x, y, sw, sh) {
-  const c = mk(w, h); c.getContext('2d').drawImage(img, x, y, sw, sh, 0, 0, w, h); cutPx += w * h;
+const cuts = new Map(); let cutPx = 0; const CUT_MAX = typeof document === 'undefined' ? 1e6 : 5e5;      // pixels kept (4 MB in the worker, 2 MB on the page)
+function newCut(w, h, img, x, y, sw, sh, ci) {
+  const c = mk(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, x, y, sw, sh, 0, 0, w, h); if (ci != null) tint(g, w, h, ci); cutPx += w * h;
   while (cutPx > CUT_MAX && cuts.size > 40) { const [k0, o] = cuts.entries().next().value; cuts.delete(k0); for (const q of o) cutPx -= q.width * q.height; }      // the ones first made
   return c;
 }
 function cut(q, r, s) {
   const key = cutKey(q, r); let c = cuts.get(key);
-  if (!c) { const im = R.source(q); if (q.sh && im === q.sh.keep) { const f = im.naturalWidth / q.W, t = mk(Math.max(1, Math.round(r[2] * f)), Math.max(1, Math.round(r[3] * f))); t.getContext('2d').drawImage(im, r[0] * f, r[1] * f, r[2] * f, r[3] * f, 0, 0, t.width, t.height); return t; } }      // the small copy: for now, not kept
-  if (!c) cuts.set(key, c = [newCut(Math.ceil(r[2]), Math.ceil(r[3]), R.source(q), r[0], r[1], r[2], r[3])]);
+  if (!c) { const im = R.source(q); if (q.sh && im === q.keep) { const f = im.naturalWidth / q.W, t = mk(Math.max(1, Math.round(r[2] * f)), Math.max(1, Math.round(r[3] * f))); t.getContext('2d', { willReadFrequently: true }).drawImage(im, r[0] * f, r[1] * f, r[2] * f, r[3] * f, 0, 0, t.width, t.height); return t; } }      // the small copy: for now, not kept
+  if (!c) cuts.set(key, c = [newCut(Math.ceil(r[2]), Math.ceil(r[3]), R.source(q), r[0], r[1], r[2], r[3], q.ci)]);
   let n = s < 1 ? Math.min(5, Math.floor(-Math.log2(s))) : 0;
   for (let i = c.length; i <= n; i++) { const p = c[i - 1]; if (p.width < 4 || p.height < 4) { n = i - 1; break; } c[i] = newCut(p.width >> 1, p.height >> 1, p, 0, 0, p.width, p.height); }
   return c[n];
@@ -179,12 +186,13 @@ function draw(ctx, ops, k, ox, oy, shut, depth) {
   for (const o of ops) {
     if (o.sub) {
       const W = ctx.canvas.width, H = ctx.canvas.height, c = temps[depth] || (temps[depth] = mk(W, H)); if (c.width < W) c.width = W; if (c.height < H) c.height = H;
-      const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.imageSmoothingQuality = 'low';
+      const g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, H); g.imageSmoothingQuality = 'low';
       draw(g, o.sub, k, ox, oy, shut, depth + 1);
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = o.a; ctx.drawImage(c, 0, 0, W, H, 0, 0, W, H); continue;
     }
     const m = shut && o.mc || o.m; ctx.setTransform(m[0] * k, m[1] * k, m[2] * k, m[3] * k, (m[4] - ox) * k, (m[5] - oy) * k);
     if (o.q) { ctx.globalAlpha = o.a; ctx.drawImage(cut(o.q, o.r, Math.max(Math.hypot(m[0], m[1]) * o.w / o.r[2], Math.hypot(m[2], m[3]) * o.h / o.r[3]) * k), o.x, o.y, o.w, o.h); continue; }
+    if (o.txt) { ctx.globalAlpha = o.a; ctx.font = o.font + (R.font ? R.font() : 'sans-serif'); ctx.textAlign = o.al; ctx.textBaseline = 'alphabetic'; if (o.s) { ctx.strokeStyle = o.s; ctx.lineWidth = o.w; ctx.lineJoin = o.join; ctx.strokeText(o.txt, o.x, o.y); } if (o.f) { ctx.fillStyle = o.f; ctx.fillText(o.txt, o.x, o.y); } continue; }
     if (o.f) { ctx.globalAlpha = o.a * o.fo; ctx.fillStyle = o.f; ctx.fill(o.p); }
     if (o.s) { ctx.globalAlpha = o.a * o.so; ctx.strokeStyle = o.s; ctx.lineWidth = o.w; ctx.lineCap = o.cap; ctx.lineJoin = o.join; if (o.dash) { ctx.setLineDash(o.dash); ctx.lineDashOffset = o.off; } ctx.stroke(o.p); if (o.dash) ctx.setLineDash([]); }
   }
@@ -225,12 +233,14 @@ export function makeStore({ bitMax, listMax = 900, toBitmap }) {
   return { compile, forget, clear, put, stats: st, memory: () => ({ bitmaps: bitPx * 4, nBits: bits.size, lists: lists.size }) };
 }
 export const fit = (v, n) => Math.ceil(v / n) * n;        // few different sizes: the scratch canvases are used again
+// the box of a finished drawing in device px, at k px per unit
+export const extent = (b, k) => { const x = Math.floor(b[0] * k) - 1, y = Math.floor(b[1] * k) - 1; return { x, y, w: Math.max(1, fit(Math.ceil(b[2] * k) + 1 - x, 8)), h: Math.max(1, fit(Math.ceil(b[3] * k) + 1 - y, 8)) }; };
 // scratch canvases; always empty, because every use ends with transferToImageBitmap()
 const pads = new Map(); let onLost = null; export const onRestored = fn => { onLost = fn; };
 export function scratch(w, h) {
   const k = w * 8192 + h; let g = pads.get(k); if (g) return g;
-  if (pads.size > 80) pads.delete(pads.keys().next().value);
-  const c = new OffscreenCanvas(w, h); if (c.addEventListener) c.addEventListener('contextrestored', () => onLost && onLost()); g = c.getContext('2d'); pads.set(k, g); return g;
+  if (pads.size > 24) pads.delete(pads.keys().next().value);
+  const c = new OffscreenCanvas(w, h); if (c.addEventListener) c.addEventListener('contextrestored', () => onLost && onLost()); g = c.getContext('2d', { willReadFrequently: true }); pads.set(k, g); return g;
 }
 export const padBitmap = (w, h, draw) => { const g = scratch(w, h); draw(g); return g.canvas.transferToImageBitmap(); };
 // the area a layer needs: B = [x0, y0, x1, y1] in SVG units, never smaller than before; edges on whole CSS px when the density is a whole

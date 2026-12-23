@@ -123,7 +123,7 @@ export function photoLayout({ n, colors, W, H, frontN = 0, formation = 'mixed', 
 }
 
 const wait = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
-const LEVELS = [140, 96, 64, 44, 30, 21, 15, 10, 7, 5];
+const LEVELS = [100, 64, 44, 30, 21, 15, 10, 7, 5];
 // a figure is an <img> or {paint(ctx, corner x, corner y, width)}
 const drawIm = (c, im, x, y, w, h) => { if (im.paint) im.paint(c, x, y, w); else c.drawImage(im, x, y, w, h); };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
@@ -210,7 +210,7 @@ export function createPhoto(cv, o = {}) {
     // memory: never more than ~3 million pixels per canvas, whatever the screen
     dpr = Math.min(3, window.devicePixelRatio || 1, Math.sqrt(3e6 / (W * H)));
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = `${W}px`; cv.style.height = `${H}px`;
-    base = mk(cv.width, cv.height); sharp = mk(cv.width, cv.height); sharpFor = '';
+    for (const c of [base, sharp]) if (c) c.width = c.height = 0; base = mk(cv.width, cv.height); sharp = null; sharpFor = '';      // sharp: made when somebody zooms in
   };
   const paintBg = c => paintScene(c, W, H, L, bgImg), haze = c => paintHaze(c, W, H, L);
   // one figure: x = middle, y = top, in photo units; t = {k (scale in device px), ox, oy}. Always draws something (counted).
@@ -250,7 +250,7 @@ export function createPhoto(cv, o = {}) {
   // the sharp version of a zoomed view, in slices; any new movement cancels it
   const sharpen = async () => {
     const my = ++job, key = keyOf(); if (view.z <= 1.0001 || sharpFor === key || !ready) return;
-    const c = sharp.getContext('2d'), t = T(); sharpFor = '';
+    if (!sharp) sharp = mk(cv.width, cv.height); const c = sharp.getContext('2d'), t = T(); sharpFor = '';
     c.setTransform(t.k, 0, 0, t.k, -t.ox * t.k, -t.oy * t.k); paintBg(c); c.setTransform(1, 0, 0, 1, 0, 0);
     let i = 0; settleDown(sharp); while (i < L.crowd) { i = drawSome(c, t, i, L.crowd, 3, true); settleDown(sharp); await wait(); if (my !== job || dead) return; }
     c.setTransform(t.k, 0, 0, t.k, -t.ox * t.k, -t.oy * t.k); haze(c); c.setTransform(1, 0, 0, 1, 0, 0);
@@ -343,7 +343,7 @@ export function createPhoto(cv, o = {}) {
   };
   const evs = [['pointerdown', onDown], ['pointermove', onMove], ['pointerup', onUp], ['pointercancel', onUp], ['wheel', onWheel, { passive: false }], ['keydown', onKey]];
   for (const [n, f, op] of evs) cv.addEventListener(n, f, op);
-  const zoomOut = () => { mark = null; fly(1, W / 2, H / 2, 480); };
+  const zoomOut = () => { mark = null; fly(1, W / 2, H / 2, 480, () => { if (view.z <= 1.0001 && sharp) { sharp.width = sharp.height = 0; sharp = null; sharpFor = ''; } }); };
   const zoomBy = f => { if (!ready) return; if (f < 1 && view.z * f < 1.1) return zoomOut(); const c = mark && f > 1 ? [mark.x, mark.y + mark.s * .5] : [view.x + W / view.z / 2, view.y + H / view.z / 2]; fly(view.z * f, c[0], c[1], 300); };
   let lastFound = null;
   return {
@@ -355,7 +355,7 @@ export function createPhoto(cv, o = {}) {
     },
     get canFind() { return !!P?.spots.length; }, get ready() { return ready; }, get view() { return { ...view }; }, get layout() { return L; },
     stop() { run++; job++; cancelAnimationFrame(camRaf); clearTimeout(settle); },
-    destroy() { dead = true; run++; job++; cancelAnimationFrame(camRaf); clearTimeout(settle); for (const [n, f] of evs) cv.removeEventListener(n, f); base = sharp = atlas = images = null; cv.width = cv.height = 1; },
+    destroy() { dead = true; run++; job++; cancelAnimationFrame(camRaf); clearTimeout(settle); for (const [n, f] of evs) cv.removeEventListener(n, f); for (const c of [base, sharp, square, ...(atlas || []).map(a => a.c)]) if (c) c.width = c.height = 0; square = null; base = sharp = atlas = images = null; cv.width = cv.height = 1; },
     get atlas() { return atlas; },
   };
 }

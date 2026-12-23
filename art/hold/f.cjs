@@ -1,0 +1,8 @@
+const D='/tmp/claude-0/s/784372650524/scratchpad/hold/';const S=require('./shot.cjs');
+const rows=['320000','312132','352413','325432','143444','215213'];
+const full=Array(6).fill('012345');
+(async()=>{for(const [n,url] of [['v11','http://localhost:8798/'],['v12','http://localhost:8837/'],['now','http://localhost:8820/']]){
+ await S({url,dark:1,sets:[{name:D+'cmp-'+n+'.png',rows,wait:1500}]});
+ if(process.argv[2]&&n!='v11')await S({url,dark:1,sets:[{name:D+'full-'+n+'.png',rows:full,wait:2500}],after:async p=>{console.log(n,'redraws in 12 s, all figures matched:',JSON.stringify(await p.evaluate(async()=>{const F=await import('/js/figures.js');const a={...F.partsStats()};await new Promise(r=>setTimeout(r,12000));const b=F.partsStats();return (b.hit+b.miss)-(a.hit+a.miss)})));
+  if(n=='now'){await p.evaluate(async()=>{const F=await import('/js/figures.js');const rows=['02222','0.44.','0.44.'];const g=rows.map(r=>[...r].map(c=>c=='.'?null:+c));const M=new Set();g.forEach((r,i)=>r.forEach((v,j)=>v!=null&&M.add(i*5+j)));const h=[0,1].map(sm=>{const P=F.poses(g,1,{matched:M,joints:[],halos:[]},null,{static:!!sm,small:!!sm});return '<svg viewBox="-5 -5 510 310" width="380">'+g.map((r,i)=>r.map((v,j)=>v==null?'':`<g transform="translate(${j*100} ${i*100})">${F.tileSvg({id:i*7+j,color:v,kind:'normal'},P[i][j],1,{look:{hood:'bear',small:!!sm}})}</g>`).join('')).join('')+'</svg>'}).join('');const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;background:#ddd;z-index:99999';d.innerHTML=h;document.body.append(d)});await p.waitForTimeout(500);await p.screenshot({path:D+'svg.png'})}}})}
+})()

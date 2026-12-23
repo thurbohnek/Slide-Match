@@ -5,6 +5,7 @@
 // sprSvg(name, cls) -> a complete <svg> element string, for HTML (icons, scenery).
 // Nothing here throws: an unknown or unloaded sprite gives '', so callers can fall back to the drawn version.
 import { PACKS } from './sprites.data.js';
+import { tint, eachSprite, TINTS } from './tint.js';
 const S = new Map(), ready = new Map(), subs = new Set(); let ver = 0;
 // packVersion(): goes up each time a pack is ready (put it in cache keys). onPacks(fn): fn(packName) after each load -> unsubscribe
 export const packVersion = () => ver;
@@ -15,30 +16,46 @@ export const sprRaw = name => S.get(name) || null;      // {a: url, W, H, r:[px,
 // seconds after the last use. sprite.img is the open bitmap, otherwise the <img>: always something that can be drawn at once.
 const sheets = new Map();                                // url -> {a, im, bmp, job, t}
 const BMP = typeof createImageBitmap === 'function' && typeof fetch === 'function';
-class Spr { constructor(sh, W, H, r, k, w) { this.a = sh.a; this.sh = sh; this.W = W; this.H = H; this.r = r; this.k = k; this.w = w; this.big = w === 2; } get img() { return this.sh.bmp || this.sh.im; } }
+// ci: the colour of a hood sprite (tint.js): its sheet is blue, a piece cut out of it must go through tint(). keep: a small picture that can be drawn at once (already in its colour)
+class Spr { constructor(sh, W, H, r, k, w, ci) { this.a = sh.a; this.ci = ci; this.sh = sh; this.W = W; this.H = H; this.r = r; this.k = k; this.w = w; this.big = w === 2; } get img() { return this.sh.bmp || this.sh.im; } get keep() { return this.ci != null ? this.sh.keeps?.[this.ci] : this.sh.keep; } get small() { return this.ci != null ? this.sh.smalls?.[this.ci] : this.sh.small; } }
+// a sprite's own pixels on a new canvas, in its colour
+const SOFT = { willReadFrequently: true };      // for every canvas that is read back: a picture that lives on the graphics chip must first be fetched from there, and the page stands still (up to 0.3 s each, LAG)
+function pixels(q, r = q.r) { const c = document.createElement('canvas'); c.width = r[2]; c.height = r[3]; const g = c.getContext('2d', SOFT); g.drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); if (q.ci != null) tint(g, r[2], r[3], q.ci); return c; }
 function openSheet(sh, ms = 3000) {
   sh.till = Math.max(sh.till || 0, Date.now() + ms);
   const shut = () => { const left = sh.till - Date.now(); if (left > 20) { sh.t = setTimeout(shut, left); return; } sh.t = 0; const b = sh.bmp; sh.bmp = null; if (b) b.close(); };
   if (sh.bmp || !BMP || sh.no) return Promise.resolve();
-  return sh.job || (sh.job = Promise.race([fetch(sh.a).then(r => { if (!r.ok) throw 0; return r.blob(); }).then(b => createImageBitmap(b)), new Promise((_, r) => setTimeout(r, 12000))])      // no answer: the <img> is used
+  return sh.job || (sh.job = Promise.race([(sh.blob ? Promise.resolve(sh.blob) : fetch(sh.a).then(r => { if (!r.ok) throw 0; return r.blob(); })).then(b => createImageBitmap(sh.blob = b)), new Promise((_, r) => setTimeout(r, 12000))])      // no answer: the <img> is used
     .then(b => { sh.bmp = b; if (!sh.t) sh.t = setTimeout(shut, Math.max(50, sh.till - Date.now())); }).catch(() => { sh.no = 1; }).then(() => { sh.job = null; }));
 }
 // openPacks(names, ms): unpack these (loaded) packs now, because they are about to be drawn on a canvas; kept open for ms
 export const openPacks = (names, ms = 3000) => Promise.all(names.map(n => { const p = PACKS[n], sh = p && sheets.get(urlOf(p)); return sh ? openSheet(sh, ms) : null; }));
 export const openSprites = (list, ms = 3000) => Promise.all([...new Set(list.map(q => q && q.sh).filter(Boolean))].map(sh => openSheet(sh, ms)));
-export const sprFull = u => { const q = byUrl.get(u); return q ? q.a : u; };      // the address of the real sheet behind such a copy
+export const sprFull = u => { const q = byUrl.get(u); return q && q.ci == null ? q.a : u; };      // the address of the real sheet behind such a copy
+const urlImg = b => new Promise((ok, no) => { const u = URL.createObjectURL(b), im = new Image(); im.onload = () => { blobs.set(u, b); ok([u, im]); }; im.onerror = no; im.src = u; });
+// hood sheets: one copy at a third of the size per colour. Without them the pack counts as missing (the drawn figures stay)
+async function tinted(sh, p) {
+  await openSheet(sh, 1500); const w = Math.round(p.w / 3), h = Math.round(p.h / 3), a = document.createElement('canvas'), jobs = []; a.width = w; a.height = h; const g = a.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+  sh.smalls = []; sh.keeps = [];
+  for (let c = 0; c < TINTS; c++) { g.clearRect(0, 0, w, h); g.drawImage(sh.bmp || sh.im, 0, 0, w, h); tint(g, w, h, c); const b = document.createElement('canvas'); b.width = w; b.height = h; b.getContext('2d', SOFT).drawImage(a, 0, 0);
+    jobs.push(new Promise((ok, no) => b.toBlob(x => { b.width = b.height = 0; x ? ok(x) : no(new Error('no picture')); }, 'image/webp', .9)).then(urlImg).then(([u, im]) => { sh.smalls[c] = u; sh.keeps[c] = im; byUrl.set(u, new Spr(sh, p.w, p.h, null, '', 1, c)); }));
+    if (c % 2) await new Promise(r => setTimeout(r, 0)); }
+  await Promise.all(jobs);
+}
 async function smallCopy(sh, p) {
-  const K = p.w > 2500 ? 2 : 3;
+  const K = p.w > 2500 ? 4 : 3;      // (the town is shown out of finished pictures and cuts: its copy only fills a gap)
   try {
     let b = null;
-    if (K === 2) try { const F = await import('./townflat.js'); b = await F.halfSheet(sh.a, p.w, p.h, K); } catch (e) { /* made here instead */ }      // the town's big sheets: in the worker, which needs them open right afterwards anyway
-    if (!b) { await openSheet(sh, 1200); if (!sh.bmp) return; const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(p.w / K); c.height = Math.round(p.h / K); g.imageSmoothingQuality = 'high'; g.drawImage(sh.bmp, 0, 0, c.width, c.height);
+    if (K === 4) try { const F = await import('./townflat.js'); b = await F.halfSheet(sh.a, p.w, p.h, K); } catch (e) { /* made here instead */ }      // the town's big sheets: in the worker, which needs them open right afterwards anyway
+    if (!b) { await openSheet(sh, 1200); if (!sh.bmp) return; const c = document.createElement('canvas'), g = c.getContext('2d', SOFT); c.width = Math.round(p.w / K); c.height = Math.round(p.h / K); g.imageSmoothingQuality = 'high'; g.drawImage(sh.bmp, 0, 0, c.width, c.height);
       b = await new Promise(r => c.toBlob(r, 'image/webp', .9)); c.width = c.height = 0; if (!b) return; }
-    const u = URL.createObjectURL(b), im = new Image(); im.src = u; await im.decode(); sh.small = u; sh.keep = im; blobs.set(u, b); byUrl.set(u, new Spr(sh, p.w, p.h, null, '', 1));
+    const u = URL.createObjectURL(b), im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = u; }); sh.small = u; sh.keep = im; blobs.set(u, b); byUrl.set(u, new Spr(sh, p.w, p.h, null, '', 1));
   } catch (e) { /* the big one is used */ }
 }
 export const isOpen = q => !q.sh || !!q.sh.bmp || !BMP || !!q.sh.no;
 const urlOf = p => new URL('../img/' + p.file, import.meta.url).href;
+// only the files, one after the other, into the browser's cache
+export const fetchPacks = async names => { for (const n of names) if (PACKS[n] && !have.has(n)) try { await (await fetch(urlOf(PACKS[n]), { priority: 'low' })).blob(); } catch (e) { return; } };
 // in a frame without an origin of its own a canvas may only use pictures that were asked for "anonymously"
 const NOORIGIN = typeof self !== 'undefined' && self.origin === 'null';
 // needPack(name) while drawing: true when it is loaded. If not, it starts loading and counts a miss (packMisses), so the
@@ -74,7 +91,7 @@ async function cutStep() {
   setTimeout(cutStep, 8);
 }
 const cutOne = q => new Promise(res => {
-  const r = q.r, c = document.createElement('canvas'); c.width = r[2]; c.height = r[3]; c.getContext('2d').drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+  const c = pixels(q);
   c.toBlob(b => { c.width = c.height = 0; if (!b) return res(); const u = URL.createObjectURL(b), im = new Image(); blobs.set(u, b);
     im.onload = () => { q.i = im; q.b = u; byBlob.set(u, q.k); res(); }; im.onerror = () => res(); im.src = u; }, 'image/webp', .94);      // a third of the bytes of png and half the time (a browser that cannot, makes png)
 });
@@ -96,7 +113,7 @@ function pairStep() {
   const job = pairQ.shift(); if (!job) { pairRun = false; return; }
   const [k, A, B] = job, ra = A.r, rb = B.r, x = Math.min(ra[4], rb[4]), y = Math.min(ra[5], rb[5]), w = Math.max(ra[4] + ra[6], rb[4] + rb[6]) - x, h = Math.max(ra[5] + ra[7], rb[5] + rb[7]) - y;
   const u = Math.min(2.6, ra[2] / ra[6]), c = document.createElement('canvas'); c.width = Math.round(w * u); c.height = Math.round(h * u);
-  const g = c.getContext('2d'), kx = c.width / w, ky = c.height / h, next = () => setTimeout(pairStep, 25); g.imageSmoothingQuality = 'high';
+  const g = c.getContext('2d', SOFT), kx = c.width / w, ky = c.height / h, next = () => setTimeout(pairStep, 25); g.imageSmoothingQuality = 'high';
   try { for (const q of [A, B]) g.drawImage(q.i, (q.r[4] - x) * kx, (q.r[5] - y) * ky, q.r[6] * kx, q.r[7] * ky);
   c.toBlob(b => { if (!b) return next(); const url = URL.createObjectURL(b), im = new Image(); blobs.set(url, b);
     im.onload = () => { S.set(k, { a: url, W: c.width, H: c.height, r: [0, 0, c.width, c.height, x, y, w, h], img: im, i: im, b: url }); byBlob.set(url, k); pairs.set(k, 2); next(); };
@@ -109,11 +126,14 @@ export function loadPack(name) {
   const job = !p ? Promise.resolve(false) : new Promise(res => {
     const img = new Image(); img.decoding = 'async'; if (NOORIGIN) img.crossOrigin = 'anonymous';
     img.onload = async () => { const sh = { a: img.src, im: img, bmp: null, job: null, t: 0, no: 0 }; sheets.set(sh.a, sh);
-      if (/^stage/.test(name)) await Promise.race([openSheet(sh, 5000), new Promise(r => setTimeout(r, 1500))]);      // drawn on the board's canvases straight away
+      if (name === 'stageo') await loadPack('stageb');      // padlock, badges, ropes: shown in the page itself, so in a small sheet of their own
+      if (p.t) { try { await tinted(sh, p); } catch (e) { console.warn(e); return img.onerror(); } }
+      else
+      if (/^(stageo|rim)/.test(name)) await Promise.race([openSheet(sh, 1500), new Promise(r => setTimeout(r, 1500))]);      // drawn on the board's canvases straight away
       // figure sheets: a crop that has no cut yet is shown out of a copy at a third of the size (a little soft for a moment), so the
       // page itself never has to unpack the big one
       else if (/^town/.test(name) || FIG_PACKS.test(name) && p.w * p.h > 1e6) await Promise.race([smallCopy(sh, p), new Promise(r => setTimeout(r, 1500))]);
-      for (const k in p.s) S.set(k, new Spr(sh, p.w, p.h, p.s[k], k, FIG_PACKS.test(name) ? 0 : /^town/.test(name) ? 2 : 1));
+      eachSprite(p, (k, r, c) => S.set(k, new Spr(sh, p.w, p.h, r, k, FIG_PACKS.test(name) ? 0 : /^town/.test(name) ? 2 : 1, c)));
       byUrl.set(sh.a, new Spr(sh, p.w, p.h, null, '', 1)); have.add(name); ver++; for (const f of subs) { try { f(name); } catch (e) { console.error(e); } } res(true); };
     img.onerror = () => { ready.delete(name); failed.set(name, Date.now()); res(false); };
     // accessories, pets and the town let the figures, the icons and the board go first (5 s at most)
@@ -139,7 +159,7 @@ const crop = (q, box) => { const r = q.r;
   if (REF && q.k) return `<image class="spr" data-s="${q.k}" ${box}/>`;
   if (q.b && (CUT || !q.big)) return `<image class="spr" ${box} href="${q.b}" preserveAspectRatio="none"/>`;
   want(q);
-  return `<svg class="spr"${q.w === 1 && q.k && (CUT || !q.big) ? ` data-k="${q.k}"` : ''} style="overflow:hidden" ${box} viewBox="${r[0]} ${r[1]} ${r[2]} ${r[3]}" preserveAspectRatio="none" overflow="hidden"><image href="${q.k && q.sh?.small || q.a}" width="${q.W}" height="${q.H}"/></svg>`; };
+  return `<svg class="spr"${q.w === 1 && q.k && (CUT || !q.big) ? ` data-k="${q.k}"` : ''} style="overflow:hidden" ${box} viewBox="${r[0]} ${r[1]} ${r[2]} ${r[3]}" preserveAspectRatio="none" overflow="hidden"><image href="${q.k && q.small || q.a}" width="${q.W}" height="${q.H}"/></svg>`; };
 export function spr(name, o) {
   const q = S.get(name); if (!q) return ''; const r = q.r;
   const el = crop(q, `x="${r[4]}" y="${r[5]}" width="${r[6]}" height="${r[7]}"`);
@@ -164,20 +184,17 @@ export function sprAt(name, dx = 0, dy = 0, mir, sx = 1, sy = sx, ox = 50, oy = 
 // For markup that becomes an image itself (SVG as <img>, canvas): such an SVG may not load files, so every sprite in it
 // is swapped for a small data: image. Await it, then use the returned markup.
 const inl = new Map(); let inlT = 0;
-function dataUrl(u, x, y, w, h) {
-  const k = u + '|' + x + '|' + y; let d = inl.get(k); if (d) return d;
-  const img = byUrl.get(u)?.img || null;
-  if (!img) return '';
-  const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, x, y, w, h, 0, 0, w, h);
-  d = c.toDataURL('image/png'); inl.set(k, d); return d;
+function dataUrl(q, x, y, w, h) {
+  if (!q?.img) return ''; const k = q.a + '|' + q.ci + '|' + x + '|' + y; let d = inl.get(k); if (d) return d;
+  d = pixels(q, [x, y, w, h]).toDataURL('image/png'); inl.set(k, d); return d;
 }
 export async function sprInline(markup) {
   if (!markup.includes('class="spr"')) return markup;
   await openSprites([...new Set(markup.match(/href="[^"]*"/g) || [])].map(h => sprByUrl(h.slice(6, -1))), 4000);
   clearTimeout(inlT); inlT = setTimeout(() => inl.clear(), 8000);
-  markup = markup.replace(/(<image [^>]*?href=")(blob:[^"]*)"/g, (m, a, u) => { const k = byBlob.get(u), q = k && S.get(k); return q ? a + dataUrl(q.a, q.r[0], q.r[1], q.r[2], q.r[3]) + '"' : m; });
+  markup = markup.replace(/(<image [^>]*?href=")(blob:[^"]*)"/g, (m, a, u) => { const k = byBlob.get(u), q = k && S.get(k); return q ? a + dataUrl(q, q.r[0], q.r[1], q.r[2], q.r[3]) + '"' : m; });
   return markup.replace(/<svg class="spr"[^>]*? x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)" viewBox="([^"]*)"[^>]*><image href="([^"]*)"[^>]*><\/svg>/g,
-    (m, x, y, w, h, vb, u) => { const [a, b, c, d] = vb.split(' ').map(Number), s = dataUrl(u, a, b, c, d); return s ? `<image href="${s}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>` : ''; });
+    (m, x, y, w, h, vb, u) => { const [a, b, c, d] = vb.split(' ').map(Number), s = dataUrl(byUrl.get(u), a, b, c, d); return s ? `<image href="${s}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>` : ''; });
 }
 export function sprSvg(name, cls = '') {
   const q = S.get(name); if (!q) return ''; const r = q.r;

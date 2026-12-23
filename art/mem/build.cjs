@@ -1,0 +1,5 @@
+// building something in the town, frame by frame. node build.cjs
+const M=require('../load/ml.cjs'),L=M.E;const D='/tmp/claude-0/s/784372650524/scratchpad/';(async()=>{const ls=M.save('all48');ls['skyv-v2-towntip']='1';const t=await L.open({ls,url:'http://localhost:8822/',dpr:3,touch:true}),p=t.p;await p.waitForTimeout(2500);
+await p.evaluate(()=>{const d=__skyv.ui.data;d.totalRescued+=5000;const c=d.people||[];if(c.length)c[0]+=5000});await p.evaluate(()=>__skyv.ui.town({noGazette:true}));await p.waitForTimeout(6000);
+console.log(await p.evaluate(()=>{const b=[...document.querySelectorAll('.screen:not(.is-leaving) .town-card button, .screen:not(.is-leaving) .proj-card button,.screen:not(.is-leaving) [data-act=build]')].filter(b=>!b.disabled);const q=b.find(b=>/build|\d/i.test(b.textContent));q&&q.click();return b.map(b=>b.textContent.trim().slice(0,30)+'|'+(b.dataset.act||'')).slice(0,6).join('; ')}));
+for(const [i,w] of [[0,150],[1,350],[2,500],[3,900],[4,2500],[5,3000]]){await p.waitForTimeout(w);await p.screenshot({path:D+'bd-'+i+'.png'})}console.log(t.errs.slice(0,4));await t.b.close()})()

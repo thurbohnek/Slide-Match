@@ -1,14 +1,21 @@
 const L=require('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/lib.cjs'),fs=require('fs');module.exports=L;L.dir=__dirname+'/s/';
+// SKYV_URL=http://localhost:8814/ tests another copy; waits for the split build's late modules
+{const o0=L.open;L.open=async(o={})=>{const r=await o0({...o,url:o.url||process.env.SKYV_URL});await r.p.evaluate(()=>window.__skyv?.ready?.then(()=>1));return r}}
 L.save=n=>JSON.parse(fs.readFileSync(__dirname+'/save-'+n+'.json'));
 // watcher: every frame, are all figures on the board really painted, and is every cell covered?
 L.vis=p=>p.evaluate(()=>{if(window.__vis)return;const V=window.__vis={bad:[],frames:0,runs:new Map(),seen:new WeakSet(),done:[]};const cv=document.createElement('canvas');cv.width=cv.height=120;const g=cv.getContext('2d',{willReadFrequently:true});let last=performance.now();
  const f=()=>{requestAnimationFrame(f);const now=performance.now(),s=__skyv.session;const dt=now-last;last=now;if(!s||__skyv.ui.current!=='game')return;V.frames++;
-  const bd=s.board.el.querySelector('.sb-board');if(!bd)return;const N=s.state.N;const T=[...bd.querySelectorAll('.sb-tile')].filter(e=>!e.closest('.sb-cghost'));
+  const bd=s.board.el.querySelector('.sb-board');if(!bd)return;const DF=s.board.debugFigs&&s.board.debugFigs();const N=s.state.N;const T=DF?[]:[...bd.querySelectorAll('.sb-tile')].filter(e=>!e.closest('.sb-cghost'));
   g.clearRect(0,0,120,120);const M=[];let i=0;
   for(const e of T){const m=/translate\((-?[\d.]+)%, ?(-?[\d.]+)%\)/.exec(e.style.transform);if(!m)continue;const x=m[1]/100,y=m[2]/100,op=e.style.opacity===''?1:+e.style.opacity;const ov=Math.max(0,Math.min(1,x+1,N-x))*Math.max(0,Math.min(1,y+1,N-y));if(ov<=.02)continue;
    const q={e,x,y,op,ov,i};if(i<144){let any=0;for(const c of e.querySelectorAll('canvas')){if(c.width>1&&c.style.display!=='none'){try{g.drawImage(c,(i%12)*10,Math.floor(i/12)*10,10,10)}catch(x){}}}q.svg=!!e.querySelector('.sb-lsvg');i++}M.push(q)}
-  const D=g.getImageData(0,0,120,120).data;let cover=0;for(const q of M){let a=0;const X=(q.i%12)*10,Y=Math.floor(q.i/12)*10;for(let yy=Y;yy<Y+10;yy++)for(let xx=X;xx<X+10;xx++)a+=D[(yy*120+xx)*4+3];q.ink=a/255/100;if(q.svg||q.ink>.12)cover+=q.ov*(q.op>.15?1:0)}
-  for(const q of M){const b=!q.svg&&q.ink<=.12&&q.op>.15;const R=V.runs;if(b){let r=R.get(q.e);if(!r)R.set(q.e,r={cv:[...q.e.querySelectorAll('canvas')].map(c=>c.className+c.width+'x'+c.height+c.style.cssText.slice(0,90)).join(' & '),t:now,x:q.x,y:q.y,n:0,had:V.seen.has(q.e),st:s.board.dragging?'drag':s.board.busy?'busy':'idle'});r.n++;r.last=now;r.x2=q.x;r.y2=q.y}else{V.seen.add(q.e);const r=R.get(q.e);if(r){R.delete(q.e);V.done.push([r.st,r.had?'HAD':'new',r.n,Math.round(now-r.t),r.x.toFixed(2)+','+r.y.toFixed(2)+'>'+r.x2.toFixed(2)+','+r.y2.toFixed(2),r.cv])}}}
+  // one canvas for the whole board (pass 10): the place of every figure is looked at there, and it must have its pictures (legs and body)
+  if(DF)for(const f of DF.figs){const x=f.x,y=f.y,ov=Math.max(0,Math.min(1,x+1,N-x))*Math.max(0,Math.min(1,y+1,N-y));if(ov<=.02||i>=144)continue;const t=DF.tile,m=(DF.cv.width-t*N)/2;let sx=m+x*t,sy=m+y*t;const k=V.ids??=new Map();if(!k.has(f.id))k.set(f.id,document.createElement('i'));
+   try{g.drawImage(DF.cv,sx,sy,t,t,(i%12)*10,Math.floor(i/12)*10,10,10);if(DF.band)g.drawImage(DF.band.cv,sx-DF.band.x,sy-DF.band.y,t,t,(i%12)*10,Math.floor(i/12)*10,10,10)}catch(e){}
+   M.push({e:k.get(f.id),x,y,op:f.op,ov,i,nop:f.pics<2,why:f.id+' pics'+f.pics+' op'+f.op,part:ov<.98});i++}
+  const D=g.getImageData(0,0,120,120).data;let cover=0;for(const q of M){let a=0;const X=(q.i%12)*10,Y=Math.floor(q.i/12)*10;for(let yy=Y;yy<Y+10;yy++)for(let xx=X;xx<X+10;xx++)a+=D[(yy*120+xx)*4+3];q.ink=q.nop?0:q.part?Math.max(a/255/100,.13):a/255/100;if(q.svg||q.ink>.12)cover+=q.ov*(q.op>.15?1:0)}
+  if(DF)for(const q of M)if(q.op>.02)q.ink/=Math.min(1,q.op);
+  for(const q of M){const b=!q.svg&&q.ink<=.12&&q.op>.15;const R=V.runs;if(b){let r=R.get(q.e);if(!r)R.set(q.e,r={cv:[...q.e.querySelectorAll('canvas')].map(c=>c.className+c.width+'x'+c.height+c.style.cssText.slice(0,90)).join(' & ')+(q.why||'')+' ink'+(+q.ink).toFixed(3),t:now,x:q.x,y:q.y,n:0,had:V.seen.has(q.e),st:s.board.dragging?'drag':s.board.busy?'busy':'idle'});r.n++;r.last=now;r.x2=q.x;r.y2=q.y}else{V.seen.add(q.e);const r=R.get(q.e);if(r){R.delete(q.e);V.done.push([r.st,r.had?'HAD':'new',r.n,Math.round(now-r.t),r.x.toFixed(2)+','+r.y.toFixed(2)+'>'+r.x2.toFixed(2)+','+r.y2.toFixed(2),r.cv])}}}
   const blank=M.filter(q=>!q.svg&&q.ink<=.12&&q.op>.15);const want=s.state.grid.flat().filter(Boolean).length;
   const drag=s.board.dragging,busy=s.board.busy;const w=[];if(blank.length)w.push('blank '+blank.slice(0,4).map(q=>q.x.toFixed(2)+','+q.y.toFixed(2)+' op'+q.op+' ink'+q.ink.toFixed(2)).join(' ; '));
   if(!busy&&!s.running&&V.steady!==0&&cover<want-.45)w.push('cover '+cover.toFixed(2)+'/'+want+' op '+M.filter(q=>q.op<=.15).length);

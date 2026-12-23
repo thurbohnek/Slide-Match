@@ -4,8 +4,8 @@
 .sc-layer>*{position:absolute;inset:0;overflow:hidden;opacity:0;transition:opacity .5s ease}
 .sc-layer>.in{opacity:1}
 .sc-layer>.out{opacity:0;transition-duration:.45s}
-.sc-layer img{opacity:0;transition:opacity .6s ease}
-.sc-layer img.on{opacity:1}
+.sc-layer img,.sc-layer canvas{opacity:0;transition:opacity .6s ease}
+.sc-layer img.on,.sc-layer canvas.on{opacity:1}
 
 /* ── home ── */
 .sc-home{--hy:320px;--w:max(1040px,100vw);background:linear-gradient(#62bcf3 0,#a9dcf6 calc(var(--hy)*.42),#ffeccb calc(var(--hy)*.86))}
@@ -36,7 +36,8 @@
 .sh-cloud.k4{--cw:clamp(44px,7vw,100px);--ct:.15;--cl:68%;--cd:82s}
 .sh-cloud.k5{--cw:clamp(44px,8vw,110px);--ct:.60;--cl:80%;--cd:96s;opacity:.92}
 @keyframes shdrift{from{transform:translateX(-26px)}to{transform:translateX(34px)}}
-.sh-land{position:absolute;left:50%;width:var(--w);max-width:none;height:calc(var(--w)*.375);margin-left:calc(var(--w)/-2);top:calc(var(--hy) - var(--w)*.262);
+.sh-land[src*="-p.webp"]{--pw:.48}
+.sh-land{position:absolute;left:50%;width:calc(var(--w)*var(--pw,1));max-width:none;height:calc(var(--w)*.375);margin-left:calc(var(--w)*var(--pw,1)/-2);top:calc(var(--hy) - var(--w)*.262);
   -webkit-mask:linear-gradient(#000 87%,#0000 100%);mask:linear-gradient(#000 87%,#0000 100%)}
 .sh-lawn{position:absolute;inset:calc(var(--hy) - 60px) 0 0;background:linear-gradient(#86cf72 0,#7ccb6c 90px,#66b765 70%,#5aab62);
   -webkit-mask:linear-gradient(#0000,#000 60px);mask:linear-gradient(#0000,#000 60px)}
@@ -53,16 +54,19 @@
 
 /* ── the place behind intro, game and result ── */
 .sc-place{background:linear-gradient(var(--s1),var(--s2) 62%,var(--g) 86%);--ih:max(56dvh,50vw)}
-.sc-place>img{position:absolute;left:50%;bottom:0;height:var(--ih);width:calc(var(--ih)*2);max-width:none;margin-left:calc(var(--ih)*-1);
+.sc-place>img,.sc-place>canvas{position:absolute;left:50%;bottom:0;height:var(--ih);width:calc(var(--ih)*2);max-width:none;margin-left:calc(var(--ih)*-1);
   -webkit-mask:linear-gradient(#0000,#000 22%);mask:linear-gradient(#0000,#000 22%)}
 .sc-place::after{content:"";position:absolute;inset:0;background:linear-gradient(light-dark(#fff8eeb8,#1a1420d9) 0,light-dark(#fff8ee80,#1a1420c4) 24%,light-dark(#fff8ee14,#1a14208f) 46%,light-dark(#fff8ee1f,#1a142099) 80%,light-dark(#fff8ee8c,#1a1420c9))}
+.sc-place>canvas.one{inset:0;width:100%;height:100%;margin:0;z-index:1;-webkit-mask:none;mask:none}
+.sc-place.flat{background:none}
+.sc-place.flat::after{display:none}
 .sc-place.quiet::after{background:light-dark(#fff8ee73,#1a1420b8)}
 @media (orientation:landscape){.sc-place{--ih:max(100dvh,50vw)}}
 .app.sc-on .g8-back{display:none}
 .app.sc-on .actionbar{background:none;isolation:isolate}
-.app.sc-on .actionbar::before{content:"";position:absolute;inset:0 -12px;z-index:-1;pointer-events:none;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+.app.sc-on .actionbar::before{content:"";position:absolute;inset:0 -12px;z-index:-1;pointer-events:none;background:light-dark(#fffaf3d9,#241b2ce0);
   -webkit-mask:linear-gradient(#0000,#000 16px calc(100% - 14px),#0000);mask:linear-gradient(#0000,#000 16px calc(100% - 14px),#0000)}
-.app.sc-on .screen-intro .actionbar::before{background:light-dark(#fff8ee8c,#1a1420a6);-webkit-mask:linear-gradient(#0000,#000 16px);mask:linear-gradient(#0000,#000 16px)}
+.app.sc-on .screen-intro .actionbar::before{background:light-dark(#fff8eed9,#1a1420d9);-webkit-mask:linear-gradient(#0000,#000 16px);mask:linear-gradient(#0000,#000 16px)}
 /* wide screens: bushes and flowers in the lower corners of the home lawn */
 .sh-corner{display:none}
 @media (min-width:900px) and (min-height:560px){.sh-corner{display:block;position:absolute;bottom:-14px;left:-24px;width:clamp(260px,30vw,470px)}.sh-corner.r{left:auto;right:-24px;transform:scaleX(-1)}
@@ -70,8 +74,8 @@
 
 /* ── pictures of places in cards ── */
 .sc-pic{display:block;position:relative;overflow:hidden;background:linear-gradient(var(--s1),var(--s2) 50%,var(--g) 68%)}
-.sc-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 56%;opacity:0;transition:opacity .5s ease}
-.sc-pic img.on{opacity:1}
+.sc-pic img,.sc-pic canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 56%;opacity:0;transition:opacity .5s ease}
+.sc-pic img.on,.sc-pic canvas.on{opacity:1}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sc-pic::after{content:"";position:absolute;inset:0;background:#1a142073}}
 :root[data-theme=dark] .sc-pic::after{content:"";position:absolute;inset:0;background:#1a142073}
 .sc-sign{width:52px;height:58px;display:block}
@@ -116,7 +120,7 @@ details.chapter.full>summary>.sc-pic::before{content:"";position:absolute;inset:
 
 /* ── Tour ── */
 .region-art.sc-pic{overflow:hidden}
-.region-art.sc-pic img{object-position:50% 62%}
+.region-art.sc-pic img,.region-art.sc-pic canvas{object-position:50% 62%}
 .tj-art .region-art.sc-pic{height:clamp(120px,30vw,190px)}
 .m8-road.has-sign>p{display:flex;align-items:flex-end;gap:8px;font-size:17px;line-height:1.1}
 .m8-road.has-sign>p span{padding-bottom:8px}
@@ -128,7 +132,7 @@ details.chapter.full>summary>.sc-pic::before{content:"";position:absolute;inset:
 
 @media (prefers-reduced-motion:reduce){
   .sh-sun::before,.sh-stars i,.sh-cloud,.l3{animation:none!important}
-  .sc-layer>*,.sc-layer img,.sc-pic img{transition-duration:.01s}
+  .sc-layer>*,.sc-layer img,.sc-layer canvas,.sc-pic img,.sc-pic canvas{transition-duration:.01s}
 }
 
 /* the little demo in the level intro stands on the same light floor as the board */

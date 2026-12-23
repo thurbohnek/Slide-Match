@@ -1,0 +1,3 @@
+// lists the unpacked pictures of the last raw dumps (mem.cjs ... brk raw)
+const fs=require('fs');for(const f of (process.argv[2]||'home,level9,level30,photo,home3').split(',')){const d=JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/dump-'+f+'.json'));const L=Object.entries(d).filter(([k,v])=>/image_memory\/.*image_/.test(k)).map(([k,v])=>+v.toFixed(2)).sort((a,b)=>b-a);console.log(f,L.length,L.reduce((a,b)=>a+b,0).toFixed(0),L.slice(0,50).map(v=>v.toFixed(1)).join(' '),'| under .5:',L.filter(v=>v<.5).length,L.filter(v=>v<.5).reduce((a,b)=>a+b,0).toFixed(0));
+console.log('   ',Object.entries(d).filter(([k,v])=>/^(malloc|canvas|skia|web_cache|v8|blink_gc|shared_memory|cc)\/[^/]+$/.test(k)&&v>2.5).map(([k,v])=>k+' '+v.toFixed(0)).join(', '))}

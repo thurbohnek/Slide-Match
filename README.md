@@ -12,6 +12,11 @@ No build step and no dependencies:
 
 Then open http://localhost:8000. Progress is saved in the browser.
 
+## Build the published version
+    sh art/build/build.sh
+
+Bundles and minifies `game/` into a `dist` folder beside the repo folders (needs Node). The published page is that build.
+
 ## Tests
     node game/js/engine.test.mjs
     node game/js/levels.verify.mjs

@@ -1,0 +1,7 @@
+// how often is the board painted, how big, and what asked for it? node pn.cjs level [w h]
+const L=require('/home/user/skyv/art/play/lib.cjs');(async()=>{const t=await L.open({ls:L.save('all48'),w:+process.argv[3]||412,h:+process.argv[4]||915,dpr:3,settle:3000}),p=t.p;await L.start(p,+process.argv[2]||48);await p.waitForTimeout(2500);
+await p.evaluate(()=>{const I=__skyv.session.board.debugFigs().ink;window.I=I;window.S={};const d=I.draw;let why={};
+for(const n of ['put','all','breath','dim','touch','line','hold','setDeco']){const f=I[n];I[n]=(...a)=>{const r=f(...a);if(n==='put'?r&&a[10]!==2:n!=='put')why[n+(n==='put'?'#'+(a[10]||0):'')]=(why[n+(n==='put'?'#'+(a[10]||0):'')]||0)+1;return r}}
+I.draw=(ms,tick)=>{const a0=I.area,p0=I.painted,u=I.urgent,gl=I.gliding;d(ms,tick);if(I.painted===p0)return;const k=(tick?'tick':gl?'glide':u?'urgent':'other')+' '+Object.keys(why).sort().join('+');const q=S[k]||(S[k]=[0,0]);q[0]++;q[1]+=(I.area-a0)/1e6;why={}}});
+const show=async(n,f)=>{await p.evaluate(()=>{for(const k in S)delete S[k]});const w=Date.now();await f();const s=(Date.now()-w)/1e3;console.log('\n'+n);for(const [k,v] of Object.entries(await p.evaluate(()=>S)).sort((a,b)=>b[1][0]-a[1][0]).slice(0,7))console.log('  ',(v[0]/s).toFixed(1)+'/s',(v[1]/s).toFixed(1)+' MP/s',k)};
+await show('touch',()=>L.slow(p,'row',1,1,{back:true,n:36,dt:12}));await show('after touch',()=>p.waitForTimeout(4000));await show('rest',()=>p.waitForTimeout(4000));await show('col drag',()=>L.slow(p,'col',2,1,{back:true,n:36,dt:12}));console.log(t.errs);await t.b.close()})()

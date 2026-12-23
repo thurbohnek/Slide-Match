@@ -13,6 +13,7 @@
 // shake bruker CSS-egenskapen `translate`, så den ikke krasjer med transform som andre setter på elementet.
 
 import { sprRaw, loadPack } from './sprites.js';
+import { Q } from './quality.js';
 const STYLE_ID = 'fx-style-v1';
 const CSS = `
 .fx-layer{position:absolute;inset:0;pointer-events:none;z-index:30;overflow:visible;contain:layout style}
@@ -70,19 +71,25 @@ export function createFx(boardEl) {
   const ctx = canvas.getContext('2d');
   // uten partikler er lerretet borte: et synlig canvas koster kompositoren litt i hvert bilde, også når det er tomt
   let shown = false; canvas.style.display = 'none';
-  const showCv = on => { if (on !== shown) { shown = on; canvas.style.display = on ? '' : 'none'; } };
+  // and a moment later its memory goes back as well (4 MB and its spare buffers)
+  let cw = 0, ch = 0, offT = 0;
+  const showCv = on => {
+    if (on === shown) return; shown = on; canvas.style.display = on ? '' : 'none'; clearTimeout(offT);
+    if (!on) offT = setTimeout(() => { if (!shown) canvas.width = canvas.height = 1; }, 1500);
+    else if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  };
 
   // ---------- størrelse ----------
   let W = 300, H = 300, dpr = 1, M = 0;               // M: margin rundt host så partikler kan fly litt utenfor
   function measure() {
     const w = host.clientWidth || 300, h = host.clientHeight || 300;
     const m = Math.round(Math.max(w, h) * 0.22);
-    const d = Math.min(2, window.devicePixelRatio || 1);
+    const d = Math.min(Q.fxDpr, window.devicePixelRatio || 1);
     if (w === W && h === H && d === dpr && m === M) return;
     W = w; H = h; dpr = d; M = m;
     canvas.style.left = -M + 'px'; canvas.style.top = -M + 'px';
     canvas.style.width = (W + 2 * M) + 'px'; canvas.style.height = (H + 2 * M) + 'px';
-    canvas.width = Math.round((W + 2 * M) * dpr); canvas.height = Math.round((H + 2 * M) * dpr);
+    cw = Math.round((W + 2 * M) * dpr); ch = Math.round((H + 2 * M) * dpr); if (shown) { canvas.width = cw; canvas.height = ch; } else canvas.width = canvas.height = 1;
     dirty = true;
   }
   let ro = null;
@@ -161,7 +168,7 @@ export function createFx(boardEl) {
   // tett på taket (eller en treg telefon): pynten tynnes ut, aldri det som viser hva som skjedde (ringer, lys)
   const MAX = 240;
   let slowAvg = 16, pace = 1;
-  const dens = n => { const k = (reducedMotion() ? .4 : 1) * (slowAvg > 26 ? .5 : 1) * (parts.length > MAX * .7 ? .5 : 1); return Math.max(1, Math.round(n * k)); };
+  const dens = n => { const k = (reducedMotion() ? .4 : 1) * Q.dens * (slowAvg > 26 ? .5 : 1) * (parts.length > MAX * .7 ? .5 : 1); return Math.max(1, Math.round(n * k)); };
   // f: familie · s: bredde i CSS-px · frame: 'life' = bildeboka følger levetiden, 'spin' = tumler, ellers fast bilde
   function add(f, x, y, s, life, o) {
     if (parts.length >= MAX && !(o && o.must)) return null;

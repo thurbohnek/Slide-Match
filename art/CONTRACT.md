@@ -44,3 +44,14 @@ Rollo's riddles, holiday mini-chapters, season dressing, travellers walking. Red
 - Commands ~1 minute; put your own scratch files in art/<your pack>/ or your scratchpad, not in game/.
 - Never put a model name in files. Do not publish anything. Do not contact outside services.
 - Finish by writing art/done/<NAME>.md: what changed, files, how checked (and what is NOT checked), leftovers. Be honest, short.
+
+## Pass 10 (after v12 went live): the owner's report from a real Samsung phone, dark mode, inside the Claude app
+"Get memory and loading time down. The game lags." and "they don't hold the legs, which is the core of the game when they have a row".
+Baselines: v11 = game.v11-backup (light, fluent, http 8798), v12 = game.v12-backup (live now). Working copy: game/ (http 8796).
+Goal: v12's look with v11's weight. When look and weight collide, weight wins unless the owner would notice the difference at phone size.
+File owners (others send the owner a message with the exact edit instead of editing): HOLD = poses in figures.js and cheer/hop in board.js.
+LAG = tilecanvas.js, tilepaint.js, tileworker.js, stage.js, fx.js, board.js apart from poses, board parts of css/style.css (its interface block comes from art/icons/toy.css), quality levels.
+MEM = sprites.js, sprites.data.js, art/pack.py, img/*, town3d.js, townflat.js, flatdraw.js, photo.js, scenes.js, css/scenes.css, figures.js apart from poses.
+SIZE = index.html, early.js, main.js start-up, the build (art/build/), load order.
+ui.js: small exact edits by anyone. All earlier owner's rules stay. No figure may ever be blank or vanish. The town photo shows everyone.
+Measure alone: before a timing run, check the load with uptime and wait until it is under 1.5; keep each run about a minute. One browser at a time per agent. Never `pkill -f`.

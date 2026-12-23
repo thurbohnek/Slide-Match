@@ -1,17 +1,18 @@
-// stage.js – the board itself as rendered material (packs stageo and the rims stagef/g; made by art/stage/*.py).
+// stage.js – the board itself as rendered material (packs stageo and rim-<name>; made by art/stage/*.py).
 // Everything that stands still is painted once on two canvases: the floor (plates, door lanes, chalk, snow, garden blocks)
 // and the rim around it. No filters, no work while a line is dragged. Without the packs board.js draws its old SVG version.
 import { hasSpr, sprRaw, loadPack } from './sprites.js';
+import { Q } from './quality.js';
 
 export const isDark = () => { const t = document.documentElement.dataset.theme; return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme:dark)').matches); };
 export const stageOn = () => hasSpr('stage.l0');
 export const objOn = () => hasSpr('stageo.pond0') && hasSpr('stageo.snow10');
-// the rims lie in two packs; only the one a level needs is fetched
+// every rim has a pack of its own (rim-<name>), so only the one a level needs is fetched and unpacked. RIMPACK: the first part of its sprites' names
 const RIMPACK = {};
 for (const [p, l] of Object.entries({ stagef: 'bunting diamonds scallops stitches knit crate bricks lights', stageg: 'chalk cobbles frost waves leaves ridge daisies' })) for (const n of l.split(' ')) RIMPACK[n] = p;
-export const RIMS = ['stagef', 'stageg'];
-export const rimPack = name => RIMPACK[name];
-export function rimOn(name) { const p = RIMPACK[name]; if (!p) return false; if (hasSpr(`${p}.${name}.t`)) return true; loadPack(p); return false; }
+export const RIMS = Object.keys(RIMPACK).map(n => 'rim-' + n);
+export const rimPack = name => RIMPACK[name] && 'rim-' + name;
+export function rimOn(name) { const p = RIMPACK[name]; if (!p) return false; if (hasSpr(`${p}.${name}.t`)) return true; loadPack('rim-' + name); return false; }
 export function loadStage() { return loadPack('stageo'); }
 // fetched by the home screen (ui.js, loadLevelPacks), so the first board does not change its look while you watch
 export function onTheme(fn) {
@@ -23,9 +24,9 @@ export function onTheme(fn) {
 const pieces = new Map(); let piecePx = 0;
 function cutOf(q) {
   let c = pieces.get(q.k); if (c) { pieces.delete(q.k); pieces.set(q.k, c); return c; }
-  const r = q.r; c = document.createElement('canvas'); c.width = r[2]; c.height = r[3]; c.getContext('2d').drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+  const r = q.r; c = document.createElement('canvas'); c.width = r[2]; c.height = r[3]; c.getContext('2d', { willReadFrequently: true }).drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
   pieces.set(q.k, c); piecePx += r[2] * r[3];
-  for (const [k, o] of pieces) { if (piecePx < 2e6 || pieces.size < 8) break; pieces.delete(k); piecePx -= o.width * o.height; }
+  for (const [k, o] of pieces) { if (piecePx < 1e6 || pieces.size < 8) break; pieces.delete(k); piecePx -= o.width * o.height; }
   return c;
 }
 // a sprite in its own units: origin (ox,oy) in canvas pixels, kx/ky pixels per unit
@@ -45,16 +46,40 @@ const urls = {};
 export function cropUrl(name) {
   if (urls[name]) return urls[name];
   const q = sprRaw(name); if (!q) return '';
-  try { const c = document.createElement('canvas'), r = q.r; c.width = r[2]; c.height = r[3]; c.getContext('2d').drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); return urls[name] = `url(${c.toDataURL()})`; } catch (e) { return ''; }
+  try { const c = document.createElement('canvas'), r = q.r; c.width = r[2]; c.height = r[3]; c.getContext('2d', { willReadFrequently: true }).drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); return urls[name] = `url(${c.toDataURL()})`; } catch (e) { return ''; }
 }
 const NIGHT = 'rgba(26,12,52,.34)', NIGHT_CELL = 'rgba(30,14,58,.26)';
 const RIM = { a: 14, b: 386, in: 30, c: 60 };                 // the rendered ring: outer edge a..b, opening from in, corner pieces c
 const size = (cv, w, h) => { w = Math.round(w); h = Math.round(h); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const g = cv.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; return g; };
-export const dpr = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1));
-// show a freshly painted canvas in `host` now, and swap it for a plain image a moment later: a canvas is handed to the
-// compositor again on every frame even when nothing changes in it, an image is not
+export const dpr = () => Math.min(Q.scale, Math.min(3, Math.max(1, window.devicePixelRatio || 1)));
+// show a freshly painted canvas in `host`: its picture is handed over to still canvases (bitmaprenderer), so the old one is freed at once
+// and the compositor has nothing to do while they rest. parts: the pieces that are shown, [x, y, w, h] in CSS px of a square `side` wide
+// (default: all of it. The rim was four strips for a while: they left thin lines and open inner corners, because the board seldom stands on whole
+// screen pixels). The painted canvas is emptied.
+const BR = (() => { try { return typeof OffscreenCanvas !== 'undefined' && !!document.createElement('canvas').getContext('bitmaprenderer') && !!new OffscreenCanvas(2, 2).getContext('2d'); } catch (e) { return false; } })();
+export function show(host, cv, side = 1, parts = [[0, 0, 1, 1]]) {
+  if (!BR) return showImg(host, cv);
+  let L = host.__pics; if (!L || L.length !== parts.length || L[0].parentNode !== host) { host.textContent = ''; L = host.__pics = parts.map(() => host.appendChild(document.createElement('canvas'))); }
+  const W = cv.width, k = W / side, pc = v => (v / W * 100).toFixed(4) + '%';
+  parts.forEach(([x, y, w, h], i) => {
+    const X = Math.round(x * k), Y = Math.round(y * k), w1 = Math.min(W, Math.round((x + w) * k)) - X, h1 = Math.min(W, Math.round((y + h) * k)) - Y;
+    const o = new OffscreenCanvas(w1, h1); o.getContext('2d', { willReadFrequently: true }).drawImage(cv, X, Y, w1, h1, 0, 0, w1, h1);
+    (L[i].__br ||= L[i].getContext('bitmaprenderer')).transferFromImageBitmap(o.transferToImageBitmap()); L[i].style.cssText = `inset:auto;left:${pc(X)};top:${pc(Y)};width:${pc(w1)};height:${pc(h1)}`;
+  });
+  cv.width = cv.height = 1;
+}
+// the floor: a still canvas like the rim. A tile that gets chalk or loses snow is a small patch (box) painted over a copy of what is shown
+export function showFloor(host, cv, box) {
+  if (box) {
+    const c = host.__pics?.[0]; if (!BR || !c || c.parentNode !== host) return false;
+    const o = new OffscreenCanvas(c.width, c.height), g = o.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0); g.clearRect(box[0], box[1], cv.width, cv.height); g.drawImage(cv, box[0], box[1]); cv.width = cv.height = 1;
+    c.__br.transferFromImageBitmap(o.transferToImageBitmap()); return true;
+  }
+  show(host, cv); return true;
+}
+// older browsers: the canvas now, and a plain image a moment later
 const calm = new WeakMap();
-export function show(host, cv, wait = 350) {
+function showImg(host, cv, wait = 350) {
   const st = calm.get(host) || { n: 0, t: 0, url: '', img: null }; calm.set(host, st);
   const n = ++st.n; clearTimeout(st.t);
   if (cv.parentNode !== host) host.appendChild(cv);
@@ -101,11 +126,13 @@ const hash = (r, c) => ((r * 73 + c * 37 + 11) * 2654435761) >>> 0;
 export const paintName = (r, c) => { const h = hash(r, c) >>> 7, i = h % 6, j = (h >>> 5) % 2; return `stageo.p${i}${(i + j * 2 + (j >> 1)) % 4}`; };
 export const snowName = (r, c, n) => `stageo.snow${n}${(hash(r, c) >>> 9) % 3}`;
 export function holeName(r, c, winter) { const h = hash(r, c), pond = (r + c + (h >>> 9)) % 3 !== 0; return `stageo.${winter ? 'w' : ''}${pond ? 'pond' : 'bed'}${(h >>> 3) % 2}`; }
+// o.box: [x, y, w, h] in device pixels: only that part is painted (cv is then that small)
 export function drawFloor(cv, o) {
-  const p = dpr(), { N } = o, g = size(cv, o.well * p, o.well * p), cs = o.well * p / N, k = cs / 100, T = o.dark ? 'd' : 'l';
+  const p = dpr(), { N } = o, b = o.box, g = size(cv, b ? b[2] : o.well * p, b ? b[3] : o.well * p), cs = o.well * p / N, k = cs / 100, T = o.dark ? 'd' : 'l';
+  if (b) g.translate(-b[0], -b[1]);
   const row = new Set(o.doors?.rows || []), col = new Set(o.doors?.cols || []);
   const at = i => Math.round(i * cs);
-  const cell = (n, r, c) => { const x = at(c), y = at(r), w = at(c + 1) - x, h = at(r + 1) - y; part(g, n, 0, 0, 100, 100, x, y, w, h); };
+  const cell = (n, r, c) => { const x = at(c), y = at(r), w = at(c + 1) - x, h = at(r + 1) - y; part(g, n, 1.25, 1.25, 98.75, 98.75, x, y, w, h); };      // the outermost two pixels of a plate are greyish (picture compression)
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) cell('stage.' + T + (row.has(r) ? 'h' : col.has(c) ? 'v' : (r + c) % 2), r, c);
   for (const key of o.paint.keys()) put(g, paintName(Math.floor(key / N), key % N), key % N * cs, Math.floor(key / N) * cs, k);
   if (o.dark && o.paint.size) { g.fillStyle = 'rgba(40,16,72,.16)'; for (const key of o.paint.keys()) g.fillRect(key % N * cs, Math.floor(key / N) * cs, cs, cs); }
@@ -113,6 +140,10 @@ export function drawFloor(cv, o) {
   if (o.dark) { g.fillStyle = NIGHT_CELL; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (o.isVoid(r, c)) g.fillRect(c * cs, r * cs, cs, cs); }
   for (const [key, v] of [...o.snow].sort((a, b) => a[0] - b[0])) if (v > 0) put(g, snowName(Math.floor(key / N), key % N, v), key % N * cs, Math.floor(key / N) * cs, k);
   if (o.dark && o.snow.size) { g.fillStyle = 'rgba(44,34,92,.2)'; for (const [key, v] of o.snow) if (v > 0) g.fillRect(key % N * cs, Math.floor(key / N) * cs, cs, cs); }
+  // three soft lights that lie over the floor (they used to drift, a pixel a second, as three big layers of their own)
+  g.save(); g.globalAlpha = .11; const B = o.well * p;
+  for (const [c, x, y] of [['#f4a72c', .025, -.1], ['#a46cf0', .225, .475], ['#3fa7f5', .3, 0]]) { const X = (x * .75 + .375) * B, Y = (y * .75 + .375) * B, r = .3975 * B, q = g.createRadialGradient(X, Y, 0, X, Y, r); q.addColorStop(0, c); q.addColorStop(.96, c + '00'); g.fillStyle = q; g.fillRect(X - r, Y - r, 2 * r, 2 * r); }
+  g.restore();
   g.font = `800 ${(cs * .19).toFixed(1)}px ${o.font || 'system-ui,sans-serif'}`; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const [key, v] of o.snow) if (v > 0) { put(g, 'stageo.badge' + v, (key % N + .84 - .28) * cs, (Math.floor(key / N) + .84 - .28) * cs, k * .56); if (v > 1) { g.fillStyle = '#fff'; g.fillText(v, (key % N + .84) * cs, (Math.floor(key / N) + .85) * cs); } }
   // the rim's shadow, and the doors where they reach over the floor

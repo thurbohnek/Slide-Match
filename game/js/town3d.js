@@ -17,18 +17,19 @@ export const loadTown = async () => { const px = townPacks()[0] + '.', ok = awai
 export const townCut = async () => { const px = townPacks()[0] + '.', late = !cutFor.has(px); await cutMoving(px); return late; };   // -> true when the parts came after loadTown() and the town should be painted once more
 // Moving parts get a picture of their own (cut from the atlas once): a turning sprite that is still cropped out of the atlas
 // needs an extra drawing pass per frame, and there are about forty of them.
-const own = new Map(), cutFor = new Set(), MOVES = /^(flag\d|cab\d|cabc\d|ferris\.w1?|hand\.[hm]|jet|sidejet|drop|puff|note|bal\d|duck\d|boat\d|fish\d|burst\d|lant\d|trap|bakery\.cloud|cloud\d)$/;
-let cutting = null;
+const own = new Map(), cutFor = new Set(), MOVES = /^(flag\d|cab\d|cabc\d|ferris\.w1?|hand\.[hm]|jet|sidejet|drop|puff|note|bal\d|duck\d|boat\d|fish\d|burst\d|lant\d|trap|bakery\.cloud|cloud\d|cf\d)$/;
+let cutting = null; const busyCut = new Map();
 function cutMoving(px) {
+  if (busyCut.has(px)) return busyCut.get(px);      // asked for again while it is being done: the same work
   const names = Object.keys(PACKS[px.slice(0, -1)]?.s || {}).filter(n => MOVES.test(n.slice(px.length)) && !own.has(n) && sprRaw(n));
   if (!names.length) { cutFor.add(px); return cutting; }
-  return cutting = (async () => {
-    for (let i = 0; i < names.length; i += 6) await Promise.all(names.slice(i, i + 6).map(n => new Promise(res => {
+  cutting = (async () => {
+    for (let i = 0; i < names.length; i += 24) await Promise.all(names.slice(i, i + 24).map(n => new Promise(res => {
       const q = sprRaw(n), r = q.r;
       toBlob({ w: r[2], h: r[3], sx: 1, sy: 1, x: 0, y: 0, items: [{ k: 'i', src: new URL(q.a, document.baseURI).href, v: [r[0], r[1], r[2], r[3]], iw: q.W, x: 0, y: 0, w: r[2], h: r[3], m: [1, 0, 0, 1, 0, 0], op: 1 }] })
         .then(b => { own.set(n, `<image href="${URL.createObjectURL(b)}" x="${r[4]}" y="${r[5]}" width="${r[6]}" height="${r[7]}" preserveAspectRatio="none"/>`); }).catch(() => {}).then(res); })));
     cutFor.add(px);
-  })();
+  })().finally(() => busyCut.delete(px)); busyCut.set(px, cutting); return cutting;
 }
 export const hasSouv = () => hasSpr('icons2.s_kite'), loadSouv = () => loadPacks(['icons2']);
 const pre = () => (mode === 'night' ? 'townn.' : 'town.');
@@ -60,7 +61,7 @@ function flags(pts, rope = '') { const [ox, oy] = pts[0], a = pts.map(([x, y], i
 const pennant = (x, y, c) => (has('flag' + c) ? `<g transform="translate(${r1(x)} ${r1(y)})"><g class="t3-pen">${s('flag' + c, 0, 0, { rot: -90, s: 1.3 })}</g></g>` : '');
 const ropePts = (x0, x1, u, sag, d, n) => Array.from({ length: n }, (_, i) => { const k = (i + .5) / n; return [x0 + (x1 - x0) * k, up(u - sag * Math.sin(Math.PI * k), d) + 1]; });
 const horses = (q, x, y, k = 1) => { const b = sprBox(pre() + 'cf' + q); if (!b) return '';   // 20 pictures of the turning ring, 10 x 2
-  return `<svg x="${r1(x - 66 * k)}" y="${r1(y - 80 * k)}" width="${r1(132 * k)}" height="${r1(98 * k)}" viewBox="0 0 132 98" overflow="hidden" style="overflow:hidden"><g class="t3-ring">${spr(pre() + 'cf' + q)}</g></svg>`; };
+  return `<svg x="${r1(x - 66 * k)}" y="${r1(y - 80 * k)}" width="${r1(132 * k)}" height="${r1(98 * k)}" viewBox="0 0 132 98" overflow="hidden" style="overflow:hidden"><g class="t3-ring">${s('cf' + q, 0, 0, false)}</g></svg>`; };
 export function art(kind, x, y, p = {}) {
   const t = p.tier | 0, at = (n, dx = 0, dy = 0, o) => s(n, r1(x + dx), r1(y + dy), o), M = (n, dx, dy, c, i, o) => mv(n, x + dx, y + dy, c, i, o);
   switch (kind) {

@@ -7,11 +7,11 @@ import { compile, paint } from './tilecanvas.js';
 import { render } from './flatdraw.js';
 import { sprBlob, sprFull, openSprites } from './sprites.js';
 import { pictures, cutReady } from './tilepaint.js';
-const NS = 'http://www.w3.org/2000/svg', MOVE = /(^|\s)(t3-(gar|flag|pen|jet|drop|puff|spin|unspin|float|bob|swing|taxi|boat|fish|hm|hh|fw|ring|glint)|cloud|note)(\s|$)/;
+const NS = 'http://www.w3.org/2000/svg', MOVE = /(^|\s)(t3-(gar|flag|pen|jet|drop|puff|spin|unspin|float|bob|swing|taxi|boat|fish|hm|hh|fw|ring|glint)|cloud|note|just)(\s|$)/;
 const PAD = { spin: 0, taxi: 26, boat: 32, fish: 22, swing: 34, puff: 40, cloud: 60, float: 14, drop: 40, fw: 60, note: 40 };
 const imgs = new Map(); let urls = [];
 let fT = 0; const idleForget = () => { clearTimeout(fT); fT = setTimeout(() => imgs.clear(), 4000); };      // the unpacked sheets are not kept
-const load = src => { let p = imgs.get(src); if (!p) { const i = new Image(); i.src = src; p = i.decode().then(() => i); p.catch(() => imgs.delete(src)); if (!src.startsWith('blob:')) imgs.set(src, p); } return p; };
+const load = src => { let p = imgs.get(src); if (!p) { const i = new Image(); i.src = src; p = new Promise((ok, no) => { i.onload = () => ok(i); i.onerror = no; }); p.catch(() => imgs.delete(src)); if (!src.startsWith('blob:')) imgs.set(src, p); } return p; };
 const cls = el => el.getAttribute('class') || '';
 const num = (el, a) => parseFloat(el.getAttribute(a)) || 0;
 const mat = el => { const l = el.transform?.baseVal; if (!l || !l.numberOfItems) return null; const m = l.consolidate().matrix; return new DOMMatrix([m.a, m.b, m.c, m.d, m.e, m.f]); };
@@ -55,14 +55,18 @@ let quiet = 0, W1 = null, dead = false, nr = 0; const waits = new Map();
 function worker() {
   if (dead || W1) return W1; if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function') { dead = true; return null; }
   try { W1 = new Worker(new URL('./flatdraw.js', import.meta.url), { type: 'module' });
-    W1.onmessage = e => { clearTimeout(quiet); quiet = setTimeout(() => { if (!waits.size && W1) { W1.terminate(); W1 = null; } }, 10000); const w = waits.get(e.data.id); if (!w) return; waits.delete(e.data.id); e.data.blob ? w[0](e.data.blob) : w[1](new Error(e.data.err)); };
+    W1.onmessage = e => { clearTimeout(quiet); quiet = setTimeout(() => { if (!waits.size && W1) { W1.terminate(); W1 = null; } }, 5000); const w = waits.get(e.data.id); if (!w) return; waits.delete(e.data.id); e.data.blob ? w[0](e.data.blob) : w[1](new Error(e.data.err)); };
     W1.onerror = () => { dead = true; W1 = null; for (const w of waits.values()) w[1](new Error('worker')); waits.clear(); }; } catch (e) { dead = true; W1 = null; }
   return W1;
 }
 // a smaller copy of a whole sheet, made in the worker; null without one
 export const halfSheet = (src, w, h, K) => (worker() ? new Promise((a, b) => { const id = ++nr; waits.set(id, [a, b]); W1.postMessage({ id, job: { w: Math.round(w / K), h: Math.round(h / K), sx: 1 / K, sy: 1 / K, x: 0, y: 0, items: [{ k: 'i', src, x: 0, y: 0, w, h, m: [1, 0, 0, 1, 0, 0], op: 1 }] } }); setTimeout(() => { waits.delete(id); b(new Error('no answer')); }, 8000); }) : Promise.resolve(null));
+// the sheets' files (not unpacked) are kept here, not in the worker: it ends when it has nothing to do
+const files = new Map();
+const fileOf = src => { let p = files.get(src); if (!p) files.set(src, p = fetch(src).then(r => (r.ok ? r.blob() : null)).catch(() => null)); return p; };
 export async function toBlob(job) {
-  const w = worker(); if (w) { try { return await new Promise((a, b) => { const id = ++nr; waits.set(id, [a, b]); const blobs = []; for (const i of job.items) if (i.src?.startsWith('blob:') && !blobs.some(q => q[0] === i.src)) { const d = sprBlob(i.src); if (d) blobs.push([i.src, d]); } w.postMessage({ id, job, blobs }); setTimeout(() => { waits.delete(id); b(new Error('no answer')); }, 30000); }); } catch (e) { /* drawn on the page below */ } }
+  const w = worker(); if (w) { const more = typeof fetch === 'function' ? await Promise.all([...new Set(job.items.map(i => i.src).filter(s => s && /\.webp$/.test(s) && !s.startsWith('blob:')))].map(async s => [s, await fileOf(s)])) : [];
+    try { return await new Promise((a, b) => { const id = ++nr; waits.set(id, [a, b]); const blobs = more.filter(m => m[1]); for (const i of job.items) if (i.src?.startsWith('blob:') && !blobs.some(q => q[0] === i.src)) { const d = sprBlob(i.src); if (d) blobs.push([i.src, d]); } w.postMessage({ id, job, blobs }); setTimeout(() => { waits.delete(id); b(new Error('no answer')); }, 30000); }); } catch (e) { /* drawn on the page below */ } }
   try { return await render(job, load); } finally { idleForget(); }
 }
 // -> {done: Promise<image element>}
@@ -74,7 +78,7 @@ function picture(items, scale, W, H) {
   const done = toBlob({ w: cw, h: ch, sx: cw / w, sy: ch / h, x, y, items, fast: hurry }).then(async blob => {
     const url = URL.createObjectURL(blob), e = document.createElementNS(NS, 'image');
     for (const [n, v] of Object.entries({ href: url, x, y, width: w, height: h, preserveAspectRatio: 'none' })) e.setAttribute(n, v);
-    e.url = url; await load(url); return e; });
+    e.url = url; await load(url); return e; });      // loaded, not unpacked: that is done when it is really shown
   done.catch(() => {}); return { done };
 }
 function dropFlat() { const old = urls; urls = []; setTimeout(() => { for (const u of old) URL.revokeObjectURL(u); }, 3000); }
@@ -109,12 +113,14 @@ export async function flatten(root, { W, H, scale, alive, key, fast }) {
       const pics = []; for (const a of gr) { const e = picture(a.sort((x, y) => x[0] - y[0]).map(x => x[1]), scale, W, H); if (e) pics.push(e); }
       plan.push({ first: kp.filter(i => i.first), pics, kp: kp.filter(i => !i.first) }); }
       plan.push({ end: s.end }); }
-    // moving parts made of several still pictures become one picture
+    // moving parts made of several still pictures become one picture ('just built' is cut out sharp by the caller)
     const inner = [];
-    for (const p of plan) for (const i of p.kp || []) if (i.mv && !/t3-(spin|ring)/.test(cls(i.keep)) && ![...i.keep.querySelectorAll('[class]')].some(e => MOVE.test(cls(e)))) {
+    for (const p of plan) for (const i of p.kp || []) { let whole = false; if (i.mv && !/t3-(spin|ring)/.test(cls(i.keep)) && ![...i.keep.querySelectorAll('[class]')].some(e => MOVE.test(cls(e)))) {
       const L = []; let ok = true; const g2 = (el, m, op) => { const t = mat(el), n = t ? m.multiply(t) : m, a = el.getAttribute('opacity'); if (el.localName === 'g') { for (const k of el.children) g2(k, n, op * (a == null ? 1 : +a)); return; } const l = leaf(el, n, op); if (l) L.push(l); else ok = false; };
       for (const k of i.keep.children) g2(k, new DOMMatrix(), 1);
-      if (ok && L.length > 1) { const e = picture(L, scale); if (e) inner.push([i.keep, e]); } }
+      if (ok && (L.length > 1 || L.length && i.keep.querySelector('svg.spr'))) { const e = picture(L, scale); if (e) { inner.push([i.keep, e]); whole = true; } } }
+      // sprites still cropped out of the sheet (its copy in the page is small): each a picture of its own
+      if (!whole) for (const c of i.keep.localName === 'svg' ? [] : i.keep.querySelectorAll('svg.spr')) { const l = leaf(c, mat(c) || new DOMMatrix(), 1), e = l && picture([l], scale); if (e) inner.push([c, e, true]); } }
     for (const p of plan) if (p.pics) { p.pics = await Promise.all(p.pics.map(e => e.done)); made.push(...p.pics); }
     for (const q of inner) made.push(q[1] = await q[1].done);
     if (!alive()) throw 0;
@@ -124,7 +130,7 @@ export async function flatten(root, { W, H, scale, alive, key, fast }) {
     const out = document.createDocumentFragment();
     for (const d of [...root.children]) if (d.localName === 'defs' || d.localName === 'style') out.append(d);
     const wrap = i => { const g = document.createElementNS(NS, 'g'), m = i.m; g.setAttribute('transform', `matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map(v => Math.round(v * 1e4) / 1e4)})`); if (i.mv) { g.setAttribute('class', 'cull'); g.dataset.x0 = i.b[0]; g.dataset.x1 = i.b[2]; } g.append(i.keep); return g; };
-    for (const [el, e] of inner) el.replaceChildren(e);
+    for (const [el, e, self] of inner) if (self) el.replaceWith(e); else el.replaceChildren(e);
     for (const p of plan) { if (p.first) { for (const i of p.first) out.append(i.keep); out.append(...p.pics, ...p.kp.map(wrap)); } if (p.end) out.append(p.end); }
     root.replaceChildren(out); dropFlat(); urls = made.map(e => e.url);
     if (key) { const c = root.cloneNode(true); for (const w of c.querySelectorAll('.walkers')) w.replaceChildren(); for (const o of c.querySelectorAll('.off')) o.classList.remove('off'); last = { key, html: c.innerHTML }; } else last = null;
@@ -132,19 +138,40 @@ export async function flatten(root, { W, H, scale, alive, key, fast }) {
   } catch (e) { for (const x of made) URL.revokeObjectURL(x.url); if (e) { console.warn('town: not flattened', e); for (const i of root.querySelectorAll('svg.spr>image')) { const u = i.getAttribute('href'), f = sprFull(u); if (f !== u) i.setAttribute('href', f); } } return false; }
 }
 
-// A figure drawing (string) -> <image> element without ever putting its ~60 parts into the page; null: not possible, use the string
+// a drawing (SVG text of rendered sprites and simple shapes) -> one picture as a Blob, or null. Nothing is unpacked in the page for it
+export async function stillPic(html, w, h, scale) {
+  const box = document.createElementNS(NS, 'svg'); box.setAttribute('class', 'town t3 t3-warm'); box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none;overflow:hidden';
+  try {
+    box.innerHTML = html; document.body.appendChild(box); const items = [];
+    const go = (el, m, op) => { if (/^(defs|style|text)$/.test(el.localName)) return true; const t = mat(el), n = t ? m.multiply(t) : m, a = el.getAttribute('opacity');
+      if (el.localName === 'g' || el.localName === 'svg' && el.firstElementChild?.localName === 'g') { if (el.localName === 'svg') return false; for (const k of el.children) if (!go(k, n, op * (a == null ? 1 : +a))) return false; return true; }
+      const l = leaf(el, n, op); if (l) items.push(l); return !!l; };
+    for (const k of box.children) if (!go(k, new DOMMatrix(), 1)) return null;
+    return await toBlob({ w: Math.ceil(w * scale), h: Math.ceil(h * scale), sx: scale, sy: scale, x: 0, y: 0, items });
+  } catch (e) { return null; } finally { box.remove(); }
+}
+
+// The townsfolk's drawings. The browser keeps every picture it has shown unpacked, also after it is gone, so the same drawing must be the
+// same picture: the last ones made are kept (small: ~15-30 KB each) and used again. bakeForget(): the town is closed
+const baked = new Map(); const BAKED = 260;
+export const bakeForget = () => { for (const p of baked.values()) p.then(q => q && URL.revokeObjectURL(q.url)); baked.clear(); };
 export async function bakeStr(str, scale, night, shut) {
+  const k = `${scale}|${night ? 1 : 0}${shut ? 1 : 0}|${str}`; let p = baked.get(k); if (p) baked.delete(k); else p = bake(str, scale, night, shut); baked.set(k, p);
+  if (baked.size > BAKED) { const [k0, p0] = baked.entries().next().value; baked.delete(k0); p0.then(q => q && setTimeout(() => URL.revokeObjectURL(q.url), 4000)); }
+  const q = await p; if (!q) { baked.delete(k); return null; }
+  const e = document.createElementNS(NS, 'image'); for (const n in q.at) e.setAttribute(n, q.at[n]); return e;
+}
+// A figure drawing (string) -> <image> element without ever putting its ~60 parts into the page; null: not possible, use the string
+async function bake(str, scale, night, shut) {
   try {
     if (/<text|class="(w-|cf-)/.test(str)) return null;
     const l0 = compile(str); if (!l0 || !l0.box) return null; await openSprites(pictures(l0).filter(o => !cutReady(o)).map(o => o.q)); const l = compile(str); if (!l || !l.box) return null;      // (a pack may have arrived meanwhile)
     const [x0, y0, x1, y1] = l.box, x = Math.floor(x0) - 1, y = Math.floor(y0) - 1, w = Math.ceil(x1) + 1 - x, h = Math.ceil(y1) + 1 - y; if (!(w > 2 && h > 2 && w < 400 && h < 400)) return null;
-    const cw = Math.ceil(w * scale), ch = Math.ceil(h * scale), O = typeof OffscreenCanvas === 'function', cv = O ? new OffscreenCanvas(cw, ch) : Object.assign(document.createElement('canvas'), { width: cw, height: ch }), c = cv.getContext('2d');
+    const cw = Math.ceil(w * scale), ch = Math.ceil(h * scale), O = typeof OffscreenCanvas === 'function', cv = O ? new OffscreenCanvas(cw, ch) : Object.assign(document.createElement('canvas'), { width: cw, height: ch }), c = cv.getContext('2d', { willReadFrequently: true });
     paint(c, l, scale, x, y, !!shut);
     if (night) { c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(22,20,66,.3)'; c.fillRect(0, 0, cw, ch); }
     const b = O ? await cv.convertToBlob({ type: 'image/webp', quality: .94 }) : await new Promise(r => cv.toBlob(r, 'image/webp', .94)); if (!b) return null;
-    const e = document.createElementNS(NS, 'image'), url = URL.createObjectURL(b);
-    for (const [n, v] of Object.entries({ href: url, x, y, width: cw / scale, height: ch / scale, preserveAspectRatio: 'none' })) e.setAttribute(n, v);
-    e.url = url; await load(url); return e;
+    if (O) cv.width = cv.height = 0; const url = URL.createObjectURL(b); await load(url); return { url, at: { href: url, x, y, width: cw / scale, height: ch / scale, preserveAspectRatio: 'none' } };
   } catch (e) { return null; }
 }
 // Moonlight without a filter: darkened copies of the figure sheets (made once each) and darkened colours in the string
@@ -152,7 +179,7 @@ const dark = new Map(); let nightV = 0; const DIM = [.70, .72, .84];
 export const nightVersion = () => nightV;
 function dimSheet(src) {
   dark.set(src, null);
-  load(src).then(async i => { const O = typeof OffscreenCanvas === 'function', w = i.naturalWidth, h = i.naturalHeight, cv = O ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), c = cv.getContext('2d');
+  load(src).then(async i => { const O = typeof OffscreenCanvas === 'function', w = i.naturalWidth, h = i.naturalHeight, cv = O ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), c = cv.getContext('2d', { willReadFrequently: true });
     c.drawImage(i, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = `rgb(${DIM.map(v => v * 255 | 0)})`; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'destination-in'; c.drawImage(i, 0, 0);
     const b = O ? await cv.convertToBlob({ type: 'image/webp', quality: .94 }) : await new Promise(r => cv.toBlob(r, 'image/webp', .94)); if (b) { const u = URL.createObjectURL(b); await load(u); dark.set(src, u); nightV++; } idleForget(); }).catch(() => {});
 }
