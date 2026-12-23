@@ -19,3 +19,7 @@ Then open http://localhost:8000. Progress is saved in the browser.
 ## Layout
 - `game/` the whole game (plain ES modules). `game/SPEC.md` describes the rules and the modules (partly in Norwegian).
 - `main` is the published version.
+
+## License
+MIT, see `LICENSE`. The font Baloo 2, embedded in `game/css/font.css`, has its own license: SIL Open Font License 1.1,
+see `licenses/Baloo2-OFL.txt`.
