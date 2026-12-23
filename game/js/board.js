@@ -603,7 +603,7 @@ export function createBoard(rootEl, opts = {}) {
   const pipL = document.createElement('div'); pipL.className = 'sb-pipl'; pipL.setAttribute('aria-hidden', 'true');
   const luckL = document.createElement('div'); luckL.className = 'sb-luckl'; luckL.setAttribute('aria-hidden', 'true');
   stage.append(bg, holeL, luckL, amb, snowL, paintL, hl, hints, ropes, glowL, wantL, chainL, pickHl, tilesL, fewL, marks, pipL, fcL, lockOv, coachL);
-  boardEl.appendChild(stage); wrap.appendChild(boardEl); rootEl.appendChild(wrap);
+  boardEl.appendChild(stage); wrap.appendChild(boardEl); for (const e of rootEl.querySelectorAll(':scope > .sb-wrap[data-gone]')) e.remove(); rootEl.appendChild(wrap);
   const banner = document.createElement('div'); banner.className = 'sb-banner sb-top'; banner.setAttribute('aria-live', 'polite');
   wrap.appendChild(banner);
   const cascEl = document.createElement('div'); cascEl.className = 'sb-casc'; cascEl.setAttribute('aria-hidden', 'true');
@@ -4743,7 +4743,9 @@ export function createBoard(rootEl, opts = {}) {
       offFigPacks(); offStage(); offTheme(); STG.clear(bg); STG.clear(frmEl);
       try { pets.destroy(); } catch (e) {}
       clearTimeout(holdT); window.removeEventListener('keydown', modKey, true); window.removeEventListener('pointerdown', modPtr, true);
-      document.removeEventListener('visibilitychange', onVis); cascEl.remove(); wrap.remove(); sprites.clear(); TC.release();
+      document.removeEventListener('visibilitychange', onVis); cascEl.remove(); sprites.clear(); TC.rest();
+      // the still picture stays while the screen fades out (ui removes the screen after 420 ms); taken away at once it left a black square
+      wrap.dataset.gone = 1; wrap.style.pointerEvents = 'none'; setTimeout(() => wrap.remove(), 460);
     },
   };
   let dipping = false;

@@ -29,8 +29,12 @@ export const openSprites = (list, ms = 3000) => Promise.all([...new Set(list.map
 export const sprFull = u => { const q = byUrl.get(u); return q ? q.a : u; };      // the address of the real sheet behind such a copy
 async function smallCopy(sh, p) {
   const K = p.w > 2500 ? 2 : 3;
-  try { await openSheet(sh, 1200); if (!sh.bmp) return; const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(p.w / K); c.height = Math.round(p.h / K); g.imageSmoothingQuality = 'high'; g.drawImage(sh.bmp, 0, 0, c.width, c.height);
-    const b = await new Promise(r => c.toBlob(r)); c.width = c.height = 0; if (!b) return; const u = URL.createObjectURL(b), im = new Image(); im.src = u; await im.decode(); sh.small = u; sh.keep = im; blobs.set(u, b); byUrl.set(u, new Spr(sh, p.w, p.h, null, '', 1));
+  try {
+    let b = null;
+    if (K === 2) try { const F = await import('./townflat.js'); b = await F.halfSheet(sh.a, p.w, p.h, K); } catch (e) { /* made here instead */ }      // the town's big sheets: in the worker, which needs them open right afterwards anyway
+    if (!b) { await openSheet(sh, 1200); if (!sh.bmp) return; const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(p.w / K); c.height = Math.round(p.h / K); g.imageSmoothingQuality = 'high'; g.drawImage(sh.bmp, 0, 0, c.width, c.height);
+      b = await new Promise(r => c.toBlob(r, 'image/webp', .9)); c.width = c.height = 0; if (!b) return; }
+    const u = URL.createObjectURL(b), im = new Image(); im.src = u; await im.decode(); sh.small = u; sh.keep = im; blobs.set(u, b); byUrl.set(u, new Spr(sh, p.w, p.h, null, '', 1));
   } catch (e) { /* the big one is used */ }
 }
 export const isOpen = q => !q.sh || !!q.sh.bmp || !BMP || !!q.sh.no;
@@ -72,7 +76,7 @@ async function cutStep() {
 const cutOne = q => new Promise(res => {
   const r = q.r, c = document.createElement('canvas'); c.width = r[2]; c.height = r[3]; c.getContext('2d').drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
   c.toBlob(b => { c.width = c.height = 0; if (!b) return res(); const u = URL.createObjectURL(b), im = new Image(); blobs.set(u, b);
-    im.onload = () => { q.i = im; q.b = u; byBlob.set(u, q.k); res(); }; im.onerror = () => res(); im.src = u; });
+    im.onload = () => { q.i = im; q.b = u; byBlob.set(u, q.k); res(); }; im.onerror = () => res(); im.src = u; }, 'image/webp', .94);      // a third of the bytes of png and half the time (a browser that cannot, makes png)
 });
 // the data behind a cut's blob: address (a worker may not be allowed to fetch it)
 const blobs = new Map();
@@ -96,7 +100,7 @@ function pairStep() {
   try { for (const q of [A, B]) g.drawImage(q.i, (q.r[4] - x) * kx, (q.r[5] - y) * ky, q.r[6] * kx, q.r[7] * ky);
   c.toBlob(b => { if (!b) return next(); const url = URL.createObjectURL(b), im = new Image(); blobs.set(url, b);
     im.onload = () => { S.set(k, { a: url, W: c.width, H: c.height, r: [0, 0, c.width, c.height, x, y, w, h], img: im, i: im, b: url }); byBlob.set(url, k); pairs.set(k, 2); next(); };
-    im.onerror = next; im.src = url; }); } catch (e) { next(); }
+    im.onerror = next; im.src = url; }, 'image/webp', .94); } catch (e) { next(); }
 }
 let busy = 0; const queue = [];
 export function loadPack(name) {

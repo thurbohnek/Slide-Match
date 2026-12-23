@@ -20,16 +20,17 @@ let onLost = null; export const onRestored = fn => { onLost = fn; }; onPad(() =>
 
 // ── the worker ── one bundle under way at a time; what is asked for meanwhile waits, and only the newest drawing of each layer is sent
 let wk = null, wkOk = false, flying = null, wmem = null, sending = false, lastId = 0; const waiting = new Map(), wstat = { sent: 0, late: 0, refused: 0 };
-// a worker that says nothing for 4 s (stopped by the system, stuck) is given up: the page paints everything itself from then on
+// a worker that says nothing for 8 s (stopped by the system, stuck) is given up: the page paints everything itself from then on
 let dog = 0, halt = null, fails = 0; const watch = () => { if (!flying || !halt) return; if (document.hidden) { dog = setTimeout(watch, 4000); return; } console.warn('painter: no answer'); halt(); };
 function startWorker() {
+  clearTimeout(restT);
   if (wk || fails > 1 || !BR || typeof Worker === 'undefined') return;
   const stop = halt = () => { clearTimeout(dog); fails++; const w = wk; wk = null; wkOk = false; try { w.terminate(); } catch (e) {} const left = [...(flying ? flying.values() : []), ...waiting.values()]; flying = null; waiting.clear(); wk = 0; for (const L of left) if (L.str != null) paintNow(L); };
   try {
     wk = new Worker(new URL('./tileworker.js', import.meta.url), { type: 'module' });
     wk.onerror = stop; wk.onmessageerror = stop;
     wk.onmessage = m => {
-      const d = m.data; if (d.ready) { wkOk = true; return; } if (d.lost) { onLost && onLost(); return; }
+      const d = m.data; if (d.ready) { wkOk = true; return; } if (d.lost) { onLost && onLost(); return; } if (d.alive) { clearTimeout(dog); dog = setTimeout(watch, 8000); return; }
       clearTimeout(dog); const F = flying; flying = null; wmem = d.mem;
       for (const [id, no, bmp, B, x, y, w, h] of d.b) {
         const L = F && F.get(id);
@@ -46,12 +47,15 @@ function send() {
   sending = false; if (flying || !waiting.size || !wk) return;
   const b = []; flying = new Map();
   for (const [id, L] of waiting) { L.sent = L.seq; flying.set(id, L); b.push([id, L.str, L.base, L.k, L.dpr, L.shut, L.tidy, !L.full]); } waiting.clear(); wstat.sent += b.length;
-  wk.postMessage({ b }); clearTimeout(dog); dog = setTimeout(watch, 4000);
+  wk.postMessage({ b }); clearTimeout(dog); dog = setTimeout(watch, 8000);
 }
 // a board is about to open: unpack what its figures need, here and in the worker, so that nothing has to be unpacked in the middle of a frame
 export function warm(packs) { try { startWorker(); if (wk) wk.postMessage({ warm: packs.filter(p => /^(rig|h[a-z]+|wear)$/.test(p)).map(p => PACKS[p]?.file).filter(Boolean) }); openPacks(packs, 5000); } catch (e) { console.warn(e); } }
 // between boards: everything that can be made again
 export function release() { store.clear(); releasePaint(); waiting.clear(); if (wkOk) wk.postMessage({ free: 1 }); }
+// no board any more: give everything back; if none opens for a while, the worker goes too (the next board starts a new one)
+let restT = 0;
+export function rest() { release(); clearTimeout(restT); restT = setTimeout(() => { if (!wkOk || flying || waiting.size) return; const w = wk; wk = null; wkOk = false; clearTimeout(dog); w.terminate(); }, 8000); }
 export const memory = () => ({ ...store.memory(), ...paintMemory(), worker: wkOk ? { ...wmem, ...wstat } : null });
 
 // ── one layer of a figure: <canvas> placed on whole device pixels in the tile, just big enough for what it has shown ──

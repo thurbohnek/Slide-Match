@@ -17,7 +17,7 @@ export async function render(j, load = image) {
     if (i.fill) { c.globalAlpha = i.op * i.fo; if (i.fill.s) { c.save(); c.clip(P); c.transform(g[2], 0, 0, g[3], g[0], g[1]); c.fillStyle = gradient(c, i.fill); c.fillRect(0, 0, 1, 1); c.restore(); } else { c.fillStyle = i.fill; c.fill(P); } }
     if (i.sw) { c.globalAlpha = i.op * i.so; c.strokeStyle = i.stroke; c.lineWidth = i.sw; c.lineCap = i.cap; c.lineJoin = i.jn; c.stroke(P); }
   }
-  const b = O ? await cv.convertToBlob() : await new Promise(r => cv.toBlob(r)); if (!b) throw new Error('no picture'); if (!O) cv.width = cv.height = 0; return b;
+  const ty = j.fast ? 'image/png' : 'image/webp', b = O ? await cv.convertToBlob({ type: ty, quality: .94 }) : await new Promise(r => cv.toBlob(r, ty, .94)); if (!b) throw new Error('no picture'); if (!O) cv.width = cv.height = 0; return b;
 }
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   let open = 0, t = 0;

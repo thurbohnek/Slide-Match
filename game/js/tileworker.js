@@ -22,12 +22,16 @@ const free = () => { gen++; store.clear(); releasePaint(); for (const e of atlas
 onRestored(() => { free(); postMessage({ lost: 1 }); });
 const compile = str => { try { return store.compile(str); } catch (e) { return null; } };
 const lacks = l => (l ? pictures(l).filter(o => !cutReady(o) && !need(o.q.a)).map(o => o.q.a) : []);
-onmessage = async m => {
+// an answer always comes, whatever goes wrong: otherwise the page would wait for these figures
+onmessage = m => { work(m).catch(e => { console.warn('painter', e); if (m.data.b) postMessage({ b: m.data.b.map(q => [q[0], 1]), mem: {} }); }); };
+async function work(m) {
   if (m.data.free) return free();
   if (m.data.warm) { for (const f of m.data.warm) need(f); return; }
   const out = [], move = [], g0 = gen, wait = new Set(m.data.b.flatMap(q => lacks(compile(q[1]))));      // q[7]: nothing is shown there yet, so no waiting – the page paints it
   if (wait.size && !m.data.b.some(q => q[7])) await Promise.race([Promise.all([...wait].map(f => atlas.get(f)?.job)), new Promise(r => setTimeout(r, 250))]);
+  let told = Date.now();
   for (const [id, str, base, k, dpr, shut, tidy] of m.data.b) {
+    if (Date.now() - told > 600) { told = Date.now(); postMessage({ alive: 1 }); }      // a slow phone and a whole new board: this takes seconds, but goes on
     const l = g0 === gen ? compile(str) : null;
     if (!l || lacks(l).length) { out.push([id, 1]); continue; }
     if (!l.box) { out.push([id, 0, null]); continue; }
@@ -37,5 +41,5 @@ onmessage = async m => {
     } catch (e) { releasePaint(); out.push([id, 1]); }
   }
   postMessage({ b: out, mem: { ...store.stats, ...store.memory(), ...paintMemory(), atlases: [...atlas.values()].reduce((n, e) => n + (e.b ? e.b.width * e.b.height * 4 : 0), 0) } }, move);
-};
+}
 postMessage({ ready: 1 });

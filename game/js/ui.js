@@ -75,7 +75,7 @@ import { flatten, flatFor, bakeStr, nightArt, nightVersion } from './townflat.js
 import { createPhoto, drawThumb, photoAspect, VARIANTS } from './photo.js';   // pass8 C2: town photo
 import * as SC from './scenes.js';   // pass9: rendered scenery (home, places, lettering, map)
 import { warmLevel, loadLevelPacks } from './board.js';
-import { compile, paint } from './tilecanvas.js';
+import { compile, paint, rest as releaseTiles } from './tilecanvas.js';
 import { pictures, cutReady } from './tilepaint.js';
 import { openSprites, cutsDone, sprInline, spr, hasSpr, needPack, packMisses, packVersion } from './sprites.js';   // pass9: rendered parts inside SVG-as-image
 
@@ -1130,7 +1130,7 @@ export function createUI(rootEl, deps = {}) {
     // the next board first (floor, rim, sparks), so that it does not change its look while somebody plays; then the rest, one after the other (LOAD)
     later(scope, () => { loadLevelPacks(nextL).then(() => { if (nextL) SC.warmScene(sceneOf(nextL)); return SC.loadScenes(); }).then(() => { needPack('wear'); }); }, 300);
     // pass9 TOWN: the town's pictures are fetched while the home screen rests, so that the town opens at once (not when the player saves data)
-    if (!navigator.connection?.saveData) later(scope, () => { const go = () => { if (cur === scope) { T3.townMode(eveNow()); T3.loadTown().then(ok => { if (ok) prebakeTown(scope); }).catch(() => {}); } }; if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go(); }, 5000);
+    if (!navigator.connection?.saveData && !(navigator.deviceMemory <= 2)) later(scope, () => { const go = () => { if (cur === scope) { T3.townMode(eveNow()); T3.loadTown().then(ok => { if (ok) prebakeTown(scope); }).catch(() => {}); } }; if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go(); }, 5000);
     heroAnim(scope, $(scope, '.hero-actors'));
     // the turns and steps the figures will show here, cut out beforehand while nothing happens (LOAD)
     if (F.figReady(look().hood)) later(scope, async () => { try { for (let k = 1; k < 8; k++) for (let c = 0; c < 5; c++) { if (cur !== scope) return; figTurnTo(c, { face: 'happy' }, [3, 8, 14, 21, 27][c], null, c <= 2 ? 90 : -90, 0, k / 8); if (c === 4) { await cutsDone(); await new Promise(r => setTimeout(r, 60)); } } } catch (e) { console.warn(e); } }, 400);
@@ -2830,7 +2830,7 @@ export function createUI(rootEl, deps = {}) {
     const d = scope.data;
     const wasBusy = !!d.busy;            // pass 6: siste kall i runden har busy:false – «+N» skal fortsatt være hele runden
     if (opts.busy != null) { if (opts.busy && !d.busy) d.roundBase = d.scoreTarget ?? (state.score | 0); d.busy = !!opts.busy; }
-    $(scope, '[data-h=round]').textContent = `${Math.min(state.round, state.rounds)}/${state.rounds}`;
+    $(scope, '[data-h=round]').textContent = `${Math.min(state.won && state.wonRound || state.round, state.rounds)}/${state.rounds}`;      // won: stay on the winning round
     paintTarget(scope, state);
     // poeng teller opp
     const target = state.score | 0, el = $(scope, '[data-h=score]');
@@ -4205,8 +4205,8 @@ export function createUI(rootEl, deps = {}) {
       if (baked === key || flatFor(key)) return; baked = key;
       box.setAttribute('class', 'town t3 t3-warm'); box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none;overflow:hidden';
       box.innerHTML = `<g class="town-scene">${html}</g>`; document.body.appendChild(box);
-      await flatten(box.firstChild, { W: L.W, H: TH, scale, key, alive: () => box.isConnected });
-      box.remove();
+      await flatten(box.firstChild, { W: L.W, H: TH, scale, key, alive: () => box.isConnected && cur === scope });
+      box.remove(); if (cur !== scope) { baked = ''; return; }
       // drawing them once here is enough: sprites.js then cuts out the pieces they need (LOAD: the sheets themselves do not stay unpacked)
       for (const f of [() => folkList(14).filter(f => f.name).slice(0, 6).forEach(f => folkFig(f, { face: 'happy', shadow: false })), ...inf.available.map(p => () => projMini(p)), () => whoFace('Mayor Puff')]) {
         await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 200))); if (cur !== scope) return; try { f(); } catch (e) { console.warn(e); } await cutsDone(); }
@@ -4286,7 +4286,7 @@ export function createUI(rootEl, deps = {}) {
       // pass9 TOWN: what stands still becomes a few pictures (after the 'just built' animation); a new paint cancels this one
       const fl = T.flat = {}; clearTimeout(T.flatT);
       const warm = on => { T.warm = on; svg.classList.toggle('t3-warm', on); }; warm(T3.townReady() && !o.just && !ready); clearTimeout(T.warmT); T.warmT = setTimeout(() => { if (T.flat === fl) warm(false); }, 5000);      // all still until the pictures are made: the work goes faster and nothing stutters
-      if (T3.townReady() && !ready) T.flatT = setTimeout(() => flatten(sceneEl, { W: L.W, H: TH, scale, key, alive: () => T.flat === fl && svg.isConnected }).then(ok => {
+      if (T3.townReady() && !ready) T.flatT = setTimeout(() => flatten(sceneEl, { W: L.W, H: TH, scale, key, fast: true, alive: () => T.flat === fl && svg.isConnected }).then(ok => {
         if (T.flat === fl) warm(false); if (ok && T.flat === fl) { T.cullEls = [...sceneEl.querySelectorAll('.cull')].map(el => ({ el, x0: +el.dataset.x0, x1: +el.dataset.x1, off: false })); T.cull?.(); } }), o.just ? 1300 : 60);
       const over = L.W / TH * h > cw + 4;
       for (const b of $$(scope, '.pan-btn')) b.hidden = !over;
@@ -5291,7 +5291,7 @@ export function createUI(rootEl, deps = {}) {
       // rotation / resize: the same picture, laid out again for the new frame
       let rt = 0, vw = innerWidth, vh = innerHeight;
       const onR = () => { clearTimeout(rt); rt = setTimeout(() => { if (cur !== scope || !sc.isOpen || (innerWidth === vw && Math.abs(innerHeight - vh) < 90)) return; vw = innerWidth; vh = innerHeight; shoot(sh, scope, { quick: true }); }, 220); };
-      addEventListener('resize', onR); scope.cleanups.push(() => { clearTimeout(rt); removeEventListener('resize', onR); sh._photo.destroy(); });
+      addEventListener('resize', onR); scope.cleanups.push(() => { clearTimeout(rt); removeEventListener('resize', onR); sh._photo.destroy(); sh._cast = null; setTimeout(() => { if (cur?.name !== 'game') releaseTiles(); }, 600); });
       sh._sync = () => { vw = innerWidth; vh = innerHeight; };
     }
     sh._count = 0; sh._sync(); sh._ctl.open();

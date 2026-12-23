@@ -66,7 +66,7 @@ export function show(host, cv, wait = 350) {
       host.insertBefore(img, cv); if (st.img) st.img.remove(); if (st.url) URL.revokeObjectURL(st.url); st.img = img; st.url = url;
       requestAnimationFrame(() => requestAnimationFrame(() => { if (n === st.n) { cv.remove(); cv.width = cv.height = 1; } }));      // its memory goes back; size() sets it up again
     }).catch(() => URL.revokeObjectURL(url));
-  }); } catch (e) { /* the canvas stays */ } }, wait);
+  }, 'image/webp', .95); } catch (e) { /* the canvas stays */ } }, wait);
 }
 export function clear(host) { const st = calm.get(host); if (st) { st.n++; clearTimeout(st.t); if (st.url) URL.revokeObjectURL(st.url); calm.delete(host); } }
 // the rim's width in CSS px round a well of the given width, with `room` px of free space on each side

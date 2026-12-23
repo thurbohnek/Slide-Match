@@ -192,7 +192,7 @@ function draw(ctx, ops, k, ox, oy, shut, depth) {
 export function paint(ctx, list, k, ox, oy, shut) { ctx.imageSmoothingQuality = 'low'; draw(ctx, list.ops, k, ox, oy, shut, 0); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; }
 
 
-export function releasePaint() { paths.clear(); elems.clear(); cuts.clear(); cutPx = 0; temps.length = 0; pads.clear(); }
+export function releasePaint() { paths.clear(); elems.clear(); for (const L of cuts.values()) for (const c of L) c.width = c.height = 0; for (const c of temps) if (c) c.width = c.height = 0; cuts.clear(); cutPx = 0; temps.length = 0; pads.clear(); }
 export const paintMemory = () => ({ cuts: cutPx * 4, nCuts: cuts.size, paths: paths.size });
 
 // ── finished drawings: display lists and small bitmaps, for one user (page or worker). The oldest go when the budget is full ──
