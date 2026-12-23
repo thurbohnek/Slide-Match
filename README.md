@@ -1,0 +1,21 @@
+# Slide & Match
+
+A cheerful puzzle game for the browser. Slide whole rows and columns of small hooded figures, match three or more
+of the same colour, and rescue them to a town that grows with everyone you save.
+
+Play it: https://claude.ai/artifact/HZ7CsJonwoBDpASpqJoyEJ
+
+## Run it locally
+No build step and no dependencies:
+
+    cd game && python3 -m http.server 8000
+
+Then open http://localhost:8000. Progress is saved in the browser.
+
+## Tests
+    node game/js/engine.test.mjs
+    node game/js/levels.verify.mjs
+
+## Layout
+- `game/` the whole game (plain ES modules). `game/SPEC.md` describes the rules and the modules (partly in Norwegian).
+- `main` is the published version.
