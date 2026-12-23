@@ -52,7 +52,7 @@ export function shiftsFor(s) {
   }
   return out;
 }
-const tileKey = t => t.color + t.kind[0] + (t.sleep ? 'z' : '') + (t.stubborn ? 's' : '') + (t.crate ? 'k' : '');
+const tileKey = t => (t ? t.color + t.kind[0] + (t.sleep ? 'z' : '') + (t.stubborn ? 's' : '') + (t.crate ? 'k' : '') + (t.umbrella ? 'u' : '') + (t.guard ? 'g' : '') + (t.home ? 'h' : '') : '#');
 const gridKey = s => s.grid.map(row => row.map(tileKey).join('')).join('|');
 const remainingOf = s => E.goalProgress(s).map(g => ({ ...g, left: Math.max(0, g.n - g.have) }));
 const pct = (arr, p) => { const a = [...arr].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0; };
@@ -60,11 +60,11 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = 
 
 // ------------------------------------------------------------------ synlig verdi (det en spiller ser på brettet)
 const REACH = (s, t) => t.kind === 'bearer' || t.kind === 'acrobat' ? s.N - 1 : t.kind === 'circus' ? 24
-  : t.kind === 'conductor' ? s.grid.flat().filter(x => x.color === t.color).length - 1 : 0;
+  : t.kind === 'conductor' ? s.grid.flat().filter(x => x && x.color === t.color && !x.guard && !x.home).length - 1 : 0;
 
 export function visibleValue(st, goals) {
   const N = st.N, g = st.grid, a = E.analyze(g), noSp = !!st.level?.noSpecials;
-  let pts = 0, squares = 0, created = 0, fired = 0;
+  let pts = 0, squares = 0, created = 0, fired = 0, umbrellas = 0;
   const rescue = new Map(), removed = new Set();
   for (const gr of a.groups) {
     const n = gr.cells.length, sqB = gr.sq ? gr.sq * gr.sq * (gr.sq - 1) * 10 : 0;
@@ -74,16 +74,29 @@ export function visibleValue(st, goals) {
     for (const [r, c] of gr.cells) {
       const t = g[r][c];
       if (t.stubborn) continue;
+      if (t.umbrella) { umbrellas++; continue; }
       removed.add(r * N + c);
       if (t.kind !== 'normal') { const k = REACH(st, t); fired += k; pts += 15 * k; }
       rescue.set(t.color, (rescue.get(t.color) ?? 0) + 1);
     }
   }
-  let wake = 0, crate = 0;
+  let wake = 0, crate = 0, guard = 0, paint = 0, homeNow = 0, homeProg = 0;
+  const P = st.paint;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    const t = g[r][c]; if (!(t.sleep || t.crate)) continue;
+    const t = g[r][c]; if (!t) continue;
+    if (P && removed.has(r * N + c) && !P[r][c]) paint++;
+    if (t.home) {
+      // reisende: nederst = hjem etter runden; ellers verdi etter hvor mange skyv (ned, eller opp og rundt) som trengs
+      let p = 0, L = 0, below = 0;
+      for (let rr = 0; rr < N; rr++) if (!E.isVoid(st, rr, c)) { if (rr < r) p++; L++; if (rr > r && removed.has(rr * N + c)) below++; }
+      const steps = Math.max(0, Math.min(L - 1 - p - below, p + 1));
+      if (p === L - 1) homeNow++;
+      else if (!E.isLocked(st, 'col', c)) homeProg += Math.max(0, 3 - Math.ceil(steps / st.maxLen));
+      continue;
+    }
+    if (!(t.sleep || t.crate || t.guard)) continue;
     const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => r + dr >= 0 && r + dr < N && c + dc >= 0 && c + dc < N && removed.has((r + dr) * N + c + dc));
-    if (near) { if (t.sleep) wake++; if (t.crate) crate++; }
+    if (near) { if (t.sleep) wake++; if (t.crate) crate++; if (t.guard) guard++; }
   }
   let gv = 0;
   for (const gl of goals) {
@@ -97,10 +110,14 @@ export function visibleValue(st, goals) {
       case 'square': gv += take(squares) * 220; break;
       case 'special': gv += take(created) * 250; break;
       case 'score': gv += Math.min(gl.left, pts) * 0.5; break;
+      case 'guard': gv += take(guard) * 220; break;
+      case 'umbrella': gv += take(umbrellas) * 150; break;
+      case 'paint': gv += take(paint) * (45 + 400 / Math.max(1, gl.left)); break;   // de siste cellene teller mest
+      case 'home': gv += take(homeNow) * 450 + homeProg * 100; break;
     }
   }
-  const used = st.moves - st.movesLeft;
-  const perfect = used === st.moves && a.groups.length >= used && a.groups.length > 0 ? 100 : 0;
+  const used = st.moves + (st.bankStart | 0) + (st.extraMoves | 0) - st.movesLeft;
+  const perfect = st.movesLeft === 0 && used > 0 && a.groups.length >= used && a.groups.length > 0 ? 100 : 0;
   return pts + gv + st.movesLeft * 50 + perfect;
 }
 
@@ -160,7 +177,9 @@ export function playTime(events) {
       case 'activate': d = 1.1; break;
       case 'combo': d = 2.6; break;
       case 'specialCreated': d = 0.3; break;
-      case 'wake': case 'crate': case 'stubborn': d = 0.26; break;
+      case 'wake': case 'crate': case 'stubborn': case 'umbrella': case 'guard': d = 0.26; break;
+      case 'home': d = 0.7; break;
+      case 'bank': d = 0.3; break;
       case 'fillStep': d = (inFill ? 0 : 0.06) + 0.15; inFill = true; break;
       case 'roundEnd': d = 0.5; break;
       case 'finale': d = 1; break;
@@ -289,7 +308,9 @@ if (!isMainThread && workerData === 'levels.verify') {
 
   // ---- datasjekker
   const dataErr = [];
-  if (LEVELS.length !== 30) dataErr.push(`forventet 30 baner, fant ${LEVELS.length}`);
+  if (LEVELS.length !== 42) dataErr.push(`forventet 42 baner, fant ${LEVELS.length}`);
+  const TEACH = ['shift', 'match', 'long', 'cascade', 'unused', 'square', 'chain', 'bearer', 'acrobat', 'conductor', 'circus', 'sleep',
+    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard'];
   const idSet = new Set(); let lastCh = 1;
   const specialCh = CHAPTERS.find(c => /special/i.test(c.name))?.id ?? 3;
   for (const l of LEVELS) {
@@ -304,6 +325,12 @@ if (!isMainThread && workerData === 'levels.verify') {
     if (l.layout && l.layout.some(row => /(^|\s)[0-9][BDAC]/.test(row)) && l.noSpecials) dataErr.push(`bane ${l.id}: spesial i layout med noSpecials`);
     if (l.id <= 3 && (!l.layout || l.layout.some(row => row.split(/\s+/).includes('.')))) dataErr.push(`bane ${l.id}: opplæringsbane må ha fast brett (ingen «.»)`);
     if (l.id <= 3 && !l.tutorial) dataErr.push(`bane ${l.id}: mangler tutorial`);
+    if (l.teach && !TEACH.includes(l.teach)) dataErr.push(`bane ${l.id}: ukjent teach «${l.teach}»`);
+    if (l.goals.some(g => g.type === 'home') && !(l.travellers || l.layout?.some(row => /h/.test(row)))) dataErr.push(`bane ${l.id}: home-mål uten reisende`);
+    if (l.goals.some(g => g.type === 'home') && l.doors) dataErr.push(`bane ${l.id}: reisende og dører passer ikke sammen`);
+    if (l.goals.some(g => g.type === 'guard') && !l.layout?.some(row => /g/.test(row))) dataErr.push(`bane ${l.id}: guard-mål uten vakter`);
+    { const ht = l.goals.find(g => g.type === 'home'); const tot = (l.travellers?.total | 0) || (l.layout ?? []).join(' ').split(/\s+/).filter(t => /h/.test(t)).length;
+      if (ht && ht.n > tot) dataErr.push(`bane ${l.id}: home-mål ${ht.n} > reisende ${tot}`); }
     try {
       const s = E.newGame(l);
       const pre = E.analyze(s.grid).groups.length;

@@ -57,14 +57,53 @@ const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 function newTile(state, color) { return { id: state.nextId++, color, kind: 'normal' }; }
 
-// Fargegrid for treff: tomme, sovende og kasser er «hull» (kan ikke være med i treff)
+// Brikker som aldri er med i treff: sovende, kasser, vakter (guard) og reisende (home)
+const unmatchable = t => !!(t.sleep || t.crate || t.guard || t.home);
+// Fargegrid for treff: tomme, void, sovende, kasser, vakter og reisende er «hull» (kan ikke være med i treff)
 function matchColors(g) {
   return g.map(row => row.map(t => {
     if (t == null) return null;
     if (typeof t === 'number') return t;
-    if (t.sleep || t.crate) return null;
-    return t.color;
+    if (unmatchable(t)) return null;
+    return t.color ?? null;
   }));
+}
+
+// ---------------------------------------------------------------- void-celler (brettformer)
+// state.void[r][c] === true: ingen celle der (grid er null). Linjer behandler sine ikke-void-celler som en ring.
+export const isVoid = (state, r, c) => !!state.void?.[r]?.[c];
+const hasVoid = state => !!state.hasVoid;
+// cellene i en linje som ikke er void, i rekkefølge
+function lineCellsLive(state, axis, idx) {
+  const out = [];
+  for (let i = 0; i < state.N; i++) {
+    const rc = axis === 'row' ? [idx, i] : [i, idx];
+    if (!isVoid(state, rc[0], rc[1])) out.push(rc);
+  }
+  return out;
+}
+export const lineLength = (state, axis, idx) => (hasVoid(state) ? lineCellsLive(state, axis, idx).length : state.N);
+// nederste ikke-void rad i kolonne c (der reisende går hjem), -1 hvis hele kolonnen er void
+function bottomRow(state, c) {
+  for (let r = state.N - 1; r >= 0; r--) if (!isVoid(state, r, c)) return r;
+  return -1;
+}
+// er det et tomt (ikke-void) felt på brettet?
+function hasHole(state) {
+  const g = state.grid;
+  for (let r = 0; r < state.N; r++) for (let c = 0; c < state.N; c++) if (!g[r][c] && !isVoid(state, r, c)) return true;
+  return false;
+}
+// fjern-hendelse + maling av cellene (paint-målet) rett etter
+function pushRemove(state, events, cells, tileIds, reason) {
+  events.push({ type: 'remove', cells: cells.map(x => x.slice()), tileIds, reason });
+  paintCells(state, events, cells);
+}
+function paintCells(state, events, cells) {
+  const P = state.paint; if (!P) return;
+  const fresh = [];
+  for (const [r, c] of cells) if (!P[r][c] && !isVoid(state, r, c)) { P[r][c] = true; fresh.push([r, c]); }
+  if (fresh.length) { state.stats.painted += fresh.length; events.push({ type: 'paint', cells: fresh }); }
 }
 
 // Rekker på 3+ (vannrett og loddrett), som prototypen
@@ -171,19 +210,32 @@ export function analyze(grid) {
 }
 
 // ---------------------------------------------------------------- nytt spill
-const MODS = { z: 'sleep', s: 'stubborn', k: 'crate', B: 'bearer', D: 'conductor', A: 'acrobat', C: 'circus' };
+const MODS = { z: 'sleep', s: 'stubborn', k: 'crate', u: 'umbrella', g: 'guard', h: 'home', B: 'bearer', D: 'conductor', A: 'acrobat', C: 'circus' };
+const FLAG_MODS = new Set(['sleep', 'stubborn', 'crate', 'umbrella', 'guard', 'home']);
+const VOID = { void: true };
 
+// Token: fargesiffer + valgfri modifikator ("2", "1z", "3h"); bare modifikator ("u", "g", "h") = tilfeldig farge;
+// "." = tilfeldig brikke; "#" = void (ingen celle).
 function parseToken(tok, C) {
   if (tok === '.' || tok === '' || tok == null) return null;
-  const m = /^([0-9])([zskBDAC]?)$/.exec(tok);
-  if (!m) throw new Error(`Invalid layout token "${tok}"`);
-  const color = +m[1];
-  if (color >= C) throw new Error(`Layout color ${color} does not exist (C=${C})`);
+  if (tok === '#') return VOID;
+  const m = /^([0-9]?)([zskugBDACh]?)$/.exec(tok);
+  if (!m || !tok) throw new Error(`Invalid layout token "${tok}"`);
+  const color = m[1] === '' ? null : +m[1];
+  if (color != null && color >= C) throw new Error(`Layout color ${color} does not exist (C=${C})`);
   const t = { color, kind: 'normal' };
   const mod = MODS[m[2]];
-  if (mod === 'sleep' || mod === 'stubborn' || mod === 'crate') t[mod] = true;
-  else if (mod) t.kind = mod;
+  if (FLAG_MODS.has(mod)) t[mod] = true;
+  else if (mod) { if (color == null) throw new Error(`Special "${tok}" needs a color`); t.kind = mod; }
   return t;
+}
+
+// Målene slik spillet bruker dem: paint med n:'all' blir antall spillbare celler.
+export function resolveGoals(level) {
+  const N = level.N | 0;
+  let cells = N * N;
+  if (level.layout) { cells = 0; for (const row of level.layout) for (const tok of String(row).trim().split(/\s+/)) if (tok !== '#') cells++; }
+  return (level.goals ?? []).map(g => (g.type === 'paint' && g.n === 'all' ? { ...g, n: cells } : { ...g }));
 }
 
 // Gir fargen v i (r,c) et treff med cellene som allerede er kjent?
@@ -215,9 +267,12 @@ export function newGame(level, opts = {}) {
     rngIncoming: createRng((base ^ 0x9e3779b9) + 0x632be5ab),
     round: 1, rounds: level.rounds ?? 10, moves: level.moves ?? 3, movesLeft: level.moves ?? 3, maxLen: level.maxLen ?? 2,
     score: 0, undoStack: [],
-    stats: { removedByColor: Array(C).fill(0), chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0 },
+    stats: { removedByColor: Array(C).fill(0), chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0,
+      painted: 0, home: 0, guards: 0, umbrellas: 0 },
     doors: { rows: new Set(level.doors?.rows ?? []), cols: new Set(level.doors?.cols ?? []) },
-    goals: (level.goals ?? []).map(g => ({ ...g })),
+    goals: resolveGoals(level),
+    void: Array.from({ length: N }, () => Array(N).fill(false)), hasVoid: false,
+    paint: null, bank: 0, bankMax: Math.max(0, level.bank | 0), bankStart: 0,
     stars: level.stars ?? [0, 0, 0],
     continueAfterWin: !!opts.continueAfterWin,
     over: false, won: false, log: [], nextId: 1, extraMoves: 0,
@@ -232,20 +287,30 @@ export function newGame(level, opts = {}) {
     g.push([]);
     for (let c = 0; c < N; c++) {
       const t = lay ? parseToken(toks[c], C) : null;
+      if (t === VOID) { state.void[r][c] = true; state.hasVoid = true; g[r].push(null); continue; }
       g[r].push(t ? { id: 0, ...t } : null);
     }
   }
   const cg = matchColors(g);
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    if (g[r][c]) continue;
+    if (state.void[r][c]) continue;
+    const fixed = g[r][c];
+    if (fixed && fixed.color != null) continue;
     let col = -1;
     for (let tries = 0; tries < 24; tries++) { const v = state.rng.int(C); if (!makesMatch(cg, N, r, c, v)) { col = v; break; } }
     if (col < 0) { for (let v = 0; v < C; v++) if (!makesMatch(cg, N, r, c, v)) { col = v; break; } }
     if (col < 0) col = state.rng.int(C);
-    g[r][c] = { id: 0, color: col, kind: 'normal' };
-    cg[r][c] = col;
+    if (fixed) { fixed.color = col; if (!unmatchable(fixed)) cg[r][c] = col; }
+    else { g[r][c] = { id: 0, color: col, kind: 'normal' }; cg[r][c] = col; }
   }
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) g[r][c].id = state.nextId++;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) g[r][c].id = state.nextId++;
+  if (state.goals.some(gl => gl.type === 'paint')) state.paint = Array.from({ length: N }, () => Array(N).fill(false));
+  // reisende som kan komme inn med påfyllet: level.travellers = {max: høyst så mange på brettet, total: i alt}
+  if (level.travellers) {
+    const onBoard = g.flat().filter(t => t?.home).length;
+    state.travellers = { max: Math.max(1, level.travellers.max | 0), left: Math.max(0, (level.travellers.total | 0) - onBoard) };
+  }
+  state.movesLeft = state.moves;
   return state;
 }
 
@@ -260,6 +325,9 @@ export function cloneState(state) {
     doors: { rows: new Set(state.doors.rows), cols: new Set(state.doors.cols) },
     goals: state.goals.map(g => ({ ...g })),
     log: state.log.map(l => ({ ...l })),
+    void: state.void ? state.void.map(row => row.slice()) : state.void,
+    paint: state.paint ? state.paint.map(row => row.slice()) : null,
+    travellers: state.travellers ? { ...state.travellers } : state.travellers,
   };
 }
 
@@ -267,13 +335,15 @@ export function cloneState(state) {
 const lineCells = (N, axis, idx) => Array.from({ length: N }, (_, i) => (axis === 'row' ? [idx, i] : [i, idx]));
 export const isDoorLine = (state, axis, idx) => (axis === 'row' ? state.doors.rows : state.doors.cols).has(idx);
 
+// Kasse låser rad og kolonne; vakt (guard) låser bare raden sin.
 export function isLocked(state, axis, idx) {
-  return lineCells(state.N, axis, idx).some(([r, c]) => state.grid[r][c]?.crate);
+  return lineCells(state.N, axis, idx).some(([r, c]) => { const t = state.grid[r][c]; return t && (t.crate || (t.guard && axis === 'row')); });
 }
 
 export function canShift(state, axis, idx) {
   if (state.over || state.movesLeft <= 0) return false;
   if ((axis !== 'row' && axis !== 'col') || !Number.isInteger(idx) || idx < 0 || idx >= state.N) return false;
+  if (hasVoid(state) && lineLength(state, axis, idx) < 2) return false;
   return !isLocked(state, axis, idx);
 }
 
@@ -282,14 +352,16 @@ export function canShift(state, axis, idx) {
 export function peekIncoming(state, axis, idx, steps) {
   if (!isDoorLine(state, axis, idx) || !steps) return [];
   const rng = rngFromState(state.rngIncoming.s);
-  const n = Math.min(Math.abs(steps), state.N), out = [];
+  const n = Math.min(Math.abs(steps), lineLength(state, axis, idx)), out = [];
   for (let k = 0; k < n; k++) out.push({ id: state.nextId + k, color: rng.int(state.C), kind: 'normal' });
   return out;
 }
 
+// Linjen er cellene som ikke er void, i rekkefølge (en ring uten dører); brikker hopper over void-celler.
 function computeShift(state, axis, idx, steps, incoming) {
-  const N = state.N, g = state.grid.map(row => row.slice());
-  const cells = lineCells(N, axis, idx), line = cells.map(([r, c]) => state.grid[r][c]);
+  const g = state.grid.map(row => row.slice());
+  const cells = hasVoid(state) ? lineCellsLive(state, axis, idx) : lineCells(state.N, axis, idx);
+  const N = cells.length, line = cells.map(([r, c]) => state.grid[r][c]);
   const res = { grid: g, incoming: [], outgoing: [], incomingTo: [], outgoingFrom: [] };
   if (!isDoorLine(state, axis, idx)) {
     for (let i = 0; i < N; i++) { const j = (((i + steps) % N) + N) % N; const [r, c] = cells[j]; g[r][c] = line[i]; }
@@ -317,6 +389,7 @@ export function shiftPreview(state, axis, idx, steps) {
 export function applyShift(state, axis, idx, steps) {
   steps = Math.trunc(steps);
   if (!canShift(state, axis, idx) || !steps || Math.abs(steps) > state.maxLen) return false;
+  if (hasVoid(state) && !isDoorLine(state, axis, idx) && steps % lineLength(state, axis, idx) === 0) return false;  // hele runden rundt
   state.undoStack.push({ grid: copyGrid(state.grid), movesLeft: state.movesLeft, rngIncoming: state.rngIncoming.s, nextId: state.nextId, shift: { axis, idx, steps } });
   let incoming = [];
   if (isDoorLine(state, axis, idx)) {
@@ -353,28 +426,35 @@ function fillBoard(state, events, calm = false) {
   // brikke i samme rekkefølge som de kommer inn, så alt er like deterministisk.
   const pending = [];
   const draw = () => (calm ? -1 : state.rng.int(state.C));
-  const SIDES = [
-    (r, c) => [r, k => [r - k, c]], (r, c) => [N - 1 - r, k => [r + k, c]],
-    (r, c) => [c, k => [r, c - k]], (r, c) => [N - 1 - c, k => [r, c + k]],
-  ];
+  // Sti fra tomrommet mot kanten i retning (dr,dc): [tomrom, ikke-void celler …, kant, «utenfor»]. «Utenfor» er cellen
+  // like bortenfor den ytterste ikke-void cellen (utenfor brettet, eller en void-celle når brettet har en form).
+  const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];   // ovenfra, nedenfra, venstre, høyre (rekkefølge = likhet)
+  const pathTo = (r, c, dr, dc) => {
+    const cells = [[r, c]];
+    let last = [r, c];
+    for (let rr = r + dr, cc = c + dc; inside(N, rr, cc); rr += dr, cc += dc) if (!isVoid(state, rr, cc)) { cells.push([rr, cc]); last = [rr, cc]; }
+    cells.push([last[0] + dr, last[1] + dc]);
+    return cells;
+  };
+  const tv = state.travellers;
   const pass = avoidCrates => {
     const empties = [];
-    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!g[r][c]) empties.push([r, c]);
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!g[r][c] && !isVoid(state, r, c)) empties.push([r, c]);
     const plan = [];
     for (const [r, c] of empties) {
       let best = null;
-      for (const f of SIDES) {
-        const [d, at] = f(r, c);
+      for (const [dr, dc] of DIRS) {
+        const cells = pathTo(r, c, dr, dc), d = cells.length - 2;
         if (best && d >= best.d) continue;
-        if (avoidCrates) { let blocked = false; for (let k = 1; k <= d; k++) { const [rr, cc] = at(k); if (g[rr][cc]?.crate) { blocked = true; break; } } if (blocked) continue; }
-        best = { d, at };
+        // første forsøk: ikke dytt kasser/vakter, og ikke dytt reisende oppover (bort fra veien hjem)
+        if (avoidCrates) { let blocked = false; for (let k = 1; k <= d; k++) { const t = g[cells[k][0]][cells[k][1]]; if (t?.crate || t?.guard || (t?.home && dr === 1)) { blocked = true; break; } } if (blocked) continue; }
+        best = { d, cells };
       }
       if (best) plan.push(best);
     }
     plan.sort((a, b) => a.d - b.d);
     const touched = new Set(), moves = [], spawns = [];
-    for (const { d, at } of plan) {
-      const cells = []; for (let k = 0; k <= d + 1; k++) cells.push(at(k));   // k=0 tomrom, k=d kant, k=d+1 utenfor
+    for (const { d, cells } of plan) {
       let ok = true;
       for (let k = 0; k <= d; k++) { const [r, c] = cells[k]; if (touched.has(r * N + c) || (k > 0 && !g[r][c])) { ok = false; break; } }
       if (!ok) continue;
@@ -384,6 +464,8 @@ function fillBoard(state, events, calm = false) {
         moves.push({ tileId: g[r][c].id, from: [r2, c2], to: [r, c] });
       }
       const [re, ce] = cells[d], t = newTile(state, draw());
+      // en ny reisende kommer inn i øvre halvdel når nivået sier det (høyst max på brettet, total i alt)
+      if (tv && tv.left > 0 && re < N / 2 && countHome(g) < tv.max) { t.home = true; tv.left--; }
       g[re][ce] = t;
       const sp = { tile: { ...t }, from: cells[d + 1], to: [re, ce] };
       spawns.push(sp);
@@ -393,7 +475,7 @@ function fillBoard(state, events, calm = false) {
     return { moves, spawns };
   };
   for (let guard = 0; guard < N * N * 4; guard++) {
-    if (!g.some(row => row.some(t => !t))) break;
+    if (!hasHole(state)) break;
     let st = pass(true);
     if (!st.spawns.length) st = pass(false);
     if (!st.spawns.length) break;
@@ -409,10 +491,27 @@ function fillBoard(state, events, calm = false) {
     let col = v0;
     if (at) {
       for (let k = 0; k < state.C; k++) { const v = (v0 + k) % state.C; if (!makesMatch(cg, N, at[0], at[1], v)) { col = v; break; } }
-      if (!(t.sleep || t.crate)) cg[at[0]][at[1]] = col;
+      if (!unmatchable(t)) cg[at[0]][at[1]] = col;
     }
     t.color = col; sp.tile.color = col;
   }
+}
+
+const countHome = g => { let n = 0; for (const row of g) for (const t of row) if (t?.home) n++; return n; };
+
+// Reisende (home) som står nederst i kolonnen sin etter at brettet har roet seg, går hjem (fjernes, teller for målet).
+function sendHome(state, events) {
+  const g = state.grid, cells = [], tileIds = [];
+  for (let c = 0; c < state.N; c++) {
+    const r = bottomRow(state, c); if (r < 0) continue;
+    const t = g[r][c];
+    if (t?.home) { cells.push([r, c]); tileIds.push(t.id); }
+  }
+  if (!cells.length) return false;
+  for (const [r, c] of cells) g[r][c] = null;
+  state.stats.home += cells.length;
+  events.push({ type: 'home', tileIds, cells });
+  return true;
 }
 
 // ---------------------------------------------------------------- spesialer
@@ -431,7 +530,7 @@ function specialArea(state, kind, r, c, color) {
     if (kind === 'bearer') hit = cc === c;
     else if (kind === 'acrobat') hit = rr === r;
     else if (kind === 'circus') hit = Math.abs(rr - r) <= 2 && Math.abs(cc - c) <= 2;
-    else if (kind === 'conductor') hit = state.grid[rr][cc]?.color === color;
+    else if (kind === 'conductor') { const t = state.grid[rr][cc]; hit = !!t && t.color === color && !t.guard && !t.home; }
     if (hit && !(rr === r && cc === c)) out.push([rr, cc]);
   }
   return out;
@@ -468,11 +567,13 @@ function fireQueue(state, queue, ctx) {
   // én celle i et spesialområde: hindringer reagerer, spesialer køes (kjedereaksjon), resten fjernes
   const take = (rr, cc, cells, triggers) => {
     const k = idx(rr, cc), t = g[rr][cc];
-    if (!t || claimed.has(k)) return;
+    if (!t || t.home || claimed.has(k)) return;      // void/tomt, eller reisende (tåler alt)
     claimed.add(k);
     if (t.sleep) { ctx.wakeSet.add(t); return; }
     if (t.crate) { ctx.crateSet.add(t); return; }
+    if (t.guard) { ctx.guardSet.add(t); return; }
     if (t.stubborn) { ctx.stubbornHit.push(t); return; }
+    if (t.umbrella) { ctx.umbrellaHit.push(t); return; }
     if (t.kind !== 'normal') { queue.push({ r: rr, c: cc, tile: t, chained: true, group: -1 }); triggers.push(t.id); return; }
     cells.push([rr, cc]);
   };
@@ -510,7 +611,7 @@ function fireQueue(state, queue, ctx) {
         for (let rr = 0; rr < N; rr++) for (let cc = 0; cc < N; cc++) {
           const t = g[rr][cc];
           if (!t || claimed.has(idx(rr, cc)) || t.color !== cond.color) continue;
-          if (t.sleep || t.crate || t.stubborn) continue;
+          if (t.sleep || t.crate || t.stubborn || t.guard || t.home || t.umbrella) continue;
           mine.push([rr, cc]);
         }
         mine.sort((a, b) => (Math.abs(a[0] - r) + Math.abs(a[1] - c)) - (Math.abs(b[0] - r) + Math.abs(b[1] - c)) || a[0] - b[0] || a[1] - b[1]);
@@ -536,7 +637,7 @@ function fireQueue(state, queue, ctx) {
       if (parts.length) ev.parts = parts;
       events.push(ev);
       const rem = [[r, c], [p.r, p.c], ...parts.map(x => [x.r, x.c]), ...cells];
-      events.push({ type: 'remove', cells: rem.map(x => x.slice()), tileIds: rem.map(([a, b2]) => g[a][b2].id), reason: 'special' });
+      pushRemove(state, events, rem, rem.map(([a, b2]) => g[a][b2].id), 'special');
       ctx.removedAll.push(...rem);
       continue;
     }
@@ -546,7 +647,7 @@ function fireQueue(state, queue, ctx) {
     pts += sp;
     events.push({ type: 'activate', tileId: tile.id, kind: tile.kind, r, c, cells: cells.map(x => x.slice()), tileIds: cells.map(([a, b2]) => g[a][b2].id), points: sp, triggers, chained: s.chained });
     const rem = [[r, c], ...cells];
-    events.push({ type: 'remove', cells: rem.map(x => x.slice()), tileIds: rem.map(([a, b2]) => g[a][b2].id), reason: 'special' });
+    pushRemove(state, events, rem, rem.map(([a, b2]) => g[a][b2].id), 'special');
     ctx.removedAll.push(...rem);
   }
   return pts;
@@ -555,24 +656,36 @@ function fireQueue(state, queue, ctx) {
 // naboer til fjernede: sovende våkner, kasser knuses; så hendelsene for hindringene, og cellene tømmes
 function settle(state, ctx, created = []) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
-  const { events, removedAll, wakeSet, crateSet, stubbornHit } = ctx;
+  const { events, removedAll, wakeSet, crateSet, stubbornHit, umbrellaHit, guardSet } = ctx;
   const removedKeys = new Set(removedAll.map(([r, c]) => idx(r, c)));
   if (!ctx.noNeighbours) for (const [r, c] of removedAll) for (const [dr, dc] of DIRS4) {
     const rr = r + dr, cc = c + dc; if (!inside(N, rr, cc) || removedKeys.has(idx(rr, cc))) continue;
     const t = g[rr][cc]; if (!t) continue;
     if (t.sleep) wakeSet.add(t);
     if (t.crate) crateSet.add(t);
+    if (t.guard) guardSet.add(t);
   }
   if (stubbornHit.length) { for (const t of stubbornHit) t.stubborn = false; events.push({ type: 'stubborn', tileIds: stubbornHit.map(t => t.id) }); }
+  if (umbrellaHit.length) { for (const t of umbrellaHit) t.umbrella = false; state.stats.umbrellas += umbrellaHit.length; events.push({ type: 'umbrella', tileIds: umbrellaHit.map(t => t.id) }); }
   if (wakeSet.size) { for (const t of wakeSet) t.sleep = false; state.stats.woken += wakeSet.size; events.push({ type: 'wake', tileIds: [...wakeSet].map(t => t.id) }); }
   if (crateSet.size) { for (const t of crateSet) t.crate = false; state.stats.crates += crateSet.size; events.push({ type: 'crate', tileIds: [...crateSet].map(t => t.id) }); }
+  if (guardSet.size) {
+    // vakter går sin vei: fjernes fra brettet (ingen poeng, ikke «reddet»), cellen males og fylles på
+    const cells = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c] && guardSet.has(g[r][c])) cells.push([r, c]);
+    state.stats.guards += cells.length;
+    events.push({ type: 'guard', tileIds: cells.map(([r, c]) => g[r][c].id), cells: cells.map(x => x.slice()) });
+    for (const [r, c] of cells) g[r][c] = null;
+    paintCells(state, events, cells);
+  }
   for (const sp of created) {
     g[sp.r][sp.c].kind = sp.kind; state.stats.specials++;
     events.push({ type: 'specialCreated', tileId: sp.tileId, kind: sp.kind, r: sp.r, c: sp.c });
   }
   for (const [r, c] of removedAll) { if (!g[r][c]) continue; state.stats.removedByColor[g[r][c].color]++; g[r][c] = null; }
 }
-const newCtx = (events, casc, o = {}) => ({ casc, events, claimed: new Set(), removedAll: [], wakeSet: new Set(), crateSet: new Set(), stubbornHit: [], combos: true, ptsTile: SPECIAL_PTS, ...o });
+const newCtx = (events, casc, o = {}) => ({ casc, events, claimed: new Set(), removedAll: [], wakeSet: new Set(), crateSet: new Set(), stubbornHit: [],
+  umbrellaHit: [], guardSet: new Set(), combos: true, ptsTile: SPECIAL_PTS, ...o });
 
 // ---------------------------------------------------------------- runden
 // Treff → fjern → spesialer → påfyll, gjentatt til brettet ikke har flere treff. Brukes av runden, Festparaden og hammeren,
@@ -580,9 +693,13 @@ const newCtx = (events, casc, o = {}) => ({ casc, events, claimed: new Set(), re
 function runCascades(state, events, casc = 0) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
   let points = 0, firstGroups = 0, groupsN = 0, tilesN = 0, combosN = 0;
-  while (casc < MAX_CASCADES) {
+  for (let homeGuard = 0; casc < MAX_CASCADES;) {
     const { groups, chains } = findGroups(matchColors(g));
-    if (!groups.length) break;
+    if (!groups.length) {
+      // brettet har roet seg: reisende nederst går hjem, hullene fylles, og det kan bli nye treff
+      if (homeGuard++ < 4 * state.N && sendHome(state, events)) { fillBoard(state, events, true); continue; }
+      break;
+    }
     casc++;
     if (casc === 1) firstGroups = groups.length;
     events.push({ type: 'cascade', level: casc });
@@ -606,7 +723,7 @@ function runCascades(state, events, casc = 0) {
         let cr = 0, cc = 0; for (const [r, c] of gr.cells) { cr += r; cc += c; } cr /= n; cc /= n;
         let best = null, bd = Infinity;
         for (const [r, c] of gr.cells) {
-          const t = g[r][c]; if (t.kind !== 'normal' || t.stubborn) continue;
+          const t = g[r][c]; if (t.kind !== 'normal' || t.stubborn || t.umbrella) continue;
           const d = (r - cr) ** 2 + (c - cc) ** 2;
           if (d < bd - 1e-9) { bd = d; best = [r, c]; }
         }
@@ -621,6 +738,7 @@ function runCascades(state, events, casc = 0) {
         claimed.add(k);
         const t = g[r][c];
         if (t.stubborn) ctx.stubbornHit.push(t);
+        else if (t.umbrella) ctx.umbrellaHit.push(t);
         else if (t.kind !== 'normal') queue.push({ r, c, tile: t, chained: false, group: gi });
         else removeMatch.push([r, c]);
       }
@@ -631,7 +749,7 @@ function runCascades(state, events, casc = 0) {
     events.push({ type: 'match', groups: evGroups });
 
     if (removeMatch.length) {
-      events.push({ type: 'remove', cells: removeMatch.map(x => x.slice()), tileIds: removeMatch.map(([r, c]) => g[r][c].id), reason: 'match' });
+      pushRemove(state, events, removeMatch, removeMatch.map(([r, c]) => g[r][c].id), 'match');
       ctx.removedAll.push(...removeMatch);
     }
     // spesialer som er med i treff utløses; de kan utløse hverandre (kjedereaksjon) og smelte sammen (superkombo)
@@ -651,26 +769,40 @@ export function resolveRound(state) {
   if (state.over) return { events, points: 0, roundBonus: 0, perfect: false, unusedBonus: 0, roundPoints: 0 };
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
   const extra = state.extraMoves | 0;
-  const movesUsed = state.moves + extra - state.movesLeft;
+  const movesUsed = state.moves + (state.bankStart | 0) + extra - state.movesLeft;
   const { casc, points, firstGroups, groupsN, tilesN, combosN } = runCascades(state, events);
 
-  const unusedBonus = Math.max(0, state.movesLeft - extra) * UNUSED_PTS;
+  // Ubrukte skyv: +50 hver – eller, med skyv-banken (level.bank = maks), spares de (opp til maks) til neste runde.
+  // Ingen sparing i siste runde eller når banen er vunnet; det som ikke får plass i banken gir bonus som før.
+  const unused = Math.max(0, state.movesLeft - extra);
+  const wonNow = isWon(state) && !state.continueAfterWin;
+  const banked = state.bankMax && !wonNow && state.round < state.rounds ? Math.min(state.bankMax, unused) : 0;
+  const unusedBonus = (unused - banked) * UNUSED_PTS;
   const perfect = state.moves > 0 && state.movesLeft === 0 && casc > 0 && firstGroups >= movesUsed;
   const roundBonus = unusedBonus + (perfect ? PERFECT_PTS : 0);
   state.score += roundBonus;
   if (roundBonus) events.push({ type: 'score', points: roundBonus, total: state.score });
   const roundPoints = points + roundBonus;
+  if (state.bankMax) {
+    state.bank = banked;
+    if (banked) events.push({ type: 'bank', n: banked, total: state.bank });
+  }
   events.push({ type: 'roundEnd', unusedBonus, perfect, roundPoints });
 
-  state.log.push({ round: state.round, points, roundBonus, roundPoints, cascades: casc, groups: groupsN, tiles: tilesN, perfect, movesUsed, combos: combosN });
+  const logEntry = { round: state.round, points, roundBonus, roundPoints, cascades: casc, groups: groupsN, tiles: tilesN, perfect, movesUsed, combos: combosN };
+  if (state.bankMax) logEntry.banked = banked;
+  state.log.push(logEntry);
   if (state.wonRound == null && isWon(state)) state.wonRound = state.round;
   state.round++;
-  state.movesLeft = state.moves;
+  state.bankStart = state.bank | 0;
+  state.movesLeft = state.moves + state.bankStart;
   state.extraMoves = 0;
   state.undoStack = [];
   if (isWon(state)) state.won = true;
   if ((state.won && !state.continueAfterWin) || state.round > state.rounds) state.over = true;
-  return { events, points, roundBonus, perfect, unusedBonus, roundPoints };
+  const out = { events, points, roundBonus, perfect, unusedBonus, roundPoints };
+  if (state.bankMax) out.banked = banked;
+  return out;
 }
 
 // ---------------------------------------------------------------- Festparade (finale)
@@ -689,7 +821,7 @@ export function finale(state) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
   const rng = createRng((state.rng.s ^ 0x5eedfe57) >>> 0);
   const free = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && t.kind === 'normal' && !t.sleep && !t.crate && !t.stubborn) free.push([r, c]); }
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && t.kind === 'normal' && !t.sleep && !t.crate && !t.stubborn && !t.guard && !t.home && !t.umbrella) free.push([r, c]); }
   for (let i = free.length - 1; i > 0; i--) { const j = rng.int(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
   const picks = free.slice(0, K).map(([r, c]) => {
     const x = rng.next();
@@ -733,18 +865,21 @@ export function addMove(state) {
   state.movesLeft++; state.extraMoves = (state.extraMoves | 0) + 1;
   return true;
 }
-// Hammer: vanlig figur fjernes (reddet, ingen poeng); spesial går av; sovende vekkes, kasse knuses, sta mister sta-heten.
+// Hammer: vanlig figur fjernes (reddet, ingen poeng); spesial går av; sovende vekkes, kasse knuses, sta mister sta-heten,
+// paraplyen spretter, vakten går. Void og reisende kan ikke velges (null).
 export function useHammer(state, r, c) {
   if (!canUseBooster(state, 'hammer') || !inside(state.N, r, c)) return null;
-  const g = state.grid, t = g[r][c]; if (!t) return null;
+  const g = state.grid, t = g[r][c]; if (!t || t.home) return null;     // void/tomt eller reisende: ikke et mål
   const events = [{ type: 'hammer', r, c, tileId: t.id }];
   const ctx = newCtx(events, 1, { combos: true, noNeighbours: true });
   let pts = 0;
   if (t.crate) ctx.crateSet.add(t);
+  else if (t.guard) ctx.guardSet.add(t);
   else if (t.sleep) ctx.wakeSet.add(t);
   else if (t.stubborn) ctx.stubbornHit.push(t);
+  else if (t.umbrella) ctx.umbrellaHit.push(t);
   else if (t.kind !== 'normal') { ctx.claimed.add(r * state.N + c); pts = fireQueue(state, [{ r, c, tile: t, chained: false, group: -1 }], ctx); }
-  else { events.push({ type: 'remove', cells: [[r, c]], tileIds: [t.id], reason: 'hammer' }); ctx.removedAll.push([r, c]); }
+  else { pushRemove(state, events, [[r, c]], [t.id], 'hammer'); ctx.removedAll.push([r, c]); }
   settle(state, ctx);
   if (pts) { state.score += pts; events.push({ type: 'score', points: pts, total: state.score }); }
   fillBoard(state, events, true);
@@ -757,7 +892,8 @@ export function useHammer(state, r, c) {
 export function shuffleBoard(state) {
   if (!canUseBooster(state, 'shuffle')) return null;
   const N = state.N, g = state.grid, pos = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c] && !g[r][c].crate) pos.push([r, c]);
+  // kasser, vakter og reisende står; void-celler er aldri med
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && !t.crate && !t.guard && !t.home) pos.push([r, c]); }
   const tiles = pos.map(([r, c]) => g[r][c]);
   // tilfeldig rekkefølge, så bytt bort treff ett og ett (deterministisk fra spillets RNG)
   const order = tiles.slice();
@@ -783,7 +919,7 @@ export function shuffleBoard(state) {
 // Ærlig «fortsett»: etter et tap kan et +1-hjelpemiddel byttes i én ekstra runde (UI bestemmer hvor mange ganger).
 export function extraRound(state) {
   if (!state.over || state.won) return false;
-  state.rounds++; state.over = false; state.movesLeft = state.moves; state.extraMoves = 0; state.undoStack = [];
+  state.rounds++; state.over = false; state.bankStart = state.bank | 0; state.movesLeft = state.moves + state.bankStart; state.extraMoves = 0; state.undoStack = [];
   state.extraRounds = (state.extraRounds | 0) + 1;
   return true;
 }
@@ -801,6 +937,10 @@ export function goalProgress(state) {
       case 'special': have = st.specials; break;
       case 'wake': have = st.woken; break;
       case 'crate': have = st.crates; break;
+      case 'paint': have = st.painted | 0; break;
+      case 'home': have = st.home | 0; break;
+      case 'guard': have = st.guards | 0; break;
+      case 'umbrella': have = st.umbrellas | 0; break;
     }
     return { ...gl, have, done: have >= gl.n };
   });
@@ -848,16 +988,12 @@ function roundFeatures(res) {
   return f;
 }
 
-export function nearMiss(stateBeforeResolve) {
-  const s0 = stateBeforeResolve;
-  if (s0.over) return null;
-  const baseState = cloneState(s0);
-  const base = roundFeatures(resolveRound(baseState));
-  // mål som ikke er nådd før runden – en glipp teller bare hvis den hadde flyttet ett av disse
-  const goalKey = g => g.type + ':' + (g.color ?? '');
-  const open = goalProgress(s0).filter(g => !g.done);
+// Måle-hjelp: hvor mye en tilstand `st` flytter målene som ikke var nådd (open) forbi basen (baseState).
+// score = sum over mål av andelen av det som manglet (0..1 per mål); gains = [{type, color, n}].
+const goalKey = g => g.type + ':' + (g.color ?? '');
+function goalGainer(open, baseState) {
   const baseHave = new Map(goalProgress(baseState).map(g => [goalKey(g), g.have]));
-  const goalGain = st => {
+  return st => {
     let score = 0; const gains = [];
     const prog = new Map(goalProgress(st).map(g => [goalKey(g), g.have]));
     for (const g of open) {
@@ -867,15 +1003,20 @@ export function nearMiss(stateBeforeResolve) {
     }
     return { score, gains };
   };
-  let from = cloneState(s0);
-  if (from.movesLeft <= 0) { if (!undo(from)) return null; }
+}
+// Alle enkelt-skyv fra `from` (lovlige, uten dubletter: et skyv som er det samme som et kortere andre veien hoppes over),
+// hver kjørt gjennom resten av runden. Returnerer det beste etter mål-hjelp, så poeng.
+function bestSingleShift(from, goalGain) {
   let best = null;
+  const lite = { ...from, undoStack: [] };          // raskere kloner (angre-stabelen trengs ikke)
   for (const axis of ['row', 'col']) for (let i = 0; i < from.N; i++) {
     if (!canShift(from, axis, i)) continue;
+    const L = lineLength(from, axis, i), door = isDoorLine(from, axis, i);
     for (let st = -from.maxLen; st <= from.maxLen; st++) {
       if (!st) continue;
-      if (!isDoorLine(from, axis, i) && Math.abs(st) * 2 > from.N && st < 0) continue;  // samme som et kortere skyv andre veien
-      const t = cloneState(from);
+      if (!door && Math.abs(st) * 2 > L && st < 0) continue;  // samme som et kortere skyv andre veien
+      if (!door && st % L === 0) continue;
+      const t = cloneState(lite);
       if (!applyShift(t, axis, i, st)) continue;
       const f = roundFeatures(resolveRound(t));
       const gg = goalGain(t);
@@ -884,6 +1025,20 @@ export function nearMiss(stateBeforeResolve) {
         best = { f, gg, shift: { axis, idx: i, steps: st } };
     }
   }
+  return best;
+}
+
+export function nearMiss(stateBeforeResolve) {
+  const s0 = stateBeforeResolve;
+  if (s0.over) return null;
+  const baseState = cloneState(s0);
+  const base = roundFeatures(resolveRound(baseState));
+  // mål som ikke er nådd før runden – en glipp teller bare hvis den hadde flyttet ett av disse
+  const open = goalProgress(s0).filter(g => !g.done);
+  const goalGain = goalGainer(open, baseState);
+  let from = cloneState(s0);
+  if (from.movesLeft <= 0) { if (!undo(from)) return null; }
+  const best = bestSingleShift(from, goalGain);
   if (!best) return null;
   const delta = best.f.points - base.points;
   if (!best.gg.score && delta < 40) return null;
@@ -905,5 +1060,46 @@ export function nearMiss(stateBeforeResolve) {
   if (kind === 'combo') out.cascade = best.f.casc;
   if (best.gg.gains.length) out.goal = best.gg.gains[0].type;
   else if (openTypes.includes(goalType)) out.goal = goalType;
+  return out;
+}
+
+// ---------------------------------------------------------------- hint
+// Beste enkelt-skyv fra nåværende tilstand (oppå skyvene som alt er gjort i runden): mest hjelp til mål som mangler,
+// så flest poeng. Ser hele runden (også påfyll/kaskader), som nearMiss. null når ingen skyv er igjen eller ingenting
+// blir bedre enn å trykke «Done» nå. -> {axis, idx, steps, gains:[{type,color,n}], points, delta, goalScore}
+export function hint(state) {
+  if (!state || state.over || state.movesLeft <= 0) return null;
+  const baseState = cloneState({ ...state, undoStack: [] });
+  const base = roundFeatures(resolveRound(baseState));
+  const open = goalProgress(state).filter(g => !g.done);
+  const best = bestSingleShift(state, goalGainer(open, baseState));
+  if (!best) return null;
+  const delta = best.f.points - base.points;
+  if (!(best.gg.score > 0) && delta <= 0) return null;
+  return { ...best.shift, gains: best.gg.gains, points: best.f.points, delta, goalScore: best.gg.score };
+}
+
+// ---------------------------------------------------------------- rundeoppsummering
+// res = resolveRound(...)-resultatet, before = cloneState før resolveRound, after = tilstanden etter.
+// gains = fremdrift i runden for mål som ikke var nådd før runden (n = økning i `have`, ikke over målet).
+export function summarizeRound(res, before, after) {
+  const out = { matches: 0, bestChain: 1, squares: 0, specials: 0, combos: 0, cascades: 0, points: 0, gains: [] };
+  if (!res) return out;
+  for (const e of res.events ?? []) {
+    if (e.type === 'cascade') out.cascades = Math.max(out.cascades, e.level);
+    else if (e.type === 'match') for (const gr of e.groups) { out.matches++; out.bestChain = Math.max(out.bestChain, gr.chain | 0 || 1); if (gr.sq >= 2) out.squares++; }
+    else if (e.type === 'specialCreated') out.specials++;
+    else if (e.type === 'combo') out.combos++;
+  }
+  out.points = res.roundPoints ?? res.points ?? 0;
+  if (before && after) {
+    const prev = new Map(goalProgress(before).map(g => [goalKey(g), g]));
+    for (const g of goalProgress(after)) {
+      const b = prev.get(goalKey(g));
+      if (!b || b.done) continue;
+      const n = Math.min(g.have, g.n) - Math.min(b.have, g.n);
+      if (n > 0) out.gains.push({ type: g.type, color: g.color, n });
+    }
+  }
   return out;
 }

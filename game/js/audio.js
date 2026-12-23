@@ -441,6 +441,67 @@ export function createAudio(opts = {}) {
     out.connect(nodes.bus);
   }
 
+  // paraply som spretter: myk «fwump» (stoff) + lite pling oppover
+  function umbrella() {
+    const t = begin('umbrella', 2, 0.08); if (t < 0) return;
+    const out = gainNode(0.55); out.connect(nodes.bus);
+    const n = noise(t, t + 0.22, 0.8);
+    const bp = filter('bandpass', 700, 1.2);
+    bp.frequency.setValueAtTime(500, t); bp.frequency.exponentialRampToValueAtTime(2400, t + 0.16);
+    const ng = gainNode(0); env(ng.gain, t, 0.55, 0.01, 0.16);
+    n.connect(bp); bp.connect(ng); ng.connect(out);
+    const o = osc('sine', 520, t + 0.05, t + 0.3);
+    o.frequency.exponentialRampToValueAtTime(1320, t + 0.2);
+    const g = gainNode(0); env(g.gain, t + 0.05, 0.32, 0.004, 0.2);
+    o.connect(g); g.connect(out);
+  }
+  // vaktas fløyte: to korte trillende pip
+  function whistle() {
+    const t = begin('whistle', 1, 0.25); if (t < 0) return;
+    const out = gainNode(0.22); out.connect(nodes.bus);
+    for (const [d, len] of [[0, 0.11], [0.15, 0.2]]) {
+      const o = osc('sine', 2350, t + d, t + d + len + 0.05);
+      const lfo = osc('sine', 38, t + d, t + d + len + 0.05), lg = gainNode(70);
+      lfo.connect(lg); lg.connect(o.frequency);
+      const g = gainNode(0); env(g.gain, t + d, 0.9, 0.008, 0.04, len - 0.05);
+      const n = noise(t + d, t + d + len, 1.4), hp = filter('bandpass', 2600, 3), ng = gainNode(0); env(ng.gain, t + d, 0.25, 0.005, 0.03, len - 0.04);
+      o.connect(g); g.connect(out); n.connect(hp); hp.connect(ng); ng.connect(out);
+    }
+  }
+  // kritt: noen raske skrape-strøk (antall følger hvor mye som males)
+  function chalk(n = 1) {
+    const t0 = begin('chalk', 2, 0.1); if (t0 < 0) return;
+    const out = gainNode(0.3); out.connect(nodes.bus);
+    const k = Math.min(4, 1 + Math.floor(n / 3));
+    for (let i = 0; i < k; i++) {
+      const t = t0 + i * 0.07 + rnd(0, 0.02);
+      const s = noise(t, t + 0.08, 1.6), bp = filter('bandpass', rnd(3200, 4600), 2.2), g = gainNode(0);
+      env(g.gain, t, 0.5, 0.006, 0.06);
+      s.connect(bp); bp.connect(g); g.connect(out);
+    }
+  }
+  // hjem: glad tre-toners «ding-ding-dong» oppover (klokke i døra)
+  function home(n = 1) {
+    const t = begin('home', 1, 0.3); if (t < 0) return;
+    const out = gainNode(0.3); out.connect(nodes.bus);
+    [784, 988, 1319].forEach((f, i) => {
+      const s = t + i * 0.09;
+      const o = osc('triangle', f, s, s + 0.5), g = gainNode(0); env(g.gain, s, 0.7, 0.004, 0.38);
+      const o2 = osc('sine', f * 2, s, s + 0.25), g2 = gainNode(0); env(g2.gain, s, 0.12, 0.003, 0.16);
+      o.connect(g); g.connect(out); o2.connect(g2); g2.connect(out);
+    });
+    if (n > 1) pop();
+  }
+  // bank: mynt-klirr (to høye, litt uharmoniske toner)
+  function bank(n = 1) {
+    const t = begin('bank', 1, 0.2); if (t < 0) return;
+    const out = gainNode(0.26); out.connect(nodes.bus);
+    for (let i = 0; i < Math.min(3, n); i++) {
+      const s = t + i * 0.08;
+      for (const f of [2093, 2794]) { const o = osc('sine', f * rnd(.99, 1.01), s, s + 0.3), g = gainNode(0); env(g.gain, s, 0.55, 0.002, 0.24); o.connect(g); g.connect(out); }
+    }
+  }
+
   // ui: mykt, rundt knappeklikk
   function ui() {
     const t = begin('ui', 2, 0.05); if (t < 0) return;
@@ -665,12 +726,12 @@ export function createAudio(opts = {}) {
 
   const api = {
     unlock, hei, clasp, snap, whoosh, cheer, star, pop, stomp, door, thud, ui, win, lose, setMuted,
-    charge, boom, hammer, chest, parade, pause,
+    charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank,
     get muted() { return muted; },
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause']) {
+  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

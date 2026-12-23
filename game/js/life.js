@@ -692,6 +692,38 @@ const ACTS = {
     o.ly = lerp(o.ly || 0, -.6 * (1 - pk), w); o.tilt = (o.tilt || 0) - 6 * s * w * (1 - .6 * pk);
     return { lean: -1.6 * s * w };
   } },
+  // ── nye figurer ──
+  balloon: { dur: 2700, fn(o, u, loc, a) {   // reisende: ser opp på ballongen sin, smiler, vinker litt til den
+    const e = win(u, .08, .22, .78, .92);
+    gaze(o, 1.6, -2.2, e, .8); o.tilt = (o.tilt || 0) + 5 * e;
+    face(o, u > .3 && u < .7 ? 'happy' : 'smile', e);
+    const wv = win(u, .3, .4, .6, .7), sw = Math.sin(loc / 1000 * TAU * 3);
+    hand(o, 'LH', [33 + sw * 2.4, 40 + (o.by || 0)], wv, 3);
+    return { lean: 1.4 * e };
+  } },
+  whistle: { dur: 1900, fn(o, u, loc, a) {   // vakta blåser i fløyta mot en som tuller («tweet!»), ser streng ut
+    const nx = a.data.nx || 0, ny = a.data.ny || 0, e = win(u, .06, .16, .82, .94), bl = win(u, .2, .26, .62, .7);
+    gaze(o, nx * 2, ny * 1.5, e, 1);
+    o.whistle = bl > .5 ? 1 : 0;
+    face(o, 'stubborn', e, .3);
+    const props = [];
+    for (const t0 of [.24, .42]) {
+      const k = (u - t0) / .3;
+      if (k > 0 && k < 1) props.push({ k: 't', txt: 'tweet!', x: 50 + (nx >= 0 ? 24 : -24) + nx * 8 * k, y: 30 - 12 * k + ny * 4, s: .5, r: nx >= 0 ? -8 : 8, op: Math.min(1, k / .15) * (1 - smooth((k - .6) / .4)), c: '#e9f6ff' });
+    }
+    return { lean: nx * 2.4 * e, qy: 1 - .02 * bl, props };
+  } },
+  gstern: { dur: 2800, fn(o, u, loc, a) {    // vakta speider strengt til begge sider
+    const e = env(u, .15), s2 = a.data.s || 1, k = Math.sin(u * TAU) * s2;
+    gaze(o, 2.1 * k, -.2, e, 1.2); o.tilt = (o.tilt || 0) + 2 * k * e;
+    face(o, 'stubborn', e * (u > .4 && u < .6 ? 1 : 0), .5);
+  } },
+  twirl: { dur: 2300, fn(o, u, loc) {         // paraplyen snurres (og figuren ser opp på den)
+    const e = win(u, .08, .2, .8, .92);
+    o.umbSpin = Math.round(seg(u, .1, .88) * 2 * 20) / 20;
+    gaze(o, .6, -1.9, e, .6); face(o, 'happy', e, .4);
+    return { lean: Math.sin(u * TAU * 1.5) * 1.6 * e };
+  } },
   cpeek: { dur: 2300, fn(o, u) {            // i kassa: kikker over kanten, til sidene
     const e = env(u, .2), s = Math.sin(u * TAU);
     o.lx = 1.8 * s * e; o.hx = 50 + 2.2 * s * e; o.cby = -2.2 * e;
@@ -729,6 +761,8 @@ const MENU = [
 const SLEEP = [['nod', 1], ['snore', 1.1], ['turnover', .6], ['mumble', .6]];
 const STUB = [['stomp', 1], ['huff', 1], ['away', 1]];
 const CRATE = [['cpeek', 1], ['cduck', .8]];
+const GUARD = [['gstern', 1], ['whistle', .45]];
+const TRAV = [['balloon', 1.4], ['around', .5], ['yawn', .3], ['hop', .4]];
 const SPECIAL = { conductor: [['conduct', 1.2], ['bow', .8], ['shush', .6]], bearer: [['flex', 1], ['press', 1]],
   acrobat: [['flip', 1], ['stand', 1]], circus: [['tada', .8], ['juggle', 1.3]] };
 // figurer med pynt i hendene (stokk, ringer): ingen hender på ryggen / i lomma
@@ -773,7 +807,7 @@ export function createLife(opts = {}) {
     for (const c of gag.cues) c.done = true;
   }
   // kandidat-par for en gag: A (starter) og naboene
-  const usable = (c, T) => c && c.free && !c.sleep && !c.stubborn && !c.crate && !inGag(c.id) && !(get(c.id, T).act) && T >= (get(c.id, T).cool || 0) - 1500;
+  const usable = (c, T) => c && c.free && !c.sleep && !c.stubborn && !c.crate && !c.guard && !c.home && !c.umb && !inGag(c.id) && !(get(c.id, T).act) && T >= (get(c.id, T).cool || 0) - 1500;
   function gagOptions(A, at, T, only) {
     const out = [];
     const nb = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dr, dc]) => at.get((A.r + dr) * 64 + A.c + dc)).filter(Boolean);
@@ -997,7 +1031,7 @@ export function createLife(opts = {}) {
     if (info.reduced || info.sleep) return;
     // hender som fikler (bare frie figurer uten pynt i hendene)
     const h = a.hs;
-    if (info.free && !info.stubborn && !info.crate) {
+    if (info.free && !info.stubborn && !info.crate && !info.guard && !info.umb && !info.home) {
       if (want === 0) { if (h.n) setHands(a, null, T); h.at = Math.max(h.at, T + 1500); }
       if (h.wantSet && T - h.t0 >= HMS) setHands(a, h.want, T);
       if (T >= h.at) {
@@ -1067,6 +1101,19 @@ export function createLife(opts = {}) {
     for (let i = 0; i < list.length; i++) { k -= w[i]; if (k <= 0) return list[i][0]; }
     return list[0][0];
   }
+  // en vakt i nærheten (≤ 2 ruter) blåser i fløyta mot den som tuller
+  function guardWhistle(c, T) {
+    let best = null, bd = 9;
+    for (const n of posAt.values()) {
+      if (!n.guard || n.id === c.id) continue;
+      const d = Math.hypot(n.c - c.c, n.r - c.r); if (d > 2.3 || d >= bd) continue;
+      const a = get(n.id, T); if (a.act || inGag(n.id)) continue;
+      best = n; bd = d;
+    }
+    if (!best || rnd() < .25) return;
+    const dx = c.c - best.c, dy = c.r - best.r, d = Math.hypot(dx, dy) || 1;
+    begin(best.id, 'whistle', T + 500 + rnd() * 500, { nx: dx / d, ny: dy / d }, false);
+  }
   // naboene ser på den som gjør noe morsomt (litt forsinket, hver i sin takt)
   function audience(c, T, dur) {
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
@@ -1096,7 +1143,9 @@ export function createLife(opts = {}) {
         if (opts2.length) {
           let sum = opts2.reduce((x, q) => x + q.w, 0), k = rnd() * sum, ch = opts2[0];
           for (const q of opts2) { k -= q.w; if (k <= 0) { ch = q; break; } }
-          return { gag: startGag(T, ch) };
+          const gg = startGag(T, ch);
+          guardWhistle(ch.A, T + 600);
+          return { gag: gg };
         }
         nextGag = T + 1500 + rnd() * 1500;          // ingen passende naboer nå: prøv litt senere
       }
@@ -1123,6 +1172,9 @@ export function createLife(opts = {}) {
       if (c.sleep) name = pickFrom(SLEEP, c, {});
       else if (c.crate) name = pickFrom(CRATE, c, {});
       else if (c.stubborn) name = pickFrom(STUB, c, {});
+      else if (c.guard) { name = pickFrom(GUARD, c, {}); if (name === 'whistle') { const nb = near(1, false); if (nb.length) { const f = nb[Math.floor(rnd() * nb.length)], dx = f.c - c.c, dy = f.r - c.r, d = Math.hypot(dx, dy) || 1; data = { nx: dx / d, ny: dy / d }; } } }
+      else if (c.home && rnd() < .65) name = pickFrom(TRAV, c, {});
+      else if (c.umb && rnd() < .45) name = 'twirl';
       else if (c.kind && SPECIAL[c.kind] && rnd() < .5) { name = pickFrom(SPECIAL[c.kind], c, {}); if (name === 'flip') data.s = rnd() < .5 ? -1 : 1; }
       else {
         const friends = near(2, true), any = near(1, false);
@@ -1152,7 +1204,7 @@ export function createLife(opts = {}) {
           }
         }
       }
-      if (name) { begin(c.id, name, T, data, true); if (SHOW[name]) audience(c, T, ACTS[name].dur); }
+      if (name) { begin(c.id, name, T, data, true); if (SHOW[name]) { audience(c, T, ACTS[name].dur); guardWhistle(c, T); } }
       return name ? { id: c.id, name } : null;
     },
     start(id, name, T, data) { return begin(id, name, T, data, false); },

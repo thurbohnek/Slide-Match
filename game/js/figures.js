@@ -35,11 +35,13 @@ const lerpP=(a,b,k)=>[lerp(a[0],b[0],k),lerp(a[1],b[1],k)];
 const smooth=k=>k<=0?0:k>=1?1:k*k*(3-2*k);
 const TAU=Math.PI*2;
 
+// vakta (tile.guard) har uniform i stedet for lagfarge: egen palett-indeks
+export const GUARD_CI=-1;const GUARD_COL='#5b6b9e';
 const palCache=new Map();
 function pal(ci,seed){
   const key=ci*31+(seed%5)*7+((seed*3+1)%5);
   let p=palCache.get(key);
-  if(!p){const col=COLS[ci]||COLS[0];
+  if(!p){const col=ci===GUARD_CI?GUARD_COL:COLS[ci]||COLS[0];
     p={col,dk:shade(col,.68),dk2:shade(col,.52),mid:shade(col,.82),lt:shade(col,1.18),pale:mix(col,'#ffffff',.55),
       skin:SKIN[seed%5],hair:HAIR[(seed*3+1)%5]};
     palCache.set(key,p)}
@@ -116,6 +118,41 @@ const topHat=(cx,cy,tilt,p)=>`<g transform="rotate(${tilt} ${f1(cx)} ${f1(cy)})"
 const baton=(H,dir)=>{const E=[H[0]+dir[0],H[1]+dir[1]];return `<path d="M${P(H)}L${P(E)}" stroke="#3b2a1a" stroke-width="3.6" stroke-linecap="round"/><path d="M${P(lerpP(H,E,.4))}L${P(E)}" stroke="#fffaf0" stroke-width="2.4" stroke-linecap="round"/><circle cx="${f1(H[0])}" cy="${f1(H[1])}" r="2.2" fill="#3b2a1a"/>`};
 const ring=(H)=>`<circle cx="${f1(H[0])}" cy="${f1(H[1]+6.4)}" r="6.4" fill="none" stroke="#b07a10" stroke-width="3.4"/><circle cx="${f1(H[0])}" cy="${f1(H[1]+6.4)}" r="6.4" fill="none" stroke="${GOLD}" stroke-width="2"/>`;
 const liftBadge=(x,y)=>`<g transform="translate(${f1(x)},${f1(y)})"><circle r="7.6" fill="${HONEY}" stroke="#2a1700" stroke-opacity=".35" stroke-width="1.2"/><path d="M0,4.6V-4M-3.8,-.4L0,-4.4L3.8,-.4" stroke="#2a1700" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+// ── tilbehør for vakt (tile.guard), reisende (tile.home) og paraply (tile.umbrella) ──
+const CAP='#2c3557',CAPD='#1b2240',PACK='#c98b4b',PACKD='#8a5a2b',SHAFT='#4a3426';
+const accOf=t=>t&&(t.guard||t.home||t.umbrella)?{guard:!!t.guard,trav:!!t.home,umb:!!t.umbrella}:null;
+// vaktas skyggelue forfra (hodets sentrum hx,hy): skjermen ligger lavt over brynene
+const capFront=(hx,hy)=>`<path d="M${f1(hx-17.6)},${f1(hy-5)}Q${f1(hx-18.4)},${f1(hy-22)} ${f1(hx)},${f1(hy-22.6)}Q${f1(hx+18.4)},${f1(hy-22)} ${f1(hx+17.6)},${f1(hy-5)}Z" fill="${CAP}"/><path d="M${f1(hx-12)},${f1(hy-17.4)}q5,-3.6 11,-3.8" stroke="#fff" stroke-opacity=".28" stroke-width="2" fill="none" stroke-linecap="round"/><rect x="${f1(hx-18.4)}" y="${f1(hy-9.4)}" width="36.8" height="5" rx="2.4" fill="${CAPD}"/><path d="M${f1(hx-14.6)},${f1(hy-5.2)}Q${f1(hx)},${f1(hy+1.4)} ${f1(hx+14.6)},${f1(hy-5.2)}Q${f1(hx)},${f1(hy-2.4)} ${f1(hx-14.6)},${f1(hy-5.2)}Z" fill="#11162b"/>${star(hx,hy-14.6,3.8,GOLD)}`;
+const capSide=hy=>`<path d="M31.4,${f1(hy-4.4)}Q30.8,${f1(hy-21.6)} 49,${f1(hy-22.4)}Q66.2,${f1(hy-21.6)} 66.6,${f1(hy-5.4)}Z" fill="${CAP}"/><rect x="30.8" y="${f1(hy-9.4)}" width="36.4" height="5" rx="2.4" fill="${CAPD}"/><path d="M61.4,${f1(hy-5.8)}Q71.6,${f1(hy-6.6)} 76,${f1(hy-2.6)}Q69,${f1(hy-1.4)} 61,${f1(hy-3)}Z" fill="#11162b"/>${star(58.6,hy-14.4,3.2,GOLD)}`;
+// fløyta: i snor på brystet – eller i munnen (vakta blåser)
+const whistleG=(x,y,r)=>`<g transform="rotate(${f1(r)} ${f1(x)} ${f1(y)})"><rect x="${f1(x-4.8)}" y="${f1(y-2.4)}" width="9.6" height="4.8" rx="2.2" fill="#d9dde6" stroke="#454a5a" stroke-width="1"/><circle cx="${f1(x+2.4)}" cy="${f1(y+.4)}" r="3" fill="#eef1f6" stroke="#454a5a" stroke-width="1"/><rect x="${f1(x-4.4)}" y="${f1(y-1)}" width="2.4" height="1.8" rx=".5" fill="#454a5a"/></g>`;
+function whistleFront(hx,hy,fy,by,inMouth){
+  if(inMouth){const x=hx+5.6,y=fy+5.6;
+    return `<path d="M${f1(hx-7)},${f1(hy+14)}Q${f1(hx+1)},${f1(hy+17)} ${f1(x+3.6)},${f1(y+2)}" stroke="#ece4cf" stroke-width="1.1" fill="none"/>`+whistleG(x,y,-14)}
+  const x=57.4,y=51.6+by;
+  return `<path d="M${f1(hx-6.6)},${f1(hy+14.4)}Q${f1(x-6)},${f1(y+1)} ${f1(x-1.4)},${f1(y-3.4)}M${f1(hx+6.6)},${f1(hy+14.4)}L${f1(x+.6)},${f1(y-3.6)}" stroke="#ece4cf" stroke-width="1.1" fill="none"/>`+whistleG(x,y,74);
+}
+// ryggsekken: bak kroppen (stikker ut på sidene) + stropper foran
+const packBack=by=>`<rect x="30.6" y="${f1(44+by)}" width="38.8" height="25" rx="8" fill="${PACKD}"/><rect x="32" y="${f1(45.4+by)}" width="36" height="22.2" rx="7" fill="${PACK}"/><path d="M41,${f1(42.6+by)}q9,-4.6 18,0" stroke="${PACKD}" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+const packStraps=by=>`<path d="M42.4,${f1(43.4+by)}Q40.6,${f1(52+by)} 41.2,${f1(62+by)}M57.6,${f1(43.4+by)}Q59.4,${f1(52+by)} 58.8,${f1(62+by)}" stroke="${PACKD}" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="39.6" y="${f1(51.4+by)}" width="3.6" height="3" rx=".8" fill="#e9d2a6"/><rect x="57" y="${f1(51.4+by)}" width="3.6" height="3" rx=".8" fill="#e9d2a6"/>`;
+const packSide=by=>`<rect x="26.6" y="${f1(44.4+by)}" width="18" height="25.4" rx="6.4" fill="${PACKD}"/><rect x="28" y="${f1(45.8+by)}" width="15" height="22.6" rx="5.4" fill="${PACK}"/><path d="M29.6,${f1(56+by)}h11" stroke="${PACKD}" stroke-width="1.6" stroke-linecap="round"/><rect x="31.8" y="${f1(58.4+by)}" width="7.4" height="6" rx="2" fill="${PACKD}" opacity=".55"/>`;
+// paraplyen: duken (toppen i 0,0, åpner seg nedover ±31) med panelbord; spin 0..1 dreier panelene rundt (snurr)
+function canopy(p,spin=0){
+  const ph=((spin*90)%90+90)%90,off=ph%45,flip=Math.floor(ph/45);
+  const xs=[-31];for(let a=-90+off+(off<.01?45:0);a<89.9;a+=45)xs.push(31*Math.sin(a*D2R));xs.push(31);
+  let s='';
+  for(let i=0;i<xs.length-1;i++){const x0=xs[i],x1=xs[i+1],w=x1-x0;if(w<.3)continue;
+    const fill=(i+flip)%2?'#fffaf0':p.col;
+    s+=`<path d="M${f1(x0)},15Q${f1(x0*.5)},1.2 0,0Q${f1(x1*.5)},1.2 ${f1(x1)},15Q${f1((x0+x1)/2)},${f1(15-Math.min(4.2,w*.27))} ${f1(x0)},15Z" fill="${fill}" stroke="${p.dk}" stroke-width=".9" stroke-linejoin="round"/>`}
+  return s+`<path d="M-31,15Q-15.5,1.2 0,0Q15.5,1.2 31,15" fill="none" stroke="${INK}" stroke-opacity=".5" stroke-width="1.5" stroke-linecap="round"/><path d="M-21,7.4q8,-5.4 17,-6" stroke="#fff" stroke-opacity=".45" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="0" cy="-1.4" r="1.9" fill="${SHAFT}"/>`;
+}
+// skaftet fra duken ned til hånda (tegnes bak hodet), med krok under hånda
+const umbShaft=(x0,y0,H)=>`<path d="M${f1(x0)},${f1(y0)}L${P(H)}" stroke="${SHAFT}" stroke-width="2.4" stroke-linecap="round"/><path d="M${P(H)}l.6,4q.4,3.6 -3,3.8q-2.6,0 -2.8,-2.6" stroke="${SHAFT}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+export function umbrellaArt(ci,seed=0,by=0,spin=0){const p=pal(ci,seed);return `<g transform="translate(52,${f1(-2.6+by*.8)}) rotate(-4)">${canopy(p,spin)}</g>`}
+// ballongen i snor (forankret i hånda, 0,0 = hånda): brukes direkte i tileSvg og som CSS-pynt på brettet (DECO.balloon)
+const balloonG=(col,lt)=>`<g transform="translate(0,8) scale(1.22)"><path d="M0,0Q-3.4,-12 1.2,-22Q4.6,-30 .4,-36.6" stroke="#f4efe6" stroke-width="1.1" fill="none" stroke-linecap="round"/><path d="M-1.8,-35.4l2.2,-2.6l2.2,2.6z" fill="${col}"/><ellipse cx=".4" cy="-47.6" rx="10.4" ry="11.8" fill="${col}" stroke="#fff" stroke-width="1.8"/><ellipse cx="-3.2" cy="-51.6" rx="3" ry="4.4" fill="${lt}" opacity=".85" transform="rotate(-24 -3.2 -51.6)"/><circle cx="-4.4" cy="-54.4" r="1.2" fill="#fff" opacity=".9"/></g>`;
+const BALLOON=['#ff5d73','#ffd23f','#36d399','#4cb5ff','#b78cff','#ff9a5c'];
+const balloonCol=()=>'#ff3b5c';   // alle reisende har samme røde ballong – lett å se hvem som skal hjem
 // Sirkuskrage: bølget krage i hvitt og honning rundt halsen
 function collar(cx,cy,w){let s='';const n=7;
   for(let i=0;i<n;i++){const k=i/(n-1),x=cx-w/2+k*w,y=cy+Math.sin(k*Math.PI)*4.6-1;s+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="4.5" fill="${i%2?HONEY:'#fffaf0'}" stroke="#2a1d2e" stroke-opacity=".25" stroke-width=".9"/>`}
@@ -133,6 +170,7 @@ function glyph(ci,x,y,fill){
     case 2:return `<rect x="${f1(x-2.1)}" y="${f1(y-2.1)}" width="4.2" height="4.2" rx=".5" fill="${fill}"/>`;
     case 3:return `<path d="M${f1(x)},${f1(y-2.9)}L${f1(x+2.6)},${f1(y)}L${f1(x)},${f1(y+2.9)}L${f1(x-2.6)},${f1(y)}Z" fill="${fill}"/>`;
     case 4:return star(x,y+.2,3,fill);
+    case GUARD_CI:return star(x,y+.2,3.2,GOLD);
     default:return `<path d="M${f1(x)},${f1(y-2.6)}v5.2M${f1(x-2.6)},${f1(y)}h5.2" stroke="${fill}" stroke-width="1.9" stroke-linecap="round"/>`;
   }
 }
@@ -220,6 +258,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
   const gum=o.gum>.3?`<circle cx="${f1(hx+.6)}" cy="${f1(fy+5.2)}" r="${f1(o.gum)}" fill="#ff8fc8" stroke="#e0559c" stroke-width=".9" opacity=".93"/><ellipse cx="${f1(hx+.6-o.gum*.38)}" cy="${f1(fy+5.2-o.gum*.4)}" rx="${f1(o.gum*.22)}" ry="${f1(o.gum*.14)}" fill="#fff" opacity=".75" transform="rotate(-35 ${f1(hx+.6-o.gum*.38)} ${f1(fy+5.2-o.gum*.4)})"/>`:'';
   const tr=[o.lean?`rotate(${f1(o.lean)} 50 96)`:'',o.rot?`rotate(${f1(o.rot[0])} ${f1(o.rot[1])} ${f1(o.rot[2])})`:''].join(' ').trim();
   const hood=hoodFront(look.hood||'bear',hx,hy,p,o);
+  const acc=o.__acc||null;
   // kropp
   const body=`<path d="M38,${f1(42+by)}Q50,${f1(37+by)} 62,${f1(42+by)}L65.5,${f1(69+by)}Q50,${f1(80+by)} 34.5,${f1(69+by)}Z" fill="${col}"/>
   <path d="M55,${f1(40+by)}Q62,${f1(42+by)} 63,${f1(46+by)}L65.5,${f1(69+by)}Q60,${f1(74+by)} 55,${f1(75.5+by)}Z" fill="${dk}" opacity=".35"/>
@@ -231,6 +270,8 @@ function drawFront(ci,o={},seed=0,look={},kind){
     bodyDeco=`<path d="M38.6,${f1(45.5+by)}L43.4,${f1(41.4+by)}L65,${f1(62.6+by)}L65.6,${f1(68.6+by)}Z" fill="#fffaf0" opacity=".95"/>${star(46.4,48.4+by,3.1,HONEY)}${star(53.6,55.4+by,3.1,HONEY)}${star(60.6,62.2+by,2.8,HONEY)}`;
   }
   const neckDeco=kind==='circus'?collar(hx,47.6+by,32):'';
+  if(acc&&acc.trav)bodyDeco+=packStraps(by);
+  if(acc&&acc.guard&&!(o.whistle>.5))bodyDeco+=whistleFront(hx,hy,fy,by,false);
   // hode (følger hx/by, kan vippes)
   const hd=o.hoodDown>.01?Math.min(1,o.hoodDown):0;
   let hoodCover='';
@@ -246,20 +287,22 @@ function drawFront(ci,o={},seed=0,look={},kind){
   <circle cx="${f1(hx-7)}" cy="${f1(fy+3.2)}" r="2.3" fill="#ff7a8a" opacity=".45"/><circle cx="${f1(hx+7)}" cy="${f1(fy+3.2)}" r="2.3" fill="#ff7a8a" opacity=".45"/>
   ${faceFront(hx,fy,o)}${gum}${hoodCover}
   ${kind==='bearer'?helmetFront(hx,hy,p):''}
-  ${kind==='conductor'&&look.hood==='unicorn'?'':hood.front}
+  ${acc&&acc.guard?capFront(hx,hy)+(o.whistle>.5?whistleFront(hx,hy,fy,by,true):''):kind==='conductor'&&look.hood==='unicorn'?'':hood.front}
   ${kind==='conductor'?topHat(hx+1.5,hy-13.2,-9,p):''}
   </g>`;
   let topDeco='';
   if(kind==='conductor')topDeco+=baton(RH,RH[1]<36?[8,-15]:[13,-13]);
   if(kind==='acrobat')topDeco+=ring(LH)+ring(RH);
   if(kind==='bearer')topDeco+=liftBadge(85,17);
+  let umbB='';
+  if(acc&&acc.umb){umbB=umbShaft(53.4,10.6+by*.8,RH)+`<circle cx="${f1(RH[0])}" cy="${f1(RH[1])}" r="4.8" fill="${skin}"/>`;topDeco+=umbrellaArt(ci,seed,by,o.umbSpin||0)}
   const lo=`${shadowSvg(o,17,3.2)}
   <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="${dk}" stroke-width="11">
     <path d="${limb(HL,LF,28,-1,1)}"/><path d="${limb(HR,RF,28,1,1)}"/></g>
   ${shoe(LF,-1)}${shoe(RF,1)}`;
-  const hi=`${arm(SL,LH,-1,behind(-1))}${arm(SR,RH,1,behind(1))}${body}${bodyDeco}
+  const hi=`${acc&&acc.trav?packBack(by):''}${arm(SL,LH,-1,behind(-1))}${arm(SR,RH,1,behind(1))}${body}${bodyDeco}
   ${arm(SL,LH,-1,!up(LH,-1)&&!behind(-1))}${arm(SR,RH,1,!up(RH,1)&&!behind(1))}${pouch}${o.watch&&!up(o.watch==='L'?LH:RH,o.watch==='L'?-1:1)?watch:''}
-  ${head}${neckDeco}
+  ${umbB}${head}${neckDeco}
   ${arm(SL,LH,-1,up(LH,-1)&&!behind(-1))}${arm(SR,RH,1,up(RH,1)&&!behind(1))}${o.watch&&up(o.watch==='L'?LH:RH,o.watch==='L'?-1:1)?watch:''}
   <path d="M${f1(hx-5)},${f1(hy+13)}l-1,7M${f1(hx+5)},${f1(hy+13)}l1,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/>
   <circle cx="${f1(hx-6)}" cy="${f1(hy+20.5)}" r="1.4" fill="#fff"/><circle cx="${f1(hx+6)}" cy="${f1(hy+20.5)}" r="1.4" fill="#fff"/>
@@ -304,6 +347,7 @@ function drawSide(ci,o={},seed=0,look={},kind){
     :`<path d="M61,${f1(fy+4.5)}q2.6,2.4 5.2,-.4" stroke="${LINE}" stroke-width="1.6" fill="none" stroke-linecap="round"/>`;
   // hetta fra samme 3D-modell som vendingen (o.__flip: figuren vender mot venstre og speiles etterpå)
   const hood=hood3D(look.hood||'bear',0,1,49,hy,p,{...o,noHorn:kind==='conductor'},!!o.__flip);
+  const acc=o.__acc||null;
   const tr=[o.lean?`rotate(${f1(o.lean)} 50 96)`:'',o.rot?`rotate(${f1(o.rot[0])} ${f1(o.rot[1])} ${f1(o.rot[2])})`:''].join(' ').trim();
   let backSpikes='';
   if(hood.body)for(const y of [47,55.5,64])backSpikes+=`<path d="M41.2,${f1(y-3.4+by)}L35.4,${f1(y+by)}L40.4,${f1(y+3.4+by)}Z" fill="${hood.body}" stroke="${hood.body}" stroke-width="2" stroke-linejoin="round"/>`;
@@ -313,19 +357,22 @@ function drawSide(ci,o={},seed=0,look={},kind){
   let topDeco='';
   if(kind==='conductor')topDeco+=baton(NH,[13,-12]);
   if(kind==='acrobat')topDeco+=ring(NH);
+  if(acc&&acc.umb)topDeco+=`<g transform="translate(50,${f1(-2.6+by*.8)}) rotate(3)">${canopy(p,o.umbSpin||0)}</g>`;
   const lo=`${shadowSvg(o,16,3)}
   ${line(HIP,FF,dk2,11)}${shoe(FF,'#d6d0c5')}
   ${line(SHF,FH,dk2,12.5+aw)}${line(SHF,FH,mid,8.5+aw)}<circle cx="${f1(FH[0])}" cy="${f1(FH[1])}" r="4.6" fill="${skin}"/>
   ${kind==='acrobat'?ring(FH):''}
   ${line(HIP,NF,dk,11)}${shoe(NF,'#f4f0e8')}`;
-  const hi=`${backSpikes}
+  const hi=`${acc&&acc.trav?packSide(by):''}${backSpikes}
   <path d="M42,${f1(42+by)}Q52,${f1(36+by)} 60,${f1(43+by)}Q64.5,${f1(58+by)} 60.5,${f1(73+by)}Q50,${f1(79+by)} 41,${f1(73+by)}Q37,${f1(58+by)} 42,${f1(42+by)}Z" fill="${col}"/>
   <path d="M42,${f1(42+by)}Q38,${f1(58+by)} 41,${f1(73+by)}Q45,${f1(76+by)} 47,${f1(76+by)}Q43,${f1(58+by)} 46,${f1(41+by)}Z" fill="${dk}" opacity=".45"/>
   ${(tail3D(look.hood||'bear',0,1,by,p)||{svg:''}).svg}
   <rect x="53.6" y="${f1(61+by)}" width="8.8" height="8" rx="4" fill="${dk}" opacity=".45"/>
   <ellipse cx="61" cy="${f1(56+by)}" rx="1.35" ry="4.5" fill="#ffffffe0"/><g transform="translate(61 ${f1(56+by)}) scale(.3 1) translate(-61 ${f1(-56-by)})">${glyph(ci,61,56+by,dk)}</g>
   ${bodyDeco}
+  ${acc&&acc.trav?`<path d="M46.4,${f1(43.4+by)}Q48.6,${f1(52+by)} 47.6,${f1(62+by)}" stroke="${PACKD}" stroke-width="3" fill="none" stroke-linecap="round"/>`:''}
   ${line(SH,NH,dk,12.5+aw)}${line(SH,NH,col,9+aw)}<circle cx="${f1(NH[0])}" cy="${f1(NH[1])}" r="${f1(4.8+aw*.3)}" fill="${skin}"/>
+  ${acc&&acc.umb?umbShaft(51.2,10.6+by*.8,NH)+`<circle cx="${f1(NH[0])}" cy="${f1(NH[1])}" r="4.8" fill="${skin}"/>`:''}
   <g${o.tilt?` transform="rotate(${f1(o.tilt)} 50 ${f1(hy+16)})"`:''}>
   ${hood.back}
   <circle cx="49" cy="${f1(hy)}" r="17" fill="${col}"/>
@@ -337,9 +384,9 @@ function drawSide(ci,o={},seed=0,look={},kind){
   <circle cx="58.5" cy="${f1(fy+3.4)}" r="2.2" fill="#ff7a8a" opacity=".45"/>
   ${eye}${brow}${mouth}
   ${kind==='bearer'?helmetSide(hy,p):''}
-  ${kind==='conductor'&&look.hood==='unicorn'?'':hood.front}
+  ${acc&&acc.guard?capSide(hy):kind==='conductor'&&look.hood==='unicorn'?'':hood.front}
   ${kind==='conductor'?topHat(48,hy-14,-12,p):''}
-  </g>${neckDeco}
+  </g>${neckDeco}${acc&&acc.guard?whistleG(55,51+by,80):''}
   <path d="M57,${f1(44+by)}l.8,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/><circle cx="57.9" cy="${f1(51.5+by)}" r="1.4" fill="#fff"/>
   ${topDeco}`;
   return assemble(tr,lo,hi,o.__parts);
@@ -677,15 +724,17 @@ function turnKey(o){const pp=k=>o[k]?tkq(o[k][0])+','+tkq(o[k][1]):'';
 export function tileSvg(tile,pose={},t=0,opts={}){
   pose=pose||{};
   if(opts.parts)return tileParts(tile,pose,opts);
-  const seed=tile.id||0,ci=tile.color,kind=tile.kind&&tile.kind!=='normal'?tile.kind:null;
+  const seed=tile.id||0,acc=accOf(tile),ci=tile.guard?GUARD_CI:tile.color,kind=tile.kind&&tile.kind!=='normal'?tile.kind:null;
   const look=opts.look||{hood:'bear'},raw=opts.raw||pose.raw;
   const side=opts.side??pose.side,dir=opts.dir??pose.dir??1;
+  const bal=(H,flip)=>{const x=flip?100-H[0]:H[0];return `<g transform="translate(${f1(x)},${f1(H[1])}) rotate(${f1(Math.sin(t*1.7+seed)*5)})">${balloonG(balloonCol(tile.color),'#fff')}</g>`};
   let fx='';
   if(side){
     let o=dir<0?{...pose,__flip:1}:pose;
     if(!raw&&tile.sleep)o={...o,face:'sleep'};
     if(!raw&&tile.stubborn)o={...o,face:'stubborn'};
     if(!raw&&tile.crate)o={...o,shadow:false};
+    if(acc)o=accSide(o,acc,raw);
     let s=drawSide(ci,o,seed,look,kind);
     s=dir<0?mirror(s):s;
     if(kind==='bearer')s+=liftBadge(85,17);
@@ -693,12 +742,15 @@ export function tileSvg(tile,pose={},t=0,opts={}){
     if(tile.sleep&&!raw)s+=zzz(t,seed,dir<0?30:70,22+(o.by||0));
     if(tile.stubborn&&!raw)s+=cloud(t,seed);
     if(kind==='circus')s+=glitter(50,50+(o.by||0),t,seed);
+    if(acc&&acc.trav)s+=bal(o.NH||[52,72+(o.by||0)],dir<0);
     return s;
   }
   const q=pose.ang?turnQ(pose.ang):0;
-  if(q&&!(!raw&&(tile.sleep||tile.crate||tile.stubborn))){
+  if(q&&!(!raw&&(tile.sleep||tile.crate||tile.stubborn||tile.guard))){
     let s=drawTurn(ci,pose,seed,look,kind,q);
     if(kind==='circus')s+=glitter(50,50+(pose.by||0),t,seed);
+    if(acc)s+=accTurnOv(acc,ci,seed,pose,q);
+    if(acc&&acc.trav)s+=bal(turnHand(pose,q),false);
     return s;
   }
   let o=pose;
@@ -706,7 +758,9 @@ export function tileSvg(tile,pose={},t=0,opts={}){
     if(tile.sleep)o=sleepPose(t,seed,pose);
     else if(tile.crate)o=cratePose(t,seed,pose);
     else if(tile.stubborn)o=stubbornPose(t,seed,pose);
+    else if(tile.guard)o=guardPose(pose);
   }
+  if(acc)o=accFront(o,acc,raw);
   if(kind==='circus')fx+=`<circle cx="${f1(o.hx??50)}" cy="${f1(29+(o.by||0))}" r="20.6" fill="none" stroke="#ffe27a" stroke-width="1.8" stroke-dasharray="1.6 4.2" stroke-dashoffset="${f1(-t*9)}" stroke-linecap="round" opacity=".9"/>`;
   let s=drawFront(ci,o,seed,look,kind);
   if(kind==='circus')s=`<g>${fx}${s}${glitter(50,50+(o.by||0),t,seed)}</g>`;
@@ -718,10 +772,35 @@ export function tileSvg(tile,pose={},t=0,opts={}){
   }
   if(!raw&&tile.sleep)s+=zzz(t,seed,70,22+(o.by||0)*.5);
   if(!raw&&tile.stubborn)s+=cloud(t,seed);
+  if(acc&&acc.trav)s+=bal(o.RH||[63,74+(o.by||0)],false);
   return s;
 }
+// vakta: armene i kors (som sta), står støtt
+function guardPose(pose){
+  const by=pose.by||0;
+  return {...pose,LH:[61,57+by],RH:[39,59+by],straight:false,thumb:null,wink:0,vsign:null,back:null,pouch:null,fr:null,elb:.75,
+    LF:pose.LF&&pose.LF[1]<93?pose.LF:[42,95],RF:pose.RF&&pose.RF[1]<93?pose.RF:[58,95]};
+}
+// tilbehøret låser hånda som holder: paraplyen (høyre hånd ved skulderen) og ballongsnora (høyre hånd ut til siden)
+function accFront(o,acc,raw){
+  o={...o,__acc:acc};
+  if(!raw){const by=o.by||0;if(acc.umb)o.RH=[67,44+by];else if(acc.trav)o.RH=[69.5,53+by]}
+  return o;
+}
+function accSide(o,acc,raw){
+  o={...o,__acc:acc};
+  if(!raw){const by=o.by||0;if(acc.umb)o.NH=[57,44+by];else if(acc.trav)o.NH=[70,53+by]}
+  return o;
+}
+// vendings-tegningene (kort overgang): paraplyen over hodet, ballongen i hånda ved siden
+const turnHand=(pose,q)=>{const a=q*D2R;return [50+16*Math.cos(a),66+(pose.by||0)]};
+function accTurnOv(acc,ci,seed,pose,q){
+  const by=pose.by||0;
+  if(acc.umb){const a=q*D2R,H=[50+16*Math.cos(a),46+by];return umbShaft(52.4,10.6+by*.8,H)+umbrellaArt(ci,seed,by,pose.umbSpin||0)}
+  return '';
+}
 function tileParts(tile,pose,opts){
-  const seed=tile.id||0,ci=tile.color,kind=tile.kind&&tile.kind!=='normal'?tile.kind:null;
+  const seed=tile.id||0,acc=accOf(tile),ci=tile.guard?GUARD_CI:tile.color,kind=tile.kind&&tile.kind!=='normal'?tile.kind:null;
   const look=opts.look||{hood:'bear'},raw=opts.raw||pose.raw;
   const side=opts.side??pose.side,dir=opts.dir??pose.dir??1;
   const deco={};let ov='';
@@ -731,6 +810,7 @@ function tileParts(tile,pose,opts){
     if(!raw&&tile.sleep)o.face='sleep';
     if(!raw&&tile.stubborn)o.face='stubborn';
     if(!raw&&tile.crate)o.shadow=false;
+    if(acc)o=accSide(o,acc,raw);
     let s=drawSide(ci,o,seed,look,kind);
     if(dir<0)s={lo:mirror(s.lo),hi:mirror(s.hi)};
     if(kind==='bearer')ov+=liftBadge(85,17);
@@ -738,15 +818,17 @@ function tileParts(tile,pose,opts){
     if(tile.sleep&&!raw)deco.zzz=[dir<0?30:70,22+(o.by||0)];
     if(tile.stubborn&&!raw)deco.cloud=1;
     if(kind==='circus')deco.glitter=[50,50+(o.by||0)];
+    if(acc&&acc.trav){const H=o.NH||[52-(o.sw||0)*13,72+(o.by||0)];deco.balloon=[dir<0?100-H[0]:H[0],H[1],tile.color]}
     return {lo:s.lo,hi:s.hi,ov,deco};
   }
   const q=pose.ang?turnQ(pose.ang):0;
-  if(q&&!(!raw&&(tile.sleep||tile.crate||tile.stubborn))){
-    const key=`${ci}|${seed}|${kind||''}|${look.hood||''}|${q}|${turnKey(pose)}`;
+  if(q&&!(!raw&&(tile.sleep||tile.crate||tile.stubborn||tile.guard))){
+    const key=`${ci}|${seed}|${kind||''}|${look.hood||''}|${q}|${acc?(acc.umb?'u':'')+(acc.trav?'h':''):''}|${turnKey(pose)}`;
     let r=turnCache.get(key);
     if(r){turnCache.delete(key);turnCache.set(key,r);return r}
     const s=drawTurn(ci,{...pose,__parts:true},seed,look,kind,q),ar=q*D2R;
     if(kind==='circus'){deco.ring=[50-Math.sin(ar)+((pose.hx??50)-50)*Math.cos(ar),29+(pose.by||0)];deco.glitter=[50,50+(pose.by||0)]}
+    if(acc){ov+=accTurnOv(acc,ci,seed,pose,q);if(acc.trav){const H=turnHand(pose,q);deco.balloon=[H[0],H[1],tile.color]}}
     r={lo:s.lo,hi:s.hi,ov,deco};
     turnCache.set(key,r);if(turnCache.size>700)turnCache.delete(turnCache.keys().next().value);
     return r;
@@ -756,7 +838,9 @@ function tileParts(tile,pose,opts){
     if(tile.sleep)o=sleepPose(0,seed,o);
     else if(tile.crate)o=cratePose(0,seed,o);
     else if(tile.stubborn)o=stubbornPose(0,seed,o);
+    else if(tile.guard)o=guardPose(o);
   }
+  if(acc)o=accFront(o,acc,raw);
   o.__parts=true;
   const s=drawFront(ci,o,seed,look,kind);
   if(kind==='circus'){deco.ring=[o.hx??50,29+(o.by||0)];deco.glitter=[50,50+(o.by||0)]}
@@ -767,6 +851,7 @@ function tileParts(tile,pose,opts){
   }
   if(!raw&&tile.sleep)deco.zzz=[70,22+(o.by||0)*.5];
   if(!raw&&tile.stubborn)deco.cloud=1;
+  if(acc&&acc.trav){const H=o.RH||[63,74+(o.by||0)];deco.balloon=[H[0],H[1],tile.color]}
   return {lo:s.lo,hi:s.hi,ov,deco};
 }
 // Pynt-SVG-er til brettets CSS-animerte lag (tegnes én gang): én «z», skya med regn, et glimt, sirkusringen.
@@ -776,6 +861,8 @@ export const DECO={
   rain:`<svg viewBox="-11 4 22 8" aria-hidden="true"><path d="M-3,6.6l-1.2,3M2.4,6.6l-1.2,3" stroke="#9fc6ff" stroke-width="1.4" stroke-linecap="round"/></svg>`,
   twinkle:c=>`<svg viewBox="-6 -6 12 12" aria-hidden="true">${twinkle(0,0,6,c,1)}</svg>`,
   ring:`<svg viewBox="-23 -23 46 46" aria-hidden="true"><circle r="20.6" fill="none" stroke="#ffe27a" stroke-width="1.8" stroke-dasharray="1.6 4.2" stroke-linecap="round" opacity=".9"/></svg>`,
+  // ballong i snor: (0,0) = hånda nederst i midten av elementet (viewBox 30 × 62)
+  balloon:ci=>`<svg viewBox="-15 -60 30 62" aria-hidden="true">${balloonG(balloonCol(ci),'#ffffff')}</svg>`,
 };
 
 // ───────────────────────── rekvisitter (små ting som svever rundt figuren) ─────────────────────────
@@ -851,7 +938,7 @@ export function poses(g,t,A,extra,opts){
   const still=!!(opts&&opts.static);
   const R=g.length,C=g[0].length,at=(r,c)=>r>=0&&c>=0&&r<R&&c<C?g[r][c]:null;
   const tl=(r,c)=>extra&&extra[r]?extra[r][c]:null;
-  const obst=(r,c)=>{const x=tl(r,c);return !!(x&&(x.sleep||x.crate||x.stubborn))};
+  const obst=(r,c)=>{const x=tl(r,c);return !!(x&&(x.sleep||x.crate||x.stubborn||x.guard))};
   const matched=A&&A.matched||new Set(),joints=A&&A.joints||[];
   // bare figurer som er med i et treff (og ikke er hindret) holder i hverandre
   const M=(r,c)=>r>=0&&c>=0&&r<R&&c<C&&matched.has(r*C+c)&&!obst(r,c);

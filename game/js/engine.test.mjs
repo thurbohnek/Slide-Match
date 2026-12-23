@@ -72,7 +72,7 @@ test('state har feltene fra SPEC', () => {
     assert.ok(k in s, k);
   assert.equal(s.round, 1); assert.equal(s.movesLeft, 3); assert.equal(s.score, 0);
   assert.ok(s.doors.rows instanceof Set && s.doors.rows.has(1) && s.doors.cols.has(3));
-  assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0 });
+  assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0, painted: 0, home: 0, guards: 0, umbrellas: 0 });
 });
 test('samme seed gir samme brett, annen seed annet brett; opts.seed overstyrer', () => {
   assert.deepEqual(colorsOf(E.newGame(lvl())), colorsOf(E.newGame(lvl())));
@@ -900,6 +900,289 @@ test('nearMiss gir strukturert kind/round (og goal når glippen gjelder et åpen
     if (nm.kind === 'chain') { assert.equal(nm.goal, 'chain'); assert.ok(nm.chain >= 2); }
     else assert.notEqual(nm.goal, 'chain');
   }
+});
+
+// ================================================================ pass 2: void, paraply, vakt, reisende, paint, bank, hint
+console.log('Pass 2: brettformer og nye brikker');
+// brett med fyllmønster der overlay (r,c)->token overstyrer; tokens kan være '#', 'u', 'g', 'h' osv.
+const shape = (N, overlay = {}, extra = {}) => board(N, overlay, extra);
+const liveFull = s => s.grid.every((row, r) => row.every((t, c) => (E.isVoid(s, r, c) ? t === null : t && Number.isInteger(t.id))));
+const findId = (s, id) => { for (let r = 0; r < s.N; r++) for (let c = 0; c < s.N; c++) if (s.grid[r][c]?.id === id) return [r, c]; return null; };
+
+test('void: «#» gir null-celle, isVoid, ingen treff/brikker der, unike id-er', () => {
+  const s = shape(5, ov([[0, 0, '#'], [2, 2, '#'], [4, 4, '#']]));
+  assert.ok(E.isVoid(s, 0, 0) && E.isVoid(s, 2, 2) && !E.isVoid(s, 1, 1));
+  assert.equal(s.grid[2][2], null); assert.equal(s.void[2][2], true); assert.equal(s.void[1][1], false);
+  assert.ok(liveFull(s)); assert.equal(new Set(s.grid.flat().filter(Boolean).map(t => t.id)).size, 22);
+  // tilfeldige brett med void-former er uten treff fra start
+  for (let seed = 1; seed < 60; seed++) {
+    const t = E.newGame(lvl({ seed, N: 7, C: 4, layout: ['# # . . . # #', '# . . . . . #', '. . . . . . .', '. . . # . . .', '. . . . . . .', '# . . . . . #', '# # . . . # #'] }));
+    assert.ok(liveFull(t) && noMatches(t), `frø ${seed}`);
+  }
+  // uten void er state.void bare false
+  assert.ok(board(5).void.flat().every(v => v === false));
+});
+test('void: skyv behandler linjens celler som en ring og hopper over void (begge veier, rad og kolonne)', () => {
+  const s = shape(5, ov([[0, 2, '#'], [3, 1, '#']]));
+  const row = [0, 1, 3, 4].map(c => s.grid[0][c].id);
+  assert.ok(E.applyShift(s, 'row', 0, 1));
+  assert.deepEqual([0, 1, 3, 4].map(c => s.grid[0][c].id), [row[3], row[0], row[1], row[2]]);
+  assert.equal(s.grid[0][2], null);
+  assert.ok(E.applyShift(s, 'row', 0, -2));
+  assert.deepEqual([0, 1, 3, 4].map(c => s.grid[0][c].id), [row[1], row[2], row[3], row[0]]);
+  const col = [0, 1, 2, 4].map(r => s.grid[r][1].id);
+  assert.ok(E.applyShift(s, 'col', 1, -1));
+  assert.deepEqual([0, 1, 2, 4].map(r => s.grid[r][1].id), [col[1], col[2], col[3], col[0]]);
+  assert.equal(s.grid[3][1], null);
+  // preview stemmer med applyShift
+  const p = shape(5, ov([[1, 3, '#']])), pv = E.shiftPreview(p, 'row', 1, 2);
+  E.applyShift(p, 'row', 1, 2);
+  assert.deepEqual(pv.grid.map(r => r.map(t => t?.id ?? null)), p.grid.map(r => r.map(t => t?.id ?? null)));
+});
+test('void: en linje med under 2 celler kan ikke skyves; skyv rundt hele ringen avvises', () => {
+  const s = shape(5, ov([[0, 0, '#'], [0, 1, '#'], [0, 2, '#'], [0, 3, '#']]), { maxLen: 4 });
+  assert.equal(E.canShift(s, 'row', 0), false);
+  const t = shape(5, ov([[0, 0, '#'], [0, 1, '#'], [0, 2, '#']]), { maxLen: 2 });
+  assert.equal(E.applyShift(t, 'row', 0, 2), false);      // 2 celler: 2 steg = ingen endring
+  assert.ok(E.applyShift(t, 'row', 0, 1));
+});
+test('void: treff og kvadrater går aldri over et void', () => {
+  let s = shape(6, ov([[1, 0, '0'], [1, 1, '0'], [1, 2, '#'], [1, 3, '0'], [1, 4, '0']]));
+  assert.ok(noMatches(s));
+  s = shape(6, ov([[0, 2, '1'], [1, 2, '#'], [2, 2, '1'], [3, 2, '1']]));
+  assert.ok(noMatches(s));
+  s = shape(6, ov([[2, 2, '2'], [2, 3, '2'], [3, 2, '2'], [3, 3, '#']]));
+  assert.ok(noMatches(s));
+  // men på hver side av voidet kan det bli treff
+  s = shape(6, ov([[1, 0, '0'], [1, 1, '0'], [1, 2, '0'], [1, 3, '#']]));
+  const res = E.resolveRound(s);
+  assert.deepEqual(res.events.find(e => e.type === 'match').groups[0].cells, [[1, 0], [1, 1], [1, 2]]);
+  assert.ok(liveFull(s) && noMatches(s) && s.grid[1][3] === null);
+});
+test('void: påfyll kommer fra nærmeste kant og hopper over void; brettet blir fullt, void forblir tomt', () => {
+  // (1,1) er void; treff i rad 2, kolonne 1–3. (2,1) fylles ovenfra: brikken i (0,1) hopper over voidet.
+  const s = shape(6, ov([[1, 1, '#'], [2, 1, '0'], [2, 2, '0'], [2, 3, '0']]));
+  const top = s.grid[0][1].id;
+  const res = E.resolveRound(s);
+  const fill = res.events.filter(e => e.type === 'fillStep');
+  const mv = fill.flatMap(e => e.moves).find(m => m.tileId === top);
+  assert.deepEqual([mv.from, mv.to], [[0, 1], [2, 1]]);
+  const sp = fill.flatMap(e => e.spawns).find(x => x.to[0] === 0 && x.to[1] === 1);
+  assert.deepEqual(sp.from, [-1, 1]);
+  assert.ok(liveFull(s) && noMatches(s)); assert.equal(s.grid[1][1], null);
+  // spawn kan komme fra en void-celle: kolonne 0 har void øverst, (1,0) fylles «fra» (0,0)
+  const t = shape(6, ov([[0, 0, '#'], [1, 0, '1'], [1, 1, '1'], [1, 2, '1']]));
+  const r2 = E.resolveRound(t), sp2 = r2.events.filter(e => e.type === 'fillStep').flatMap(e => e.spawns).find(x => x.to[0] === 1 && x.to[1] === 0);
+  assert.ok(sp2, 'spawn til (1,0)');
+  assert.ok(liveFull(t));
+  // fillStep-bevegelser er konsistente (simulert avspilling over mange runder med void)
+  for (let seed = 1; seed <= 25; seed++) {
+    const g = E.newGame(lvl({ seed, N: 7, C: 4, moves: 3, layout: ['. . . # . . .', '. . . # . . .', '. . . . . . .', '# # . . . # #', '. . . . . . .', '. . . # . . .', '. . . # . . .'] }));
+    for (let k = 0; k < 3 && !g.over; k++) {
+      const sh = E.hint(g); if (sh) E.applyShift(g, sh.axis, sh.idx, sh.steps);
+      const sim = g.grid.map(r => r.map(x => x?.id ?? null));
+      const rr = E.resolveRound(g);
+      for (const e of rr.events) {
+        if (e.type === 'remove') for (const [a, b] of e.cells) sim[a][b] = null;
+        if (e.type === 'home' || e.type === 'guard') for (const [a, b] of e.cells) sim[a][b] = null;
+        if (e.type === 'fillStep') {
+          const nx = sim.map(r => r.slice());
+          for (const m of e.moves) { assert.equal(sim[m.from[0]][m.from[1]], m.tileId); nx[m.to[0]][m.to[1]] = m.tileId; if (!e.moves.some(o => o.to[0] === m.from[0] && o.to[1] === m.from[1]) && !e.spawns.some(o => o.to[0] === m.from[0] && o.to[1] === m.from[1])) nx[m.from[0]][m.from[1]] = null; }
+          for (const x of e.spawns) nx[x.to[0]][x.to[1]] = x.tile.id;
+          for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) sim[a][b] = nx[a][b];
+        }
+      }
+      assert.deepEqual(sim, g.grid.map(r => r.map(x => x?.id ?? null)), `frø ${seed} runde ${k}`);
+      assert.ok(liveFull(g) && noMatches(g));
+    }
+  }
+});
+
+test('paraply: første treff tar bare paraplyen, andre gang går figuren', () => {
+  const s = shape(6, ov([[2, 1, '0u'], [2, 2, '0'], [2, 3, '0']]), { goals: [{ type: 'umbrella', n: 1 }, { type: 'score', n: 1e9 }] });
+  const id = s.grid[2][1].id;
+  assert.equal(s.grid[2][1].umbrella, true);
+  const res = E.resolveRound(s);
+  const ev = res.events.find(e => e.type === 'umbrella');
+  assert.deepEqual(ev.tileIds, [id]);
+  assert.ok(!res.events.find(e => e.type === 'remove').tileIds.includes(id));
+  const at = findId(s, id); assert.ok(at); assert.equal(s.grid[at[0]][at[1]].umbrella, false);
+  assert.equal(s.stats.umbrellas, 1); assert.equal(E.goalProgress(s)[0].done, true);
+  // andre gang: vanlig figur, fjernes
+  const t = shape(6, ov([[2, 1, '0u'], [2, 2, '0'], [2, 3, '0']]));
+  t.grid[2][1].umbrella = false;
+  const r2 = E.resolveRound(t);
+  assert.ok(r2.events.find(e => e.type === 'remove').tileIds.includes(id));
+  // spesialeffekt teller også som et treff for paraplyen
+  const u = shape(6, ov([[2, 0, '0u'], [2, 3, '1'], [2, 4, '1A'], [2, 5, '1']]));
+  const r3 = E.resolveRound(u);
+  assert.ok(r3.events.some(e => e.type === 'umbrella'));
+  // hammer på paraply: bare paraplyen
+  const h = shape(6, ov([[1, 1, '2u']])); E.useHammer(h, 1, 1);
+  assert.equal(h.grid[1][1].umbrella, false); assert.equal(h.stats.umbrellas, 1);
+});
+test('vakt: låser bare raden sin, er ikke med i treff, går når et treff er inntil (som kasse)', () => {
+  const s = shape(6, ov([[2, 4, '0g'], [3, 1, '1'], [3, 2, '1'], [3, 3, '1']]), { goals: [{ type: 'guard', n: 1 }, { type: 'score', n: 1e9 }] });
+  assert.equal(E.isLocked(s, 'row', 2), true); assert.equal(E.isLocked(s, 'col', 4), false);
+  assert.equal(E.canShift(s, 'row', 2), false); assert.equal(E.canShift(s, 'col', 4), true);
+  const gid = s.grid[2][4].id;
+  // ikke inntil ennå: treffet i rad 3 kol 1–3 er ikke nabo til (2,4)
+  E.applyShift(s, 'row', 3, 1);              // nå kol 2–4, (3,4) er nabo til vakten
+  const res = E.resolveRound(s);
+  const ev = res.events.find(e => e.type === 'guard');
+  assert.ok(ev && ev.tileIds.includes(gid));
+  assert.equal(findId(s, gid), null); assert.equal(s.stats.guards, 1);
+  assert.ok(res.events.findIndex(e => e.type === 'guard') > res.events.findIndex(e => e.type === 'remove'));
+  assert.ok(E.canShift(s, 'row', 2)); assert.ok(liveFull(s)); assert.ok(E.goalProgress(s)[0].done);
+  // vakter er ikke med i treff selv med samme farge
+  const t = shape(6, ov([[1, 1, '0'], [1, 2, '0g'], [1, 3, '0']]));
+  assert.ok(noMatches(t));
+  // spesialeffekt sender vakten bort; hammer også
+  const u = shape(6, ov([[4, 0, '2g'], [4, 2, '1'], [4, 3, '1A'], [4, 4, '1']]));
+  E.resolveRound(u); assert.equal(u.stats.guards, 1);
+  const h = shape(6, ov([[1, 1, '2g']])); E.useHammer(h, 1, 1);
+  assert.equal(h.stats.guards, 1); assert.ok(liveFull(h) && !h.grid[1][1].guard);
+});
+test('reisende: ikke med i treff, tåler effekter og hammer, går hjem fra nederste rad etter at brettet har roet seg', () => {
+  const L = { goals: [{ type: 'home', n: 1 }], rounds: 5 };
+  const s = shape(6, ov([[3, 2, '1h'], [2, 2, '1'], [4, 2, '1']]), L);
+  assert.ok(noMatches(s));
+  const id = s.grid[3][2].id;
+  assert.equal(E.useHammer(s, 3, 2), null);
+  // skyv kolonnen ned 2: den reisende står nederst
+  E.applyShift(s, 'col', 2, 2);
+  assert.deepEqual(findId(s, id), [5, 2]);
+  const res = E.resolveRound(s);
+  const ev = res.events.find(e => e.type === 'home');
+  assert.deepEqual(ev, { type: 'home', tileIds: [id], cells: [[5, 2]] });
+  assert.equal(findId(s, id), null); assert.equal(s.stats.home, 1); assert.ok(s.won);
+  assert.ok(liveFull(s) && noMatches(s));
+  assert.ok(res.events.findIndex(e => e.type === 'fillStep' && e.spawns.length) > res.events.findIndex(e => e.type === 'home'));
+  // effekter (akrobat i raden) fjerner ikke den reisende
+  const t = shape(6, ov([[1, 0, '2h'], [1, 2, '1'], [1, 3, '1A'], [1, 4, '1']]));
+  const tid = t.grid[1][0].id;
+  const r2 = E.resolveRound(t);
+  assert.ok(r2.events.some(e => e.type === 'activate'));
+  assert.ok(findId(t, tid)); assert.ok(!r2.events.some(e => e.type === 'remove' && e.tileIds.includes(tid)));
+  // nederst i en kolonne med void under: «nederste rad» er nederste ikke-void celle
+  const v = shape(6, ov([[4, 3, '0h'], [5, 3, '#']]));
+  const r3 = E.resolveRound(v);
+  assert.deepEqual(r3.events.find(e => e.type === 'home').cells, [[4, 3]]);
+});
+test('reisende: level.travellers lar nye komme inn ovenfra (høyst max på brettet, total i alt), deterministisk', () => {
+  const L = lvl({ N: 6, C: 4, seed: 9, moves: 3, rounds: 30, travellers: { max: 1, total: 3 }, goals: [{ type: 'home', n: 3 }] });
+  const run = () => {
+    const s = E.newGame(L); let seen = 0, maxOn = 0;
+    while (!s.over) {
+      const h = E.hint(s); if (h) E.applyShift(s, h.axis, h.idx, h.steps);
+      const res = E.resolveRound(s);
+      seen += res.events.flatMap(e => e.type === 'fillStep' ? e.spawns : []).filter(x => x.tile.home).length;
+      maxOn = Math.max(maxOn, s.grid.flat().filter(t => t?.home).length);
+    }
+    return { seen, maxOn, home: s.stats.home, won: s.won, score: s.score };
+  };
+  const a = run();
+  assert.ok(a.seen >= 1 && a.seen <= 3); assert.ok(a.maxOn <= 1);
+  assert.deepEqual(a, run());
+});
+test('paint: n:"all" = spillbare celler; malte celler telles én gang; paint-hendelse rett etter remove', () => {
+  const lv = { goals: [{ type: 'paint', n: 'all' }] };
+  const s = shape(6, ov([[0, 0, '#'], [0, 5, '#'], [2, 1, '0'], [2, 2, '0'], [2, 3, '0']]), lv);
+  assert.equal(s.goals[0].n, 34);
+  assert.equal(E.resolveGoals({ N: 6, layout: s.level.layout, goals: lv.goals })[0].n, 34);
+  assert.ok(s.paint && s.paint.flat().every(x => x === false));
+  const res = E.resolveRound(s);
+  const i = res.events.findIndex(e => e.type === 'remove');
+  assert.deepEqual(res.events[i + 1], { type: 'paint', cells: [[2, 1], [2, 2], [2, 3]] });
+  assert.equal(s.stats.painted, 3); assert.equal(E.goalProgress(s)[0].have, 3);
+  // samme celler igjen: ingen ny maling
+  for (const c of [1, 2, 3]) s.grid[2][c].color = 1;
+  const r2 = E.resolveRound(s);
+  assert.ok(!r2.events.some(e => e.type === 'paint' && e.cells.some(([a, b]) => a === 2 && b >= 1 && b <= 3)));
+  assert.ok(s.stats.painted >= 3);
+  // uten paint-mål: ingen paint-hendelser, state.paint null
+  const t = shape(6, ov([[2, 1, '0'], [2, 2, '0'], [2, 3, '0']]));
+  assert.equal(t.paint, null); assert.ok(!E.resolveRound(t).events.some(e => e.type === 'paint'));
+  // cloneState kopierer paint og void uavhengig
+  const c = E.cloneState(s); c.paint[5][5] = true; c.void[1][1] = true;
+  assert.equal(s.paint[5][5], false); assert.equal(s.void[1][1], false);
+});
+test('skyv-bank: ubrukte skyv spares (opp til maks) i stedet for bonus, neste runde har flere; ikke i siste runde', () => {
+  const s = board(6, {}, { bank: 2, rounds: 3 });
+  assert.equal(s.bank, 0); assert.equal(s.movesLeft, 3);
+  E.applyShift(s, 'row', 0, 1);
+  const r1 = E.resolveRound(s);
+  assert.equal(r1.unusedBonus, 0); assert.equal(r1.banked, 2);
+  assert.deepEqual(r1.events.find(e => e.type === 'bank'), { type: 'bank', n: 2, total: 2 });
+  assert.equal(s.bank, 2); assert.equal(s.movesLeft, 5);
+  // runde 2: ingen skyv brukt – 5 ubrukte, 2 i banken, 3 gir bonus
+  const r2 = E.resolveRound(s);
+  assert.equal(r2.banked, 2); assert.equal(r2.unusedBonus, 150); assert.equal(s.movesLeft, 5);
+  // angre gir skyvet tilbake, også banket
+  E.applyShift(s, 'row', 0, 1); assert.equal(s.movesLeft, 4); E.undo(s); assert.equal(s.movesLeft, 5);
+  // siste runde: alt gir bonus, ingen bank
+  const r3 = E.resolveRound(s);
+  assert.equal(r3.banked, 0); assert.equal(r3.unusedBonus, 250); assert.ok(!r3.events.some(e => e.type === 'bank'));
+  // perfekt runde teller bankede skyv som brukte
+  assert.equal(s.log[0].banked, 2); assert.equal(s.log[0].movesUsed, 1);
+  // uten bank: som før
+  const t = board(6); const r = E.resolveRound(t); assert.equal(r.banked, undefined); assert.equal(t.bank, 0); assert.equal(r.unusedBonus, 150);
+});
+test('hint: lovlig skyv som hjelper et åpent mål, endrer ikke state, raskt (< 50 ms på 7×7)', () => {
+  const s = shape(6, ov([[2, 0, '0'], [2, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'rescue', color: 0, n: 3 }] });
+  const snap = JSON.stringify(s.grid);
+  const h = E.hint(s);
+  assert.ok(h); assert.equal(JSON.stringify(s.grid), snap);
+  assert.ok(E.canShift(s, h.axis, h.idx) && Math.abs(h.steps) <= s.maxLen && h.steps !== 0);
+  assert.ok(h.gains.some(g => g.type === 'rescue' && g.color === 0));
+  E.applyShift(s, h.axis, h.idx, h.steps); E.resolveRound(s);
+  assert.ok(s.won);
+  // ingen skyv igjen / spillet over → null
+  const t = board(6); t.movesLeft = 0; assert.equal(E.hint(t), null);
+  // respekterer låser (vakt-rad) og void
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = E.newGame(lvl({ seed, N: 7, C: 5, layout: ['# . . . . . #', '. . . . . . .', '. . . g . . .', '. . . . . . .', '. . . . . . .', '. . . . . . .', '# . . . . . #'], goals: [{ type: 'paint', n: 'all' }] }));
+    const t0 = performance.now(), hh = E.hint(g), ms = performance.now() - t0;
+    assert.ok(ms < 50, `hint tok ${ms.toFixed(1)} ms`);
+    if (hh) { assert.ok(!(hh.axis === 'row' && hh.idx === 2)); assert.ok(E.applyShift(g, hh.axis, hh.idx, hh.steps)); }
+  }
+  // samme svar hver gang
+  const a = E.newGame(lvl({ seed: 5 })); assert.deepEqual(E.hint(a), E.hint(a));
+});
+test('summarizeRound: treff, beste kjede, kvadrater, spesialer, poeng og målfremdrift', () => {
+  const s = shape(6, ov([[1, 0, '0'], [1, 1, '0'], [1, 2, '0'], [1, 3, '1'], [1, 4, '1'], [1, 5, '1'], [3, 0, '2'], [3, 1, '2'], [4, 0, '2'], [4, 1, '2']]),
+    { goals: [{ type: 'rescue', color: 0, n: 10 }, { type: 'chain', n: 1 }, { type: 'square', n: 5 }] });
+  const before = E.cloneState(s), res = E.resolveRound(s), sum = E.summarizeRound(res, before, s);
+  assert.ok(sum.matches >= 3); assert.equal(sum.bestChain, 2); assert.ok(sum.squares >= 1); assert.ok(sum.specials >= 1);
+  assert.equal(sum.points, res.roundPoints); assert.ok(sum.cascades >= 1); assert.equal(sum.combos, 0);
+  const g0 = sum.gains.find(g => g.type === 'rescue');
+  assert.equal(g0.color, 0); assert.equal(g0.n, Math.min(10, s.stats.removedByColor[0]));
+  assert.deepEqual(sum.gains.find(g => g.type === 'chain'), { type: 'chain', color: undefined, n: 1 });
+  // mål som var nådd før runden er ikke med
+  const b2 = E.cloneState(s), r2 = E.resolveRound(s), s2 = E.summarizeRound(r2, b2, s);
+  assert.ok(!s2.gains.some(g => g.type === 'chain'));
+  const empty = E.summarizeRound(E.resolveRound(board(6)), null, null);
+  assert.equal(empty.matches, 0); assert.equal(empty.points, 150); assert.deepEqual(empty.gains, []);
+});
+test('stokk om, finale og hammer med void, vakter og reisende', () => {
+  for (let seed = 1; seed <= 15; seed++) {
+    const s = E.newGame(lvl({ seed, N: 6, C: 4, layout: ['# . . . . #', '. . g . . .', '. h . . . .', '. . . . . .', '. . . . h .', '# . . . . #'] }));
+    const g = s.grid[1][2].id, h1 = s.grid[2][1].id, h2 = s.grid[4][4].id;
+    E.shuffleBoard(s);
+    assert.equal(s.grid[1][2].id, g); assert.equal(s.grid[2][1].id, h1); assert.equal(s.grid[4][4].id, h2);
+    assert.ok(liveFull(s) && noMatches(s));
+    assert.equal(E.useHammer(s, 0, 0), null);
+  }
+  // finale velger ikke vakter, reisende eller paraplyer
+  const L = lvl({ N: 6, C: 4, seed: 3, rounds: 5, layout: ['g g g . g g', 'h u u . u u', '. . . . . .', '. . . . . .', '. . . . . .', '. . . . . .'], goals: [{ type: 'score', n: 1 }] });
+  const s = E.newGame(L);
+  s.grid[3][0].color = s.grid[3][1].color = s.grid[3][2].color = 0;
+  s.grid[3][3].color = 1;
+  E.resolveRound(s); assert.ok(s.won);
+  const f = E.finale(s).events.find(e => e.type === 'finale');
+  // brikkene i finalen var vanlige da de ble valgt (vakter/reisende/paraplyer har id-ene fra rad 0–1)
+  const fixedIds = new Set(E.newGame(L).grid.flat().filter(t => t.guard || t.home || t.umbrella).map(t => t.id));
+  assert.ok(f.specials.every(p => !fixedIds.has(p.tileId)));
 });
 console.log(`\n${passed} ok, ${failed} feil`);
 process.exit(failed ? 1 : 0);

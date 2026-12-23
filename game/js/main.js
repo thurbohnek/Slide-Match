@@ -187,13 +187,19 @@ function startLevel(level) {
   s.board = createBoard(boardEl, {
     audio,
     look: ui.look(),
-    onShift() { if (session === s) ui.updateHud(s.state); },
-    onChange() { if (session === s) { ui.updateHud(s.state); updateCoach(s); } },
-    // låst linje: første gang per bane forklares kassene; tom for skyv: si hva man gjør nå
+    onShift() { if (session === s) { ui.updateHud(s.state); ui.roundSummary?.(null); } },
+    onChange() { if (session === s) { ui.updateHud(s.state); updateCoach(s); armAutoHint(s); } },
+    // låst linje: første gang per bane forklares kassene / vaktene; tom for skyv: si hva man gjør nå
     onRefuse(r) {
       if (session !== s) return;
       const now = performance.now();
-      if (r.locked) { if (!s.lockHinted) { s.lockHinted = true; infoHint(s, 'Crates lock their row and column – match next to a crate to smash it', 4200); } }
+      if (r.locked) {
+        const by = r.by === 'guard' ? 'guard' : 'crate';
+        if (!(s.lockHinted || (s.lockHinted = {}))[by]) {
+          s.lockHinted[by] = true;
+          infoHint(s, by === 'guard' ? 'A guard locks its row – make a match next to the guard to send it away' : 'Crates lock their row and column – match next to a crate to smash it', 4200);
+        }
+      }
       else if (now - (s.noSlideHint || 0) > 4000) { s.noSlideHint = now; hint(s, 'No slides left – tap Done to run the round', 2600, { kind: 'info' }); }
     },
     // HUD-poengene følger avspillingen; runde og skyv står som før runden til den er ferdig spilt av
@@ -216,6 +222,16 @@ function startLevel(level) {
         return;
       }
       if (ev.type === 'specialCreated') { explainSpecial(s, ev.kind); return; }
+      // nye mål følger også avspillingen: malte ruter, hjemkomne reisende, vakter sendt bort
+      if (live && (ev.type === 'paint' || ev.type === 'home' || ev.type === 'guard' || ev.type === 'umbrella')) {
+        if (ev.type === 'paint') for (const [r, c] of ev.cells || []) { if (live.paint && live.paint[r] && !live.paint[r][c]) { live.paint[r][c] = true; live.painted++; } else if (!live.paint) live.painted++; }
+        else if (ev.type === 'home') live.home += (ev.tileIds || []).length;
+        else if (ev.type === 'guard') live.guards += (ev.tileIds || []).length;
+        else live.umbrellas += (ev.tileIds || []).length;
+        hudLive(s);
+        return;
+      }
+      if (ev.type === 'bank') { s.lastBank = ev; return; }
       if (ev.type !== 'score') return;
       if (live) live.score = ev.total;
       hudLive(s, ev.total);
@@ -227,20 +243,68 @@ function startLevel(level) {
   s.board.setState(state);
   ui.updateHud(state, { instant: true });
   updateCoach(s);
+  // hint: 3 per forsøk (level.hints kan overstyre); ui tegner knappen og kaller onHint
+  s.hintsLeft = Math.max(0, (level.hints ?? 3) | 0);
+  try { ui.hintButton?.(s.tutorial ? { hidden: true } : { left: s.hintsLeft, onHint: () => onHint() }); } catch (e) { console.warn(e); }
+  // rundeoppsummeringen forsvinner når spilleren tar i brettet
+  s.board.el.addEventListener('pointerdown', () => { if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} } });
+  armAutoHint(s);
+}
+
+// ---- hint: hånda viser ett godt skyv (engine.hint). Returnerer false når ingen hint ble brukt.
+function onHint(auto = false) {
+  const s = session;
+  if (!s || s.dead || s.running || s.state.over || s.board.busy || s.paused) return false;
+  if (s.tutorial && s.state.round === 1) return false;
+  if (!auto && s.hintsLeft <= 0) { ui.toast?.('No hints left on this level'); return false; }
+  s.board.finishDrag?.();
+  let h = null;
+  try { h = typeof engine.hint === 'function' ? engine.hint(s.state) : null; } catch (e) { console.warn(e); h = null; }
+  if (!h || !s.board.showHint || !s.board.showHint(h)) {
+    if (!auto) ui.toast?.('No good slide right now – try a reshuffle', 2600);
+    return false;
+  }
+  audio.ui?.();
+  if (!auto) { s.hintsLeft--; try { ui.setHints?.(s.hintsLeft); } catch (e) {} }
+  return true;
+}
+// av seg selv: ~12 s uten ett eneste skyv i runden, kapittel 1–3, ikke på opplæringsbaner
+const AUTO_HINT_MS = 12000;
+function armAutoHint(s) {
+  if (!s || s.dead) return;
+  if (s.autoT) { s.autoT.cancel(); s.autoT = null; }
+  const lv = s.level;
+  if (lv.daily || lv.tutorial || !((lv.chapter | 0) >= 1 && (lv.chapter | 0) <= 3)) return;
+  const idle = () => !s.dead && session === s && !s.running && !s.state.over && !s.board.busy && (s.state.undoStack || []).length === 0;
+  if (!idle()) return;
+  s.autoT = later(s, () => {
+    s.autoT = null;
+    if (!idle() || s.board.dragging || s.board.hinting || s.board.picking) return;
+    onHint(true);
+  }, AUTO_HINT_MS);
 }
 
 // Mål-fremdrift følger avspillingen: start fra tilstanden før det som spilles av, tell opp ved hver «remove».
 function trackStart(s, st) {
   const idColor = new Map();
-  for (const row of st.grid) for (const t of row) if (t) idColor.set(t.id, t.color);
-  s.live = { byColor: st.stats.removedByColor.slice(), idColor, score: st.score };
+  // vakter og reisende teller ikke som reddede figurer (de har egne mål)
+  for (const row of st.grid) for (const t of row) if (t && !t.guard && !t.home) idColor.set(t.id, t.color);
+  const S0 = st.stats || {};
+  s.live = { byColor: st.stats.removedByColor.slice(), idColor, score: st.score,
+    painted: S0.painted | 0, home: S0.home | 0, guards: S0.guards | 0, umbrellas: S0.umbrellas | 0,
+    paint: Array.isArray(st.paint) ? st.paint.map(row => row.slice()) : null };
 }
 function hudLive(s, score) {
   const L = s.live, B = s.before; if (!B) return;
-  const fin = s.state.stats.removedByColor;
+  const F = s.state.stats, fin = F.removedByColor;
   const byColor = L ? L.byColor.map((v, i) => Math.min(v, fin[i] ?? v)) : fin;
-  ui.updateHud({ ...s.state, score: score ?? L?.score ?? s.state.score, round: B.round, movesLeft: B.movesLeft, undoStack: [], over: false,
-    stats: { ...s.state.stats, removedByColor: byColor } }, { busy: true });
+  const stats = { ...F, removedByColor: byColor };
+  // nye mål: aldri mer enn motorens sluttverdi
+  if (L) for (const k of ['painted', 'home', 'guards', 'umbrellas']) if (F[k] != null) stats[k] = Math.min(L[k] | 0, F[k]);
+  const fake = { ...s.state, score: score ?? L?.score ?? s.state.score, round: B.round, movesLeft: B.movesLeft, undoStack: [], over: false, stats };
+  if (L && L.paint && Array.isArray(s.state.paint)) fake.paint = L.paint;
+  if (B.bank != null) fake.bank = B.bank;
+  ui.updateHud(fake, { busy: true });
 }
 
 async function runRound() {
@@ -253,6 +317,10 @@ async function runRound() {
   const before = engine.cloneState(state);
   board.coach?.(null); s.coached = false; s.coachKey = null;
   if (s.coachHint) { s.coachHint = false; hint(s, null); }
+  board.hideHint?.();
+  if (s.autoT) { s.autoT.cancel(); s.autoT = null; }
+  if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} }
+  s.lastBank = null;
   board.setInputEnabled(false);
   ui.setBusy(true);
   audio.whoosh?.();
@@ -338,6 +406,14 @@ async function runRound() {
     board.setInputEnabled(true);
     s.running = false;
     updateCoach(s);
+    // rundeoppsummering (ikke når spillet er over – da dekker resultatskjermen)
+    if (!finale && typeof ui.roundSummary === 'function') {
+      try {
+        const sum = typeof engine.summarizeRound === 'function' ? engine.summarizeRound(res, before, state) : null;
+        if (sum) { if (s.lastBank && s.lastBank.n > 0 && sum.banked == null) sum.banked = s.lastBank.n; ui.roundSummary(sum); s.sumShown = true; }
+      } catch (e) { console.warn(e); }
+    }
+    armAutoHint(s);
   }
 }
 const starsOf = st => { try { return engine.starsFor(st); } catch (e) { return 0; } };
@@ -349,6 +425,7 @@ function undoMove() {
   audio.whoosh?.();
   ui.updateHud(s.state);
   updateCoach(s);
+  armAutoHint(s);
 }
 
 // ---- hjelpemidler
@@ -363,6 +440,7 @@ async function playExtra(s, events) {
   ui.updateHud(s.state, { busy: false });
   s.board.setInputEnabled(true);
   s.running = false;
+  armAutoHint(s);
 }
 async function useBooster(kind) {
   const s = session;
@@ -411,6 +489,7 @@ const ui = createUI(root, {
   onUndo: undoMove,
   onBooster: useBooster,
   onLeaveGame: endSession,
+  onHint: () => onHint(false),
   onPause(on) { if (session) setPaused(session, 'menu', !!on); },
   onLook(look) { session?.board?.setLook(look); },
   onMute(m) { audio.setMuted?.(m); },

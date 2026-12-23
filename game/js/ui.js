@@ -31,6 +31,11 @@
 //   showSkip(on, onSkip)     -> «Trykk hvor som helst for å hoppe over» (Festparaden)
 //   deps.onBooster(kind)     -> kalles når en hjelpemiddel-knapp trykkes i spillet
 //   toast(text, ms?)         -> kort melding nederst
+//   roundSummary(sum|null)   -> liten stripe over knappene i ~2,5 s etter en runde (sum = engine.summarizeRound(...),
+//                               valgfritt sum.banked). Tar ikke imot pekeren; all berøring fjerner den. null skjuler.
+//   hintButton({left,onHint}|null) -> vis/skjul lyspære-knappen i HUD-en (vises av seg selv når deps.onHint finnes og
+//                               banen ikke har opplæring). Trykk kaller onHint ?? deps.onHint; returnerer den false,
+//                               trekkes ingen hint. setHints(left) -> sett telleren (da trekker ui ikke selv)
 //   look()                   -> {hood} gjeldende hette (til board.setLook / tileSvg)
 //   data                     -> lagrede data (store-format), current -> navn på aktiv skjerm
 //   reload()                 -> les store på nytt
@@ -149,6 +154,7 @@ export function roundSpeech(state, res, opts = {}) {
 
 // ─────────────────────────────────────────── mål ───────────────────────────────────────────
 export function goalText(g, more = false) {
+  if (g.type === 'paint' && typeof g.n !== 'number') return 'Decorate every square';
   const n = g.n, pl = (one, many) => (n === 1 ? one : many), N = more ? `${fmt(n)} more` : fmt(n);
   switch (g.type) {
     case 'score': return `Get ${N} ${pl('point', 'points')}`;
@@ -158,6 +164,9 @@ export function goalText(g, more = false) {
     case 'special': return `Make ${N} ${pl('special figure', 'special figures')}`;
     case 'wake': return `Wake ${N} ${pl('sleeper', 'sleepers')}`;
     case 'crate': return `Smash ${N} ${pl('crate', 'crates')}`;
+    case 'paint': return `Decorate ${N} ${pl('square', 'squares')}`;
+    case 'home': return `Bring ${N} ${pl('traveller', 'travellers')} home`;
+    case 'guard': return `Send ${N} ${pl('guard', 'guards')} away`;
     default: return `${g.type} ${n}`;
   }
 }
@@ -175,6 +184,12 @@ function goalIcon(g, F) {
     case 'special': return s(`<path d="M12 1.5l2.2 7.1 7.3.3-5.8 4.5 2.1 7.1L12 16.3l-5.8 4.2 2.1-7.1L2.5 8.9l7.3-.3z" fill="#a46cf0"/><circle cx="12" cy="11.5" r="2.4" fill="#fff6c2"/>`);
     case 'wake': return s(`<path d="M4 6h7l-7 8h7M13.5 4h6l-6 7h6" fill="none" stroke="#7a8cff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18" cy="18" r="3.6" fill="#ffc43d"/>`);
     case 'crate': return s(`<rect x="3" y="4" width="18" height="16" rx="2" fill="#c98b4b" stroke="#8a5a2b" stroke-width="1.6"/><path d="M5 17.5L19 6.5" stroke="#8a5a2b" stroke-width="2.4" stroke-linecap="round"/><path d="M3.8 9.3h16.4M3.8 14.7h16.4" stroke="#e2a865" stroke-width="1.2"/>`);
+    // bemalt rute: et lite flislagt teppe med kritt-konfetti
+    case 'paint': return s(`<rect x="3" y="3" width="18" height="18" rx="4.5" fill="#ffd9e4" stroke="#ef476f" stroke-width="1.6"/><path d="M3.8 9.5C8 7 11 12 15 9.6S19.6 7.6 20.4 8.4M3.8 15.6c4-2.4 7 2.4 11-.1s4.6-1.9 5.4-1.1" fill="none" stroke="#ef476f" stroke-width="1.5" stroke-linecap="round" opacity=".7"/><circle cx="7.4" cy="6.4" r="1.3" fill="#3fa7f5"/><circle cx="16.6" cy="12.4" r="1.3" fill="#1fc98e"/><circle cx="9.6" cy="18.4" r="1.3" fill="#ffc43d"/>`);
+    // ballong på snor
+    case 'home': return s(`<path d="M12.6 15.6c-.8 2 1.4 2.8.4 4.6s-1.6 1.6-1.2 2.8" fill="none" stroke="#8a7a90" stroke-width="1.2" stroke-linecap="round"/><ellipse cx="12" cy="8.6" rx="6.4" ry="7.2" fill="#ef476f" stroke="#b02a4e" stroke-width="1.2"/><path d="M10.8 15.4h2.6l-.6 1.4h-1.4z" fill="#b02a4e"/><ellipse cx="9.6" cy="6" rx="1.6" ry="2.4" fill="#fff" opacity=".55" transform="rotate(-20 9.6 6)"/>`);
+    // vaktlue med skygge og merke
+    case 'guard': return s(`<path d="M4 13.6c0-5 3.6-8.4 8-8.4s8 3.4 8 8.4z" fill="#5b6b9e" stroke="#2a3566" stroke-width="1.3" stroke-linejoin="round"/><path d="M2.6 13.4h18.8c.6 0 .9.6.6 1.1-.9 1.6-3 2.7-10 2.7S2.9 16.1 2 14.5c-.3-.5 0-1.1.6-1.1z" fill="#2a3566" stroke="#8fa0d6" stroke-width=".8"/><path d="M12 6.6l1.2 2.3 2.5.3-1.8 1.7.5 2.4L12 12.1l-2.4 1.2.5-2.4-1.8-1.7 2.5-.3z" fill="#ffc43d"/>`);
     default: return s(`<circle cx="12" cy="12" r="8" fill="#f4a72c"/>`);
   }
 }
@@ -206,6 +221,7 @@ const STAR_PATH = 'M12 1.8l3.1 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.6l-6.4 3.6 1.5-7.
 const starSvg = (on, cls = '') => `<svg class="star ${on ? 'on' : ''} ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path class="star-bg" d="${STAR_PATH}"/><path class="star-fg" d="${STAR_PATH}"/></svg>`;
 const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bulb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a6.6 6.6 0 0 0-3.9 11.9c.8.6 1.2 1.4 1.2 2.3v.6h5.4V17c0-.9.4-1.7 1.2-2.3A6.6 6.6 0 0 0 12 2.8z" fill="#ffd34d" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.4 19.4h5.2M10.2 21.6h3.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M10.4 13.6c0-2 .6-3 1.6-3s1.6 1 1.6 3" fill="none" stroke="#b86d00" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="9.6" cy="7.4" rx="1.3" ry="2" fill="#fff" opacity=".7" transform="rotate(30 9.6 7.4)"/></svg>',
   menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
   lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.6" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',
   soundOn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -323,7 +339,9 @@ export function createUI(rootEl, deps = {}) {
     if (gameScope?.data?.hintKind === 'hammer' && /bonk|tap the figure/i.test(String(text))) return;
     // i spillet: over knapperaden, så den ikke dekker Ferdig/Angre
     const dock = gameScope && gameScope.el.querySelector('.dock');
-    toastEl.style.bottom = dock ? Math.max(18, innerHeight - dock.getBoundingClientRect().top + 10) + 'px' : '';
+    const rsum = gameScope?.data?.sumOn ? gameScope.el.querySelector('.round-sum') : null;
+    toastEl.style.bottom = rsum ? Math.max(18, innerHeight - rsum.getBoundingClientRect().top + 8) + 'px'
+      : dock ? Math.max(18, innerHeight - dock.getBoundingClientRect().top + 10) + 'px' : '';
     toastEl.textContent = text; toastEl.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), ms);
   }
@@ -764,6 +782,7 @@ export function createUI(rootEl, deps = {}) {
     const rec = data.levels[level.id];
     const sc = demoScene(level);
     const facts = [`${level.rounds} rounds`, `${level.moves} ${level.moves === 1 ? 'slide' : 'slides'} per round`, `slide up to ${level.maxLen} ${level.maxLen === 1 ? 'step' : 'steps'}`];
+    if (level.bank) facts.push(`unused slides are saved, up to ${level.bank}`);
     const rules = starRules(level);
     const firstIntro = !Object.keys(data.seenIntro || {}).length;
     const parade = !level.daily && !level.noSpecials && (level.chapter === 1 || firstIntro);
@@ -772,7 +791,7 @@ export function createUI(rootEl, deps = {}) {
         ${ch ? `<p class="eyebrow">Chapter ${ch.id} · ${esc(ch.name)}</p>` : ''}
         <h1 class="intro-name">${esc(level.name)}</h1>
         ${level.hard ? `<p class="hard-note">${ICON.crown}<span><b>Challenge level.</b> Extra tough – make every slide count.</span></p>` : ''}
-        <div class="demo ${sc.shift ? 'demo-tall' : ''}" style="--demo-ar:${sc.cols}/${sc.rows + (sc.shift ? .9 : .35)}">
+        <div class="demo ${sc.shift || sc.tall ? 'demo-tall' : ''}" style="--demo-ar:${sc.cols}/${sc.rows + (sc.shift || sc.tall ? .9 : .35)}">
           <svg class="demo-svg" viewBox="0 -35 ${sc.cols * 100} ${sc.rows * 100 + 35}" aria-hidden="true"></svg>
           <p class="demo-label" aria-hidden="true">${esc(sc.label || '')}</p>
         </div>
@@ -780,7 +799,7 @@ export function createUI(rootEl, deps = {}) {
         <h3 class="sub-h">Goals</h3>
         <ul class="goal-list">${(level.goals || []).map(g => `<li>${goalIcon(g, F)}<span>${esc(goalText(g))}</span></li>`).join('')}</ul>
         <p class="facts">${facts.map(esc).join(' · ')}</p>
-        ${parade ? '<p class="facts">Win before the last round and your leftover slides become a Victory Parade with bonus points.</p>' : ''}
+        ${parade && !level.bank ? '<p class="facts">Win before the last round and your leftover slides become a Victory Parade with bonus points.</p>' : ''}
         ${rules ? `<ul class="star-rules" aria-label="How to earn stars">${rules.map((r, i) => `<li>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<span>${esc(r)}</span></li>`).join('')}</ul>`
           : `<div class="thresholds">${(level.stars || []).map((s, i) => `<span>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<b>${i === 0 ? 'Win' : fmt(s)}</b></span>`).join('')}</div>`}
         ${rec?.best ? `<p class="best-line">Your best: <b>${fmt(rec.best)}</b> points</p>` : ''}
@@ -790,7 +809,7 @@ export function createUI(rootEl, deps = {}) {
     $(scope, '[data-act=play]').addEventListener('click', () => {
       data.seenIntro[level.id] = true; persist(); start(level);
     });
-    (sc.shift ? shiftDemoAnim : demoAnim)(scope, $(scope, '.demo-svg'), $(scope, '.demo-label'), sc);
+    (sc.bank ? bankDemoAnim : sc.shift ? shiftDemoAnim : demoAnim)(scope, $(scope, '.demo-svg'), $(scope, '.demo-label'), sc);
     return scope;
   }
 
@@ -825,7 +844,20 @@ export function createUI(rootEl, deps = {}) {
       case 'crate': sc = { ...row(4, [[0, 0, T(b, { crate: true })], [0, 1, T(a)], [0, 2, T(a)]]), walk: [0, 3, T(a)], match: [[0, 1], [0, 2], [0, 3]], crate: [0, 0], label: 'Crate smashed!' }; break;
       case 'door': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], door: true, label: 'In through the door' }; break;
       case 'cascade': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: 'Combo!' }; break;
-      case 'unused': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: '+50 per unused slide' }; break;
+      case 'unused': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: level.bank ? 'Unused slides are saved' : '+50 per unused slide' }; break;
+      // ── pass 2 ──
+      case 'paint': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], paint: true, hold: 5.3, rmT: 4.7, label: 'Decorated!' }; break;
+      case 'umbrella': sc = { ...row(3, [[0, 0, T(a, { umbrella: true })], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], umbrella: [0, 0], hold: 5.3, rmT: 4.6, label: 'Pop! Next time it goes' }; break;
+      case 'guard': sc = { ...row(4, [[0, 0, T(b, { guard: true })], [0, 1, T(a)], [0, 2, T(a)]]), walk: [0, 3, T(a)], match: [[0, 1], [0, 2], [0, 3]], guard: [0, 0], hold: 5.4, rmT: 3.4, label: 'Guard sent away!' }; break;
+      case 'home': sc = { rows: 2, cols: 3, cells: [[0, 1, T(b, { home: true })], [1, 0, T(a)], [1, 1, T(a)]], walk: [1, 2, T(a)], match: [[1, 0], [1, 1], [1, 2]], home: [0, 1], hold: 6.2, rmT: 4.6, tall: true, labelAt: 4.3, label: 'Home safe!' }; break;
+      case 'void': {
+        // 3×4 med et hull i midtraden: raden skyves ett steg, figuren hopper over hullet – og tre like står i kolonne 2
+        const A = 1, B = 3, C = 4;
+        const grid = [[B, C, A, B], [A, null, B, C], [B, B, A, C]];
+        sc = { rows: 3, cols: 4, shift: true, grid, slideRow: 1, voids: [[1, 1]], handX: 250, match: [[0, 2], [1, 2], [2, 2]], label: 'Hopped over the gap!', label0: 'Gaps are skipped' };
+        break;
+      }
+      case 'bank': sc = { rows: 1, cols: 4, bank: true, max: level.bank | 0 || 2, moves: Math.min(4, Math.max(3, level.moves | 0 || 3)), label: 'Saved for the next round!' }; break;
       default: sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: 'Three in a row!' };
     }
     return sc;
@@ -834,8 +866,9 @@ export function createUI(rootEl, deps = {}) {
   // Tidslinje (s): 0–.35 inn · .35–2.0 går inn fra siden · 2.0–2.18 snur seg · 2.2–2.9 tar hender + lys ·
   // 2.9–3.45 jubel · 3.5–4.05 hopper ut / effekt · –5.2 viser resultat · 5.2–5.6 ut. Løkke 5.7 s.
   function demoAnim(scope, svg, label, sc) {
-    const HOLD = (sc.keep || sc.wake || sc.stubborn || sc.crate) ? 5.2 : 4.55, LOOP = HOLD + .5, rm = reduced();
+    const HOLD = sc.hold || ((sc.keep || sc.wake || sc.stubborn || sc.crate) ? 5.2 : 4.55), LOOP = HOLD + .5, rm = reduced();
     const cols = sc.cols, rows = sc.rows;
+    const at = (p, r, c) => p && p[0] === r && p[1] === c;
     const key = (r, c) => r * cols + c;
     const matchSet = new Set(sc.match.map(([r, c]) => key(r, c)));
     let seedBase = 41;
@@ -853,7 +886,7 @@ export function createUI(rootEl, deps = {}) {
     const filterId = 'dglow' + Math.floor(Math.random() * 1e6);
     anim(now => {
       if (now - last < 28) return; last = now;
-      const tt = (now - T0) / 1000, t = rm ? 3.0 : tt % LOOP, tAbs = tt;
+      const tt = (now - T0) / 1000, t = rm ? (sc.rmT ?? 3.0) : tt % LOOP, tAbs = tt;
       const tiles = mkTiles();
       const fade = smooth(seg(t, 0, .35)) * (1 - smooth(seg(t, HOLD, HOLD + .4)));
       // walker
@@ -873,6 +906,8 @@ export function createUI(rootEl, deps = {}) {
       const outK = seg(t, 3.5, 3.95);
       const after = t >= 3.5;
       let back = '', front = '';
+      // pynt: rutene der figurene gikk, blir pyntet (kritt-teppe) – og blir liggende
+      if (sc.paint && t > 3.55) sc.match.forEach(([r, c], i) => { back += paintCell(c * 100, r * 100, seg(t, 3.6 + i * .14, 4.15 + i * .14), i); });
       // lys bak treffet
       if (t >= 2.15 && t < 3.9) {
         const op = smooth(seg(t, 2.15, 2.5)) * (1 - smooth(seg(t, 3.45, 3.85)));
@@ -893,15 +928,40 @@ export function createUI(rootEl, deps = {}) {
         if (!tile) continue;
         const k = key(r, c), inMatch = matchSet.has(k);
         let o = { ...(P[r][c] || {}) };
-        let dy = 0, sc2 = 1, op = 1, extra = '';
+        let dy = 0, dx = 0, sc2 = 1, op = 1, extra = '', walkSide = 0, walkD = 0;
         if (!arrived && !tile.sleep && !tile.crate) { o.lx = 1.7; o.hx = 51.4; }      // ser mot den som kommer
+        if (tile.guard) { o.thumb = null; if (!figHas('guard')) { o.LH = [40, 58]; o.RH = [60, 58]; } }
+        if ((tile.umbrella && !figHas('umbrella')) || (tile.home && !figHas('home'))) { o.RH = [66, 50]; o.thumb = null; }
         if (cheer && inMatch && !tile.stubborn) {
           for (const kk of ['LH', 'RH']) { const p = o[kk]; if (p && (p[0] <= 8 || p[0] >= 92)) o[kk] = [p[0], 14]; else if (!p || p[1] > 40) o[kk] = kk === 'LH' ? [30, 12] : [70, 12]; }
           o.face = 'open'; o.by = (o.by || 0) - 3 - hop; o.LF = [43, 95 - hop]; o.RF = [57, 95 - hop]; o.thumb = null; o.wink = 0;
         }
         if (after) {
           const keep = sc.keep && sc.keep[0] === r && sc.keep[1] === c;
-          if (sc.stubborn && sc.stubborn[0] === r && sc.stubborn[1] === c) {
+          if (at(sc.umbrella, r, c)) {
+            // paraplyen spretter av og flyr – figuren blir stående
+            const k2 = seg(t, 3.5, 3.85);
+            tile = { ...tile, umbrella: false };
+            o = { face: k2 < .6 ? 'open' : 'happy', by: -Math.sin(Math.PI * k2) * 5, lx: 1.4, LH: [37, 74], RH: [63, 74] };
+            extra = umbrellaSvg(0, 1, seg(t, 3.5, 4.4), tile);
+          } else if (at(sc.guard, r, c)) {
+            // vakta snur seg og går ut til venstre
+            const k2 = seg(t, 3.75, 5.0);
+            if (k2 >= 1) continue;
+            if (k2 > 0) { walkSide = -1; walkD = k2 * 150; dx = -k2 * (c * 100 + 140); }
+            else { o.face = 'open'; o.lx = 1.6; }
+          } else if (at(sc.home, r, c)) {
+            // detter ned i bunnraden, vinker – og går ut til høyre, hjem
+            const fall = easeIn(seg(t, 3.95, 4.25)), wave = seg(t, 4.35, 5.0), go = seg(t, 5.05, 6.1);
+            dy = fall * 100;
+            if (go >= 1) continue;
+            if (go > 0) { walkSide = 1; walkD = go * 240; dx = go * ((cols - c) * 100 + 40); }
+            else if (wave > 0) {
+              const w = Math.sin(wave * TAU_ * 2.5);
+              o = { face: 'happy', LH: [37, 74], RH: [74 + w * 6, 14], by: 0, lx: .6 };
+              if (!figHas('home')) o.LH = [34, 50];
+            } else if (fall > 0) { o.face = 'open'; o.LH = [30, 26]; o.RH = [70, 26]; o.shadow = false; }
+          } else if (sc.stubborn && sc.stubborn[0] === r && sc.stubborn[1] === c) {
             tile = { ...tile, stubborn: false };
             const k2 = seg(t, 3.55, 3.85); o = { face: k2 > .5 ? 'happy' : 'smile', by: -Math.sin(Math.PI * k2) * 4, lx: 1.4 };
           } else if (sc.wake && sc.wake[0] === r && sc.wake[1] === c) {
@@ -928,9 +988,14 @@ export function createUI(rootEl, deps = {}) {
           }
         }
         let body;
-        if (isW && t < 2.18) body = F.tileSvg(tile, { ...o, ang: turnAng(-90, 0, seg(t, 2.0, 2.18)) }, tAbs, { look: look() });
+        if (walkSide) body = F.tileSvg(tile, walkPose(walkD, tile.guard ? {} : { face: 'happy' }), tAbs, { side: true, dir: walkSide, look: look() });
+        else if (isW && t < 2.18) body = F.tileSvg(tile, { ...o, ang: turnAng(-90, 0, seg(t, 2.0, 2.18)) }, tAbs, { look: look() });
         else body = F.tileSvg(tile, o, tAbs, { look: look() });
-        const tx = c * 100, ty = r * 100 + dy;
+        // reserve-tegning hvis figures.js ikke kan tegne de nye figurene ennå
+        if (tile.umbrella && !figHas('umbrella')) body += umbrellaSvg(o.by || 0, 0, 0);
+        if (tile.home && !figHas('home')) body = balloonSvg(walkSide ? (walkSide > 0 ? 58 : 42) : 66, walkSide ? 56 : 50 + (o.by || 0), tAbs, walkSide) + body;
+        if (tile.guard && !figHas('guard')) body += capSvg(walkSide ? 0 : o.by || 0, walkSide);
+        const tx = c * 100 + dx, ty = r * 100 + dy;
         front += `<g transform="translate(${tx},${f1(ty)})${sc2 !== 1 ? ` translate(50 96) scale(${f1(sc2 * 100) / 100}) translate(-50 -96)` : ''}" opacity="${f1(op * 100) / 100}">${body}${extra}</g>`;
       }
       // den som går inn
@@ -947,7 +1012,7 @@ export function createUI(rootEl, deps = {}) {
       }
       svg.innerHTML = `<defs><filter id="${filterId}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter></defs>
         <g opacity="${f1(fade * 100) / 100}">${back}${front}${door}</g>`;
-      const showLabel = t > 3.3 && t < HOLD + .05;
+      const showLabel = t > (sc.labelAt ?? 3.3) && t < HOLD + .05;
       if (showLabel !== lastLabel) { lastLabel = showLabel; label.classList.toggle('on', showLabel); }
     }, scope);
   }
@@ -960,9 +1025,16 @@ export function createUI(rootEl, deps = {}) {
     const { rows, cols, grid, slideRow: SR } = sc, W = cols * 100;
     const key = (r, c) => r * cols + c;
     const matchSet = new Set(sc.match.map(([r, c]) => key(r, c)));
-    const shifted = grid.map((row, r) => r === SR ? row.map((_, c) => row[(c - 1 + cols) % cols]) : row.slice());
+    // hull (void): raden er en ring av de virkelige rutene – figurene hopper over hullet
+    const voidSet = new Set((sc.voids || []).map(([r, c]) => key(r, c)));
+    const ring = [...Array(cols).keys()].filter(c => !voidSet.has(key(SR, c))), M = ring.length;
+    const fromCol = {}, toCol = {};          // fromCol[c] = hvor figuren som ender i c kom fra; toCol[c] = hvor figuren i c går
+    ring.forEach((c, j) => { toCol[c] = ring[(j + 1) % M]; fromCol[ring[(j + 1) % M]] = c; });
+    const moveRow = row => row.map((v, c) => fromCol[c] == null ? v : row[fromCol[c]]);
+    const shifted = grid.map((row, r) => r === SR ? moveRow(row) : row.slice());
     const ids = grid.map((row, r) => row.map((_, c) => 61 + key(r, c) * 7));
-    const idsAfter = ids.map((row, r) => r === SR ? row.map((_, c) => row[(c - 1 + cols) % cols]) : row.slice());
+    const idsAfter = ids.map((row, r) => r === SR ? moveRow(row) : row.slice());
+    const HX = sc.handX ?? 150;
     const filterId = 'dglow' + Math.floor(Math.random() * 1e6);
     const T0 = performance.now();
     let last = 0, lastLabel = '';
@@ -979,28 +1051,38 @@ export function createUI(rootEl, deps = {}) {
       const holding = t >= 2.3 && t < 3.5;
       const A = { matched: holding ? matchSet : new Set(), halos: [], joints: [] };
       let P;
-      try { P = F.poses(g, tt, A, g.map((row, r) => row.map((color, c) => ({ color, kind: 'normal', id: gid[r][c] })))); } catch (e) { P = g.map(r => r.map(() => ({}))); }
+      try { P = F.poses(g, tt, A, g.map((row, r) => row.map((color, c) => color == null ? null : ({ color, kind: 'normal', id: gid[r][c] })))); } catch (e) { P = g.map(r => r.map(() => ({}))); }
       const cheer = t >= 3.0 && t < 3.5, hop = Math.sin(Math.PI * seg(t, 3.05, 3.45)) * 7;
       const outK = seg(t, 3.5, 3.95), after = t >= 3.5;
       let back = '', front = '';
+      // rutene (bare når det finnes hull – da må man se hvor hullet er)
+      if (voidSet.size) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        if (voidSet.has(key(r, c))) back += `<rect x="${c * 100 + 14}" y="${r * 100 + 14}" width="72" height="72" rx="18" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="3" stroke-dasharray="7 9"/>`;
+        else back += `<rect x="${c * 100 + 4}" y="${r * 100 + 4}" width="92" height="92" rx="16" fill="#ffffff" opacity=".06"/>`;
+      }
       // raden som dras: lyst spor
       if (t > .8 && t < 2.2) {
         const op = smooth(seg(t, .8, 1.0)) * (1 - smooth(seg(t, 1.9, 2.2)));
-        back += `<rect x="2" y="${SR * 100 + 4}" width="${W - 4}" height="92" rx="20" fill="#fff" opacity="${f1(op * .14 * 100) / 100}"/>`;
+        if (voidSet.size) { for (const c of ring) back += `<rect x="${c * 100 + 2}" y="${SR * 100 + 4}" width="96" height="92" rx="18" fill="#fff" opacity="${f1(op * .14 * 100) / 100}"/>`; }
+        else back += `<rect x="2" y="${SR * 100 + 4}" width="${W - 4}" height="92" rx="20" fill="#fff" opacity="${f1(op * .14 * 100) / 100}"/>`;
       }
       if (t >= 2.25 && t < 3.9) {
         const op = smooth(seg(t, 2.25, 2.6)) * (1 - smooth(seg(t, 3.45, 3.85)));
         for (const [r, c] of sc.match) back += `<rect x="${c * 100 + 8}" y="${r * 100 + 8}" width="84" height="84" rx="30" fill="${COLOR_HEX[g[r][c]]}" opacity="${f1(op * .55 * 10) / 10}" filter="url(#${filterId})"/>`;
       }
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-        const color = g[r][c], tile = { color, kind: 'normal', id: gid[r][c] };
+        const color = g[r][c]; if (color == null) continue;
+        const tile = { color, kind: 'normal', id: gid[r][c] };
         const inMatch = matchSet.has(key(r, c)) && done;
         let o = { ...(P[r][c] || {}) }, dy = 0, op = 1, sc2 = 1;
         let xs = [c * 100];
         if (r === SR && !done) {
-          const x = c * 100 + dragK * 100;
+          let x1 = (toCol[c] ?? c + 1) * 100; if (x1 <= c * 100) x1 += W;
+          const x = lerp(c * 100, x1, dragK);
+          if (x1 - c * 100 > 100) dy = -Math.sin(Math.PI * dragK) * 30;       // hopper over hullet
           xs = x + 100 > W ? [x, x - W] : [x];
           if (t > .85) { o.face = 'open'; o.lx = 1.6; }
+          if (dy < -4) { o.LH = [30, 14]; o.RH = [70, 14]; o.shadow = false; }
         }
         if (cheer && inMatch) { o.LH = [30, 12]; o.RH = [70, 12]; o.face = 'open'; o.by = (o.by || 0) - 3 - hop; o.LF = [43, 95 - hop]; o.RF = [57, 95 - hop]; o.thumb = null; }
         if (after && inMatch) {
@@ -1017,7 +1099,7 @@ export function createUI(rootEl, deps = {}) {
       if (t > .45 && t < 2.4) {
         const inK = easeOut(seg(t, .45, .85)), outK2 = smooth(seg(t, 1.95, 2.35));
         const press = smooth(seg(t, .85, 1.0)) * (1 - smooth(seg(t, 1.9, 2.0)));
-        const hx = 150 + dragK * 100 + outK2 * 30, hy = SR * 100 + 92 + (1 - inK) * 160 + outK2 * 120;
+        const hx = HX + dragK * 100 + outK2 * 30, hy = SR * 100 + 92 + (1 - inK) * 160 + outK2 * 120;
         hnd = `<g opacity="${f1(Math.min(inK, 1 - outK2) * 100) / 100}">${hand(hx, hy, press)}</g>`;
       }
       svg.innerHTML = `<defs><filter id="${filterId}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter></defs>
@@ -1030,6 +1112,63 @@ export function createUI(rootEl, deps = {}) {
       }
     }, scope);
   }
+  // Spare-demo (level.bank): runde 1 bruker ett skyv, de ubrukte hopper ned i sparekrukka; i runde 2 hopper de ut igjen
+  // som grønne ekstra-prikker. Tidslinje (s): 0–2.6 runde 1 · 2.6– runde 2 · 3.3–4.2 sparte skyv kommer ut · –5.6 vises.
+  function bankDemoAnim(scope, svg, label, sc) {
+    const HOLD = 5.6, LOOP = HOLD + .5, rm = reduced();
+    const n = sc.moves, used = 1, store = Math.min(n - used, sc.max);
+    const DX = i => 30 + i * 38, DY = 34, JX = 352, JW = 44;
+    const slot = j => [JX + 12 + (j % 2) * 20, 84 - Math.floor(j / 2) * 18];
+    const T0 = performance.now(), color = 2, seed = 23;
+    let last = 0, lastLabel = false;
+    const dot = (x, y, fill, r = 13, op = 1) => op <= .01 ? '' : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${fill}" opacity="${f1(op * 100) / 100}"/><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="none" stroke="#0003" stroke-width="2.4" stroke-dasharray="0 ${f1(r * 1.6)} ${f1(r * 1.5)} 99" transform="rotate(10 ${f1(x)} ${f1(y)})" opacity="${f1(op * 100) / 100}"/>`;
+    const ring = (x, y, op = 1) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="11.5" fill="none" stroke="#ffffff" stroke-opacity="${f1(.35 * op * 100) / 100}" stroke-width="3"/>`;
+    anim(now => {
+      if (now - last < 28) return; last = now;
+      const tt = (now - T0) / 1000, t = rm ? 4.6 : tt % LOOP;
+      const fade = rm ? 1 : smooth(seg(t, 0, .35)) * (1 - smooth(seg(t, HOLD, HOLD + .4)));
+      const r2 = t >= 2.6;
+      let s = '';
+      // tittel
+      const tOp = r2 ? smooth(seg(t, 2.6, 2.9)) : 1 - smooth(seg(t, 2.35, 2.6));
+      s += `<text x="16" y="-6" font-size="25" font-weight="800" fill="#fff" opacity="${f1(tOp * .85 * 100) / 100}" font-family="Baloo 2,system-ui,sans-serif">${r2 ? 'Next round' : 'This round'}</text>`;
+      // krukka (bak prikkene som ligger i den)
+      s += `<rect x="${JX}" y="30" width="${JW}" height="64" rx="12" fill="#bfe6ff" fill-opacity=".14" stroke="#bfe6ff" stroke-opacity=".7" stroke-width="3"/>
+        <rect x="${JX - 4}" y="22" width="${JW + 8}" height="11" rx="4" fill="#c98b4b" stroke="#8a5a2b" stroke-width="2"/>
+        <path d="M${JX + 8},42v38" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>`;
+      if (!r2) {
+        for (let i = 0; i < n; i++) {
+          if (i < used) {
+            const k = seg(t, .7, 1.0);
+            s += k < 1 ? dot(DX(i), DY, '#f4a72c', 13 * (1 - .2 * Math.sin(Math.PI * k)), 1 - k) + ring(DX(i), DY, k) : ring(DX(i), DY);
+            continue;
+          }
+          const j = i - used, k = easeInOut(seg(t, 1.35 + j * .28, 1.95 + j * .28));
+          if (j >= store) { s += ring(DX(i), DY) + dot(DX(i), DY, '#f4a72c', 13, 1 - seg(t, 1.4, 1.8)); continue; }
+          const [sx, sy] = slot(j), x = lerp(DX(i), sx, k), y = lerp(DY, sy, k) - Math.sin(Math.PI * k) * 46;
+          if (k > 0) s += ring(DX(i), DY, k);
+          s += dot(x, y, k >= 1 ? '#2bb673' : '#f4a72c', 13 - 4 * k);
+        }
+      } else {
+        for (let i = 0; i < n; i++) { const k = easeOut(seg(t, 2.75 + i * .08, 3.05 + i * .08)); if (k > 0) s += dot(DX(i), DY, '#f4a72c', 13 * k); }
+        for (let j = 0; j < store; j++) {
+          const k = easeInOut(seg(t, 3.3 + j * .3, 3.9 + j * .3)), [sx, sy] = slot(j);
+          const x = lerp(sx, DX(n + j), k), y = lerp(sy, DY, k) - Math.sin(Math.PI * k) * 46;
+          s += dot(x, y, '#2bb673', 9 + 4 * k);
+        }
+      }
+      // figuren ved krukka: ser på prikkene, så på krukka – og jubler til slutt
+      const o = idlePose(color, seed, tt);
+      const lookJar = (t > 1.3 && t < 2.6) || (t > 3.25 && t < 3.6);
+      o.lx = lookJar ? 1.8 : -1.6; o.hx = 50 + o.lx;
+      const ch = smooth(seg(t, 4.1, 4.35)) * (1 - smooth(seg(t, HOLD - .2, HOLD + .2)));
+      if (ch > .5) { o.LH = [30, 12]; o.RH = [70, 12]; o.face = 'open'; o.by = -Math.abs(Math.sin(tt * 7)) * 4; o.thumb = null; }
+      s += `<g transform="translate(240,0)">${F.tileSvg({ color, kind: 'normal', id: seed }, o, tt, { look: look() })}</g>`;
+      svg.innerHTML = `<g opacity="${f1(fade * 100) / 100}">${s}</g>`;
+      const showLabel = t > 3.9 && t < HOLD + .05;
+      if (showLabel !== lastLabel) { lastLabel = showLabel; label.classList.toggle('on', showLabel); }
+    }, scope);
+  }
   const sparkle = k => {
     let s = '';
     const e = easeOut(k), op = 1 - easeIn(seg(k, .4, 1));
@@ -1039,6 +1178,48 @@ export function createUI(rootEl, deps = {}) {
     }
     return s;
   };
+  // ── pass 2: de nye figurene i introdemoene ──
+  // Tegner figures.js dem selv (tile.umbrella / tile.guard / tile.home)? Ellers tegner ui en enkel reserve oppå.
+  const figHasCache = {};
+  const figHas = flag => {
+    if (flag in figHasCache) return figHasCache[flag];
+    let r = false;
+    try { const t = { color: 0, kind: 'normal', id: 5 }, L = { look: { hood: 'bear' } }; r = F.tileSvg({ ...t, [flag]: true }, {}, 0, L) !== F.tileSvg(t, {}, 0, L); } catch (e) {}
+    return (figHasCache[flag] = r);
+  };
+  // pyntet rute (kritt-teppe): k 0..1 tegner den fram
+  const PAINT_PAL = [['#ffd9e4', '#ef476f'], ['#d8efff', '#3fa7f5'], ['#fff0c2', '#f4a72c'], ['#d9f7ea', '#1fc98e']];
+  const paintCell = (x, y, k, i) => {
+    if (k <= 0) return '';
+    const e = easeOut(k), [bg, ink] = PAINT_PAL[i % PAINT_PAL.length];
+    const wave = yy => `<path d="M17,${yy} q11,-9 22,0 t22,0 t22,0" pathLength="100" fill="none" stroke="${ink}" stroke-width="5" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="${f1(100 * (1 - e))}" opacity=".7"/>`;
+    const dots = [[25, 20], [75, 22], [50, 52], [26, 84], [74, 82]].map(([cx, cy], j) => `<circle cx="${cx}" cy="${cy}" r="${f1(4.2 * easeOut(seg(k, .3 + j * .1, .7 + j * .06)))}" fill="${COLOR_HEX[(i + j + 1) % 6]}"/>`).join('');
+    return `<g transform="translate(${x},${y})"><rect x="7" y="7" width="86" height="86" rx="22" fill="${bg}" opacity="${f1(Math.min(1, k * 2.5) * .92 * 100) / 100}"/>${wave(38)}${wave(68)}${dots}</g>`;
+  };
+  // paraply over hodet (fly: spretter av og virvler bort, k 0..1)
+  const umbrellaSvg = (by, fly, k, tile) => {
+    let tr = `translate(0,${f1(by)})`, op = 1;
+    if (fly) { if (k <= 0 || k >= 1) return ''; const e = easeOut(k); tr = `translate(${f1(20 * e)},${f1(-70 * e)}) rotate(${f1(160 * e)} 56 -6)`; op = 1 - easeIn(seg(k, .45, 1)); }
+    // figures.js sin egen paraply (samme farge som figuren), hvis den finnes
+    if (fly && tile && typeof F.umbrellaArt === 'function') { try { return `<g transform="${tr}" opacity="${f1(op * 100) / 100}">${F.umbrellaArt(tile.color, tile.id, 0, k * 2)}</g>`; } catch (e) {} }
+    return `<g transform="${tr}" opacity="${f1(op * 100) / 100}">
+      <path d="M70,-6V50q0,6-5,6" fill="none" stroke="#5a3a2a" stroke-width="3" stroke-linecap="round"/>
+      <path d="M20,0Q56,-46 92,0q-9,-7 -18,0q-9,-7 -18,0q-9,-7 -18,0q-9,-7 -18,0z" fill="#ef476f" stroke="#2a1d2e" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M56,-22Q46,-12 38,-1M56,-22Q66,-12 74,-1" fill="none" stroke="#fff" stroke-width="2" opacity=".6"/>
+      <circle cx="56" cy="-23.5" r="2.6" fill="#2a1d2e"/></g>`;
+  };
+  // ballong på snor (fra hånda)
+  const balloonSvg = (hx, hy, t, side) => {
+    const bob = Math.sin(t * 2.3) * 2.4, bx = side ? 50 - side * 16 : 84, byy = -14 + bob;
+    return `<path d="M${f1(hx)},${f1(hy)}Q${f1((hx + bx) / 2 + 6)},${f1((hy + byy) / 2)} ${f1(bx)},${f1(byy + 16)}" fill="none" stroke="#8a7a90" stroke-width="1.6"/>
+      <ellipse cx="${f1(bx)}" cy="${f1(byy)}" rx="12" ry="14.5" fill="#ef476f" stroke="#2a1d2e" stroke-width="2"/>
+      <path d="M${f1(bx - 3)},${f1(byy + 16.4)}h6l-3,-3z" fill="#b02a4e"/>
+      <ellipse cx="${f1(bx - 4)}" cy="${f1(byy - 5)}" rx="3" ry="4.6" fill="#fff" opacity=".55" transform="rotate(-20 ${f1(bx - 4)} ${f1(byy - 5)})"/>`;
+  };
+  // vaktlue
+  const capSvg = (by, side) => `<g transform="translate(${side ? side * 3 : 0},${f1(by)})"><path d="M31,9C31,-6 69,-6 69,9Z" fill="#3b4a8a" stroke="#2a1d2e" stroke-width="2"/>
+      <path d="M${side < 0 ? 18 : 27},9h${side ? 55 : 46}q-2,6 -23,6q-21,0 -23,-6z" fill="#1f2a5a" stroke="#2a1d2e" stroke-width="1.6"/><circle cx="50" cy="2.5" r="3.4" fill="#ffc43d"/></g>`;
+
   const crateBits = k => {
     let s = '';
     const e = easeOut(k), op = 1 - easeIn(k);
@@ -1060,11 +1241,12 @@ export function createUI(rootEl, deps = {}) {
       <header class="hud">
         <button class="icon-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         <div class="hud-title"><small>${level.daily ? 'Daily Puzzle' : `Level ${level.id}`}</small><b>${esc(level.name)}</b></div>
+        <button class="icon-btn hint-btn" data-act="hint" type="button" hidden>${ICON.bulb}<i class="hb-n" aria-hidden="true">0</i></button>
         <div class="hud-stat"><span>Round</span><b data-h="round">1/${level.rounds}</b></div>
         ${scoreGoal ? '' : '<div class="hud-stat score"><span>Score</span><b data-h="score">0</b></div>'}
       </header>
-      <ul class="goalbar" aria-label="Goals">${(level.goals || []).map((g, i) => `<li class="goal ${g.type === 'score' ? 'goal-score' : ''}" data-goal="${i}" title="${esc(goalText(g))}">
-        ${goalIcon(g, F)}<span class="goal-txt"><b data-have ${g.type === 'score' ? 'data-h="score"' : ''}>0</b><small>/${fmt(g.n)}${g.type === 'score' ? ' pts' : ''}</small></span>
+      <ul class="goalbar" aria-label="Goals">${(state?.goals || level.goals || []).map((g, i) => `<li class="goal ${g.type === 'score' ? 'goal-score' : ''}" data-goal="${i}" title="${esc(goalText(g))}">
+        ${goalIcon(g, F)}<span class="goal-txt"><b data-have ${g.type === 'score' ? 'data-h="score"' : ''}>0</b><small data-of>/${typeof g.n === 'number' ? fmt(g.n) : '?'}${g.type === 'score' ? ' pts' : ''}</small></span>
         <span class="goal-bar"><i></i></span><span class="goal-check">${ICON.check}</span></li>`).join('')}</ul>
       <div class="board-area">
         <div class="frame"><div class="board-host"></div>
@@ -1074,12 +1256,13 @@ export function createUI(rootEl, deps = {}) {
       <div class="dock">
         ${boost ? `<div class="boosters" role="group" aria-label="Boosters">${BKINDS.map(k => `<button class="booster" data-b="${k}" title="${esc(BOOST[k].desc || '')}">${ICON[k]}<span class="b-name">${esc(BOOST[k].name)}</span><i class="b-n" data-bn="${k}">0</i></button>`).join('')}</div>` : ''}
         <div class="controls">
-          <div class="moves" aria-live="polite"><b class="moves-n" data-h="left">0 left</b><div class="dots" data-h="dots" role="img"></div></div>
+          <div class="moves" aria-live="polite"><b class="moves-n" data-h="left">0 left</b><div class="dots" data-h="dots" role="img"></div><small class="bank-n" data-h="bank" hidden></small></div>
           <button class="btn" data-act="undo">Undo</button>
           <div class="run-wrap"><button class="btn go" data-act="run">Done – run round</button><span class="done-arrow" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M12 3v14M5.5 11.5L12 18l6.5-6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
         </div>
       </div>
       <div class="skip-hint" aria-live="polite" hidden>Tap anywhere to skip</div>
+      <div class="round-sum" role="status" aria-live="polite" hidden></div>
       <div class="sheet cont-sheet" hidden>
         <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Continue?">
           <h3>Out of rounds</h3>
@@ -1100,7 +1283,8 @@ export function createUI(rootEl, deps = {}) {
         </div>
       </div>`, opts);
     gameScope = scope;
-    scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal };
+    scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal,
+      hints: Math.max(0, (level.hints ?? 3) | 0), hintOn: typeof deps.onHint === 'function' && !level.tutorial, onHint: null };
     wireSound(scope);
     const sheet = $(scope, '.menu-sheet');
     let paused = false;
@@ -1133,13 +1317,19 @@ export function createUI(rootEl, deps = {}) {
     tapAct($(scope, '[data-act=run]'), () => { if (!scope.data.busy) deps.onRun?.(); });
     tapAct($(scope, '[data-act=undo]'), () => { if (!scope.data.busy) deps.onUndo?.(); });
     for (const b of $$(scope, '.booster')) b.addEventListener('click', () => deps.onBooster?.(b.dataset.b));
+    $(scope, '[data-act=hint]').addEventListener('click', () => useHint(scope));
+    { // rundeoppsummeringen: enhver berøring fjerner den – og går videre til brettet (stripen tar ikke imot pekeren)
+      const off = e => { if (scope.data.sumOn && !e.target.closest('.sheet')) roundSummary(null); };
+      scope.el.addEventListener('pointerdown', off, true);
+    }
     $(scope, '.hint-x').addEventListener('click', e => {
       e.stopPropagation();
       const fn = scope.data.hintCancel; hint(null);
       try { fn?.(); } catch (err) { console.error(err); }
     });
-    scope.cleanups.push(() => { clearTimeout(scope.data.hintTimer); if (gameScope === scope) gameScope = null; });
+    scope.cleanups.push(() => { clearTimeout(scope.data.hintTimer); clearTimeout(scope.data.sumTimer); if (gameScope === scope) gameScope = null; });
     paintBoosters();
+    paintHintBtn();
     if (state) updateHud(state, { instant: true });
     return { boardEl: $(scope, '.board-host'), hudEl: $(scope, '.hud'), el: scope.el };
   }
@@ -1178,6 +1368,112 @@ export function createUI(rootEl, deps = {}) {
     return () => { if (d.hintToken === token && gameScope === scope) hint(null); };
   }
 
+  // ── hint-knappen (lyspære i HUD-en) ──
+  // ui.hintButton({left, onHint}) viser den (null/{hidden:true} skjuler), ui.setHints(left) setter telleren.
+  // Trykk: onHint() (den som ble gitt, ellers deps.onHint). Returnerer den false (eller et løfte som gir false),
+  // brukes ingen hint; ellers trekker ui ett fra – med mindre main selv kalte setHints under kallet.
+  function paintHintBtn() {
+    const scope = gameScope; if (!scope) return;
+    const d = scope.data, b = $(scope, '[data-act=hint]'); if (!b) return;
+    const s = d.lastState, n = Math.max(0, d.hints | 0);
+    b.hidden = !d.hintOn;
+    b.querySelector('.hb-n').textContent = n;
+    b.classList.toggle('empty', n <= 0);
+    b.disabled = n <= 0 || !!d.busy || !!s?.over;
+    b.setAttribute('aria-label', n > 0 ? `Hint – show a good slide (${n} left)` : 'No hints left');
+    b.title = n > 0 ? `Hint (${n} left)` : 'No hints left';
+  }
+  function hintButton(o) {
+    const scope = gameScope; if (!scope) return;
+    const d = scope.data;
+    if (o == null || o === false || o.hidden) d.hintOn = false;
+    else {
+      d.hintOn = true;
+      if (o.left != null) d.hints = Math.max(0, o.left | 0);
+      if (typeof o.onHint === 'function') d.onHint = o.onHint;
+    }
+    paintHintBtn();
+  }
+  function setHints(left) {
+    const scope = gameScope; if (!scope) return;
+    scope.data.hints = Math.max(0, left | 0); scope.data.hintsSet = true;
+    paintHintBtn();
+  }
+  function useHint(scope) {
+    const d = scope.data;
+    if (d.busy || d.hints <= 0 || d.lastState?.over) return;
+    const fn = d.onHint || deps.onHint;
+    if (typeof fn !== 'function') return;
+    roundSummary(null);
+    d.hintsSet = false;
+    let r;
+    try { r = fn(); } catch (e) { console.error(e); return; }
+    const settle = v => {
+      if (gameScope !== scope) return;
+      if (v !== false && !d.hintsSet) d.hints = Math.max(0, d.hints - 1);
+      paintHintBtn();
+      const b = $(scope, '[data-act=hint]');
+      if (b && v !== false && !reduced()) { b.classList.remove('used'); void b.offsetWidth; b.classList.add('used'); }
+    };
+    if (r && typeof r.then === 'function') r.then(settle, e => console.error(e)); else settle(r);
+  }
+
+  // ── rundeoppsummering: en liten stripe over knapperaden i ~2,5 s ──
+  // sum = engine.summarizeRound(...) = {matches, bestChain, squares, specials, combos, cascades, points, gains:[{type,color,n}]}
+  // (+ valgfritt banked). Tar ikke imot pekeren; enhver berøring på skjermen fjerner den. roundSummary(null) skjuler.
+  const GAIN_WORD = { rescue: (g, n) => g.color == null ? (n === 1 ? 'figure' : 'figures') : (n === 1 ? COLOR_NAME[g.color] : COLOR_PL[g.color]),
+    paint: () => 'painted', home: () => 'home', guard: (g, n) => n === 1 ? 'guard' : 'guards', wake: () => 'woken',
+    crate: (g, n) => n === 1 ? 'crate' : 'crates', chain: (g, n) => n === 1 ? 'chain' : 'chains', square: (g, n) => n === 1 ? 'square' : 'squares',
+    special: (g, n) => n === 1 ? 'special' : 'specials' };
+  function roundSummary(sum, opts = {}) {
+    const scope = gameScope; if (!scope) return;
+    const d = scope.data, el = $(scope, '.round-sum'); if (!el) return;
+    clearTimeout(d.sumTimer);
+    if (!sum) {
+      if (!d.sumOn) return;
+      d.sumOn = false; el.classList.remove('on');
+      d.sumTimer = setTimeout(() => { if (!d.sumOn) el.hidden = true; }, 260);
+      return;
+    }
+    if (d.lastState?.over && !opts.force) return;          // resultatskjermen dekker den uansett
+    const n = k => Math.max(0, +sum[k] || 0);
+    const gains = (Array.isArray(sum.gains) ? sum.gains : []).filter(g => g && g.type !== 'score' && (+g.n || 0) > 0);
+    const has = t => gains.some(g => g.type === t);
+    const hi = [];
+    const pl = (k, one, many) => `${fmt(n(k))} ${n(k) === 1 ? one : many}`;
+    if (n('matches')) hi.push(pl('matches', 'match', 'matches'));
+    if (n('bestChain') >= 2) hi.push(`chain ×${n('bestChain')}`);
+    if (n('squares') && !has('square')) hi.push(pl('squares', 'square', 'squares'));
+    if (n('specials') && !has('special')) hi.push(pl('specials', 'special', 'specials'));
+    if (n('cascades') >= 2) hi.push(`combo ×${n('cascades')}`);
+    if (n('combos')) hi.push(n('combos') === 1 ? 'super combo!' : `${n('combos')} super combos!`);
+    const banked = sum.banked != null ? n('banked') : (d.level?.bank && d.lastState ? Math.max(0, d.lastState.bank | 0) : 0);
+    const pts = n('points');
+    if (!hi.length && pts && !n('matches')) hi.push('No matches · bonus for unused slides');
+    hi.splice(4);
+    const chips = gains.slice(0, 3).map(g => {
+      const k = Math.round(+g.n), w = (GAIN_WORD[g.type] || (() => g.type))(g, k);
+      return `<span class="rs-gain">${goalIcon(g, F)}<b>+${fmt(k)}</b><span>${esc(w)}</span></span>`;
+    });
+    if (banked) chips.push(`<span class="rs-gain rs-bank"><i class="rs-dot" aria-hidden="true"></i><b>+${banked}</b><span>${banked === 1 ? 'slide' : 'slides'} saved</span></span>`);
+    const empty = !hi.length && !pts && !chips.length;
+    el.classList.toggle('quiet', empty);
+    el.innerHTML = empty
+      ? '<p class="rs-line"><span class="rs-quiet">No matches this round</span></p>'
+      : `${hi.length || pts ? `<p class="rs-line"><span class="rs-hi">${hi.map((h, i) => `${i ? ' <i class="rs-sep" aria-hidden="true">·</i> ' : ''}<span>${esc(h)}</span>`).join('')}</span>${pts ? `<b class="rs-pts">+${fmt(pts)}</b>` : ''}</p>` : ''}
+         ${chips.length ? `<p class="rs-gains">${chips.join('')}</p>` : ''}`;
+    // over knapperaden (og over hjelpemidlene), midt på skjermen
+    const dock = $(scope, '.dock');
+    el.style.bottom = dock ? Math.max(12, innerHeight - dock.getBoundingClientRect().top + 8) + 'px' : '';
+    const wasOff = el.hidden;
+    el.hidden = false;
+    if (wasOff) void el.offsetWidth;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    d.sumOn = true;
+    const ms = opts.ms ?? (empty ? 1800 : 2600);
+    d.sumTimer = setTimeout(() => { if (gameScope === scope) roundSummary(null); }, ms);
+  }
+
   function updateHud(state, opts = {}) {
     const scope = gameScope; if (!scope || !state) return;
     const d = scope.data;
@@ -1198,7 +1494,9 @@ export function createUI(rootEl, deps = {}) {
     }
     // skyv-prikker
     const dots = $(scope, '[data-h=dots]');
-    const totM = (state.moves | 0) + (state.extraMoves | 0);
+    // spare-skyv (level.bank): de sparte skyvene ligger i movesLeft ved rundestart og vises som grønne ekstra-prikker
+    const banked = d.level?.bank ? Math.max(0, state.bank | 0) : 0;
+    const totM = Math.max((state.moves | 0) + (state.extraMoves | 0) + banked, state.over ? 0 : (state.movesLeft | 0) + (state.undoStack?.length | 0));
     const left = state.over ? 0 : clamp(state.movesLeft | 0, 0, totM);     // etter siste runde: ingen «nye» skyv
     dots.classList.toggle('many', totM >= 5); dots.classList.toggle('lots', totM >= 7);
     if (dots.children.length !== totM) dots.innerHTML = Array.from({ length: totM }, (_, i) => i >= state.moves ? '<i class="extra"></i>' : '<i></i>').join('');
@@ -1209,7 +1507,9 @@ export function createUI(rootEl, deps = {}) {
     });
     const lt = $(scope, '[data-h=left]');
     if (lt) { lt.textContent = `${left} left`; lt.classList.toggle('zero', left === 0); }
-    dots.setAttribute('aria-label', `${left} of ${totM} ${totM === 1 ? 'slide' : 'slides'} left`);
+    dots.setAttribute('aria-label', `${left} of ${totM} ${totM === 1 ? 'slide' : 'slides'} left${banked ? `, ${banked} from the bank` : ''}`);
+    const bn = $(scope, '[data-h=bank]');
+    if (bn) { bn.hidden = !banked || !!state.over; bn.textContent = `+${banked} banked`; }
     // mål
     let prog = [];
     try { prog = deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { prog = localGoalProgress(state); }
@@ -1217,6 +1517,7 @@ export function createUI(rootEl, deps = {}) {
     prog.forEach((g, i) => {
       const li = $(scope, `[data-goal="${i}"]`); if (!li) return;
       const have = Math.min(g.have, g.n);
+      if (d.goalT[i]?.n !== g.n) { const of = li.querySelector('[data-of]'); if (of) of.textContent = `/${fmt(g.n)}${g.type === 'score' ? ' pts' : ''}`; li.title = goalText(g); }
       d.goalT[i] = { have, n: g.n, done: !!g.done, type: g.type };
       // figurer som flyr opp til målet: tallet og streken teller opp når de lander (se rescueFly)
       if (opts.instant || !(d.fly[i] > 0)) paintGoal(scope, i, have, opts.instant);
@@ -1309,6 +1610,7 @@ export function createUI(rootEl, deps = {}) {
     und.disabled = !!b || !!s?.over || !(s?.undoStack?.length);
     scope.el.classList.toggle('busy', !!b);
     paintBoosters();
+    paintHintBtn();
   }
   function paintBoosters() {
     const scope = gameScope; if (!scope) return;
@@ -1369,7 +1671,7 @@ export function createUI(rootEl, deps = {}) {
       let have = 0;
       if (g.type === 'score') have = state.score;
       else if (g.type === 'rescue') have = g.color == null ? (st.removedByColor || []).reduce((a, b) => a + b, 0) : (st.removedByColor || [])[g.color] || 0;
-      else have = st[{ chain: 'chains', square: 'squares', special: 'specials', wake: 'woken', crate: 'crates' }[g.type]] || 0;
+      else have = st[{ chain: 'chains', square: 'squares', special: 'specials', wake: 'woken', crate: 'crates', paint: 'painted', home: 'home', guard: 'guards' }[g.type]] || 0;
       return { ...g, have, done: have >= g.n };
     });
   }
@@ -1483,6 +1785,9 @@ export function createUI(rootEl, deps = {}) {
       case 'special': return `${N} special ${pl('figure', 'figures')}`;
       case 'wake': return `${N} ${pl('sleeper', 'sleepers')}`;
       case 'crate': return `${N} ${pl('crate', 'crates')}`;
+      case 'paint': return `${N} decorated ${pl('square', 'squares')}`;
+      case 'home': return `${N} ${pl('traveller', 'travellers')} home`;
+      case 'guard': return `${N} ${pl('guard', 'guards')} sent away`;
       default: return `${N} ${g.type}`;
     }
   }
@@ -2021,6 +2326,7 @@ export function createUI(rootEl, deps = {}) {
     get data() { return data; },
     get current() { return cur?.name || null; },
     boosterCount, spendBooster, setBoosterActive, offerContinue, showSkip, rescueFly, hint,
+    roundSummary, hintButton, setHints,
     destroy() {
       if (cur) for (const f of cur.cleanups.splice(0)) try { f(); } catch (e) {}
       anims.clear(); if (raf) cancelAnimationFrame(raf); raf = 0;

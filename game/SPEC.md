@@ -252,7 +252,7 @@ Må lages første gang i en brukerhandling (`unlock`); lyder før første bruker
 
 ## levels.js – API
 ```js
-export const LEVELS   // 30 baner, i kapitler som introduserer én ting om gangen
+export const LEVELS   // 42 baner (kapittel 1–10), i kapitler som introduserer én ting om gangen
 export function dailyLevel(dateStr)  // 'YYYY-MM-DD' -> level, deterministisk fra dato
 ```
 level = `{ id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, starRounds:[r2,r3], layout?, doors?, hard?,
@@ -305,3 +305,95 @@ blå «Så det der?», lilla «Drømmeaktig…», oransje «Lett match.»). Hapt
 
 Stil: som prototypen (aubergine ramme, honning aksent #f4a72c, Baloo 2, lys/mørk via light-dark). Mobil først (360 px),
 44 px berøringsmål, ingen horisontal scroll. Ingen energitimere, ingen kjøp, ingen lootbokser.
+
+
+## Pass 2 (English): board shapes, new pieces, new goals, slide bank, hint, round summary
+
+### Layout tokens (levels.js → engine.newGame)
+- `#` = **void**: no cell. `state.grid[r][c] === null` and `state.void[r][c] === true` (`state.void` is always an N×N
+  boolean array, all false when unused). `engine.isVoid(state, r, c)`. Voids are never filled, painted or targeted.
+- New mods: `u` **umbrella** (`tile.umbrella = true`), `g` **guard** (`tile.guard = true`), `h` **traveller**
+  (`tile.home = true`). A mod without a digit (`u`, `g`, `h`, also `z`/`s`/`k`) gets a random colour (drawn without
+  creating a starting match). Specials (`B D A C`) still need a digit.
+
+### Rules
+- **Voids / shapes**: a slid line treats its non-void cells as a ring (tiles jump over voids). A line with < 2 cells
+  cannot slide; a slide by a multiple of the ring length is rejected. Door lines work on the same compressed list.
+  Matches and squares never span a void (void = gap in the colour grid). Refill: each hole is filled from the nearest
+  edge counted in non-void cells (tie order top, bottom, left, right); tiles between the hole and the edge move one
+  non-void cell inwards (a `fillStep` move may jump over voids: `from`/`to` need not be adjacent). The spawn's
+  `from` is the cell just beyond the outermost non-void cell in that direction – outside the board, or a void cell
+  inside the board when the shape has a gap there.
+- **Umbrella**: a normal, matchable figure. The first time it would be removed (match, special effect or hammer) only
+  the umbrella pops (`umbrella=false`, event `umbrella`, `stats.umbrellas++`); it is never chosen as the cell for a
+  new special, nor by the finale. Next time it goes normally.
+- **Guard**: never matches (its colour is cosmetic), locks **its row only** (crates lock row+col). Cleared like a
+  crate – a removal next to it (4-neighbour) or a special effect/hammer hitting it – then it walks off: removed from
+  the grid (not counted as rescued), `stats.guards++`, the cell is painted (paint goal) and refilled. Conductor colour
+  areas skip guards and travellers. Refill avoids pushing guards (like crates).
+- **Traveller** (`home`): never matches, is ignored by special effects and cannot be hammered. When the board has
+  settled (no matches) any traveller standing in the **bottom cell of its column** (lowest non-void row) goes home:
+  removed, `stats.home++`, event `home`, then a calm refill and further cascades if any (this repeats until stable).
+  Refill prefers not to push travellers upwards (only as a last resort). `level.travellers = {max, total}`: new
+  travellers arrive with refill spawns landing in the upper half (row < N/2) while fewer than `max` are on the board,
+  until `total` (including the ones in the layout) have appeared (`state.travellers = {max, left}`).
+- **Paint**: when the level has a `paint` goal, `state.paint` is an N×N boolean array (otherwise `null`). Every cell
+  whose figure is removed by a match, special, combo, hammer or a leaving guard gets painted once
+  (`stats.painted` = painted cells). Travellers leaving do not paint.
+- **Slide bank** (`level.bank = max`): at round end unused slides (not counting +1 boosters) go to the bank up to `max`
+  instead of +50 each; the overflow still gives +50. No banking in the last round or when the round wins the level.
+  `state.bank` = banked slides; the next round starts with `movesLeft = moves + bank` (`state.bankStart`). Perfect
+  round counts banked slides as available slides. `extraRound` also adds the bank.
+
+### Goals
+New `goal.type`: `paint` (`n` may be `'all'` = number of non-void cells; resolved in `newGame` and by
+`engine.resolveGoals(level)` for UI that only has the level), `home` (bring n travellers home), `guard` (send n guards
+away), `umbrella` (pop n umbrellas – engine supports it, not used by levels yet). `goalProgress` returns `have` from
+`stats.painted / home / guards / umbrellas`.
+
+### State additions
+`state.void`, `state.hasVoid`, `state.paint` (or null), `state.bank`, `state.bankMax`, `state.bankStart`,
+`state.travellers?` (`{max,left}`), `stats.{painted, home, guards, umbrellas}`; `log[i].banked` and
+`resolveRound().banked` only on bank levels. `cloneState` copies all of these.
+
+### New events (resolveRound, finale, useHammer)
+```js
+{type:'remove', …}                         // unchanged; now followed directly by:
+{type:'paint', cells:[[r,c]…]}             // newly painted cells (only on paint levels)
+{type:'umbrella', tileIds:[…]}             // umbrellas popped (figures stay); after 'stubborn', before 'wake'
+{type:'guard', tileIds:[…], cells:[[r,c]…]} // guards walk away (removed); after 'crate', then 'paint' for their cells
+{type:'home', tileIds:[…], cells:[[r,c]…]}  // travellers leave from the bottom; normal fillStep events follow
+{type:'bank', n, total}                    // round end, before 'roundEnd': n slides banked, total now in the bank
+```
+Order inside a step: cascade, match, remove(+paint), activate/combo, remove(+paint)…, stubborn, umbrella, wake,
+crate, guard(+paint), specialCreated, score, fillStep…; `home` comes when the board is stable, before its fillSteps.
+
+### New engine exports
+```js
+export function isVoid(state, r, c)
+export function lineLength(state, axis, idx)      // non-void cells in the line (ring size)
+export function resolveGoals(level)               // goals with paint n:'all' resolved
+export function hint(state)                       // -> null | {axis, idx, steps, gains:[{type,color,n}], points, delta, goalScore}
+export function summarizeRound(res, before, after) // -> {matches, bestChain, squares, specials, combos, cascades, points, gains}
+```
+- `hint`: best single legal slide on top of the slides already made this round (respects movesLeft, maxLen, locks,
+  voids, doors), simulated through the whole round; ranked by help to unmet goals (same score as `nearMiss`: per goal
+  the fraction of what was missing), then match points. `points` = round match points with that slide, `delta` = vs.
+  pressing Done now. `null` if no slides are left, the game is over, or nothing beats Done. Deterministic; ~5 ms
+  typical, < 30 ms worst case on 7×7/8×8.
+- `summarizeRound`: `matches` = match groups, `bestChain` (≥1), `squares` = groups with a square, `specials` created,
+  `combos`, `cascades` (highest cascade level), `points` = `res.roundPoints`, `gains` = progress (capped at n) for goals
+  that were not done before the round.
+- Boosters: hammer returns null on void/empty/traveller; on a guard it sends it away, on an umbrella pops it. Shuffle
+  never moves crates, guards or travellers and never touches voids. The finale never picks guards, travellers or
+  umbrella figures.
+
+### Content (levels 31–42) and calibration
+New level fields: `bank?` (max banked slides), `travellers?: {max, total}`; new `teach` values `'paint' | 'home' |
+'umbrella' | 'bank' | 'void' | 'guard'`. `CHAPTERS` has ids 9 and 10.
+Chapter 9 "Out and About": 31 Chalk the Square (paint), 32 Balloon Day (home), 33 Rainy Day (umbrella), 34 Piggy Bank
+(bank), 35 Picnic (mix), 36 Parade Route (mix, hard). Chapter 10 "Odd Shapes": 37 The Ring (void), 38 Plus Sign
+(void), 39 On Guard (guard), 40 Hourglass (void), 41 Crossroads (mix), 42 Grand Tour (mix, hard).
+The verify bots understand the new pieces: umbrellas count as "not removed" (but as umbrella progress), guards like
+crates, paint = unpainted cells covered by visible matches (the last cells weigh more), travellers = already at the
+bottom (large value) plus a small value for being 1–2 slides from home (down, or up and around the ring).

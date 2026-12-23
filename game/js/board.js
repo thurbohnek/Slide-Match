@@ -21,7 +21,7 @@
 //   partikler og tekst sakker ned sammen. Dra bruker alltid sanntid.
 
 import { canShift, shiftPreview, applyShift, undo as engineUndo, analyze, peekIncoming } from './engine.js';
-import { COLS, tileSvg, poses as figPoses, DECO, propSvg } from './figures.js';
+import { COLS, tileSvg, poses as figPoses, DECO, propSvg, umbrellaArt } from './figures.js';
 import { createLife, IDLE_NAMES } from './life.js';
 
 // ───────────────────────── konstanter og hjelpere ─────────────────────────
@@ -215,7 +215,27 @@ ${twKeyframes()}
 .sb-banner.sb-top{top:8px}.sb-banner.sb-bot{bottom:8px}
 .sb-banner.sb-on{opacity:1;transform:translate(-50%,0)}
 .sb-banner b{color:#b25d00}
-@media(prefers-reduced-motion:reduce){.sb-halo{animation:none;opacity:.65}.sb-banner,.sb-chain,.sb-cbadge,.sb-padlock{transition:opacity .15s}.sb-marks.sb-play .sb-link,.sb-marks.sb-play .sb-spark{animation:none}.sb-hammer{animation:none}
+.sb-bal{position:absolute;width:30%;height:62%;left:calc(var(--bx) * 1% - 15%);top:calc(var(--by) * 1% - 60%);transform-origin:50% 96.8%;
+  animation:sb-bal 2.9s ease-in-out infinite alternate}
+.sb-bal>svg{display:block;width:100%;height:100%;overflow:visible;animation:sb-bob 1.7s ease-in-out infinite alternate}
+@keyframes sb-bal{from{transform:rotate(-6deg)}to{transform:rotate(5deg)}}
+@keyframes sb-bob{from{transform:translateY(0)}to{transform:translateY(-3.5%)}}
+/* tomme ruter (#): brettets bunn og lys er skåret bort, rammen synes gjennom */
+.sb-board.sb-voids{background:transparent}
+.sb-voids .sb-bg{background:var(--well,#2b1b31)}
+.sb-voids .sb-bg,.sb-voids .sb-amb{-webkit-mask:var(--sb-mask) 0 0/100% 100% no-repeat;mask:var(--sb-mask) 0 0/100% 100% no-repeat}
+.sb-voids .sb-hl,.sb-voids .sb-lockov,.sb-voids .sb-cband{-webkit-mask-image:var(--sb-mask);mask-image:var(--sb-mask);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+  -webkit-mask-size:var(--mw,100%) var(--mh,100%);mask-size:var(--mw,100%) var(--mh,100%);-webkit-mask-position:var(--mx,0) var(--my,0);mask-position:var(--mx,0) var(--my,0)}
+/* malte ruter (pynt under figurene): kritt som tegnes opp */
+.sb-paint{position:absolute;inset:0;pointer-events:none}
+.sb-pc{position:absolute;width:calc(100% / var(--sb-n));height:calc(100% / var(--sb-n))}
+.sb-pc>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sb-pc.sb-pnew>svg{animation:sb-pin .5s cubic-bezier(.2,.9,.3,1.2) both}
+.sb-pc.sb-pnew .sb-ch{stroke-dasharray:1 1;animation:sb-chalk .62s ease-out both}
+.sb-pc.sb-pnew .sb-ch2{stroke-dasharray:1 1;animation:sb-chalk .5s .22s ease-out both}
+@keyframes sb-pin{from{transform:scale(.55) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes sb-chalk{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.sb-halo{animation:none;opacity:.65}.sb-bal,.sb-bal>svg,.sb-pc.sb-pnew>svg,.sb-pc.sb-pnew .sb-ch,.sb-pc.sb-pnew .sb-ch2{animation:none}.sb-banner,.sb-chain,.sb-cbadge,.sb-padlock{transition:opacity .15s}.sb-marks.sb-play .sb-link,.sb-marks.sb-play .sb-spark{animation:none}.sb-hammer{animation:none}
   .sb-br>.sb-hi{animation:none}.sb-amb{display:none}
   .sb-z,.sb-tw,.sb-rain,.sb-cl,.sb-cl>i,.sb-ring{animation-play-state:paused}}
 `;
@@ -254,7 +274,8 @@ export function createBoard(rootEl, opts = {}) {
   const chainL = document.createElement('div'); chainL.className = 'sb-chainl';
   const lockOv = document.createElement('div'); lockOv.className = 'sb-lockov';
   const coachL = document.createElement('div'); coachL.className = 'sb-coachl';
-  stage.append(bg, amb, hl, hints, ropes, glowL, chainL, pickHl, tilesL, marks, lockOv, coachL);
+  const paintL = document.createElement('div'); paintL.className = 'sb-paint';
+  stage.append(bg, amb, paintL, hl, hints, ropes, glowL, chainL, pickHl, tilesL, marks, lockOv, coachL);
   boardEl.appendChild(stage); wrap.appendChild(boardEl); rootEl.appendChild(wrap);
   const banner = document.createElement('div'); banner.className = 'sb-banner sb-top'; banner.setAttribute('aria-live', 'polite');
   wrap.appendChild(banner);
@@ -288,6 +309,61 @@ export function createBoard(rootEl, opts = {}) {
   function hushGags(ms = 3000) { life.gagAbort(T); life.defer(T, ms); }
 
   const DUR = ms => (reduced ? ms * 0.55 : ms);
+
+  // ─────────── tomme ruter (#) ───────────
+  // En linje med tomme ruter skyves som en ring over de ikke-tomme rutene: figurene hopper over hullet.
+  const isVoid = (r, c) => !!(S && S.void && S.void[r] && S.void[r][c]);
+  function anyVoid() { if (!S || !S.void) return false; for (const row of S.void) if (row && row.some(Boolean)) return true; return false; }
+  // plassene (indekser langs linja) som ikke er tomme
+  function ringOf(axis, idx) {
+    const out = [];
+    for (let i = 0; i < N; i++) if (!(axis === 'row' ? isVoid(idx, i) : isVoid(i, idx))) out.push(i);
+    return out;
+  }
+  // ring-koordinat u (0..M) -> plass langs linja (ring[0] .. ring[0]+N; over N = på vei rundt kanten) og hopp over hull
+  function ringPhys(ring, u) {
+    const M = ring.length; if (!M) return { p: u, lift: 0 };
+    const k = Math.floor(u), f = u - k;
+    const a = ring[mod(k, M)] + N * Math.floor(k / M), b = ring[mod(k + 1, M)] + N * Math.floor((k + 1) / M);
+    const gap = b - a;
+    return { p: a + gap * f, lift: gap > 1.01 ? Math.sin(Math.PI * f) * Math.min(.42, .14 + .2 * (gap - 1)) : 0 };
+  }
+  // masken (tomme ruter skåret bort) på et lag som bare dekker én linje
+  function maskLine(el, axis, idx) {
+    if (!boardEl.classList.contains('sb-voids')) return;
+    const row = axis === 'row', pos = N > 1 ? (idx / (N - 1) * 100).toFixed(3) + '%' : '0';
+    el.style.setProperty('--mw', row ? '100%' : (N * 100) + '%'); el.style.setProperty('--mh', row ? (N * 100) + '%' : '100%');
+    el.style.setProperty('--mx', row ? '0' : pos); el.style.setProperty('--my', row ? pos : '0');
+  }
+
+  // ─────────── malte ruter (mål «paint») ───────────
+  const paintEls = new Map();              // r*N+c -> element
+  const PAINT_COLS = ['#ffd36e', '#8fe3c8', '#ff9ec7', '#9fd0ff', '#c9a3ff', '#ffb38a'];
+  function paintSvg(r, c) {
+    const h = ((r * 7 + c * 13) * 2654435761 >>> 0), col = PAINT_COLS[h % PAINT_COLS.length], col2 = PAINT_COLS[(h >>> 8) % PAINT_COLS.length], m = (h >>> 4) % 4;
+    // motiv i hjørnene: stjerne, hjerte, blomst, sikksakk (kritt)
+    const motif = (x, y, s2) => m === 0 ? `<path class="sb-ch2" pathLength="1" d="M${x},${y - 6 * s2}l${1.8 * s2},${4.2 * s2}l${4.4 * s2},.4l${-3.4 * s2},${2.9 * s2}l${1 * s2},${4.4 * s2}l${-3.8 * s2},${-2.4 * s2}l${-3.8 * s2},${2.4 * s2}l${1 * s2},${-4.4 * s2}l${-3.4 * s2},${-2.9 * s2}l${4.4 * s2},-.4z" fill="none" stroke="${col2}" stroke-width="2.2" stroke-linejoin="round"/>`
+      : m === 1 ? `<path class="sb-ch2" pathLength="1" d="M${x},${y + 4 * s2}c${-6 * s2},${-4 * s2} ${-5 * s2},${-9 * s2} ${-1.8 * s2},${-8.6 * s2}c${1 * s2},0 ${1.6 * s2},${1 * s2} ${1.8 * s2},${1.8 * s2}c${.2 * s2},${-.8 * s2} ${.8 * s2},${-1.8 * s2} ${1.8 * s2},${-1.8 * s2}c${3.2 * s2},${-.4 * s2} ${4.2 * s2},${4.6 * s2} ${-1.8 * s2},${8.6 * s2}z" fill="none" stroke="${col2}" stroke-width="2.2" stroke-linejoin="round"/>`
+      : m === 2 ? `<g class="sb-ch2" fill="none" stroke="${col2}" stroke-width="2"><circle class="sb-ch2" pathLength="1" cx="${x}" cy="${y}" r="${2 * s2}"/><path class="sb-ch2" pathLength="1" d="M${x},${y - 3 * s2}v${-3 * s2}M${x},${y + 3 * s2}v${3 * s2}M${x - 3 * s2},${y}h${-3 * s2}M${x + 3 * s2},${y}h${3 * s2}" stroke-linecap="round"/></g>`
+      : `<path class="sb-ch2" pathLength="1" d="M${x - 6 * s2},${y + 2 * s2}l${3 * s2},${-4 * s2}l${3 * s2},${4 * s2}l${3 * s2},${-4 * s2}l${3 * s2},${4 * s2}" fill="none" stroke="${col2}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    return `<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="5" y="5" width="90" height="90" rx="16" fill="${col}" fill-opacity=".2"/>` +
+      `<rect class="sb-ch" pathLength="1" x="9" y="9" width="82" height="82" rx="13" fill="none" stroke="${col}" stroke-opacity=".85" stroke-width="2.6" stroke-dasharray="${m % 2 ? '7 5' : '1 0'}" stroke-linecap="round"/>` +
+      motif(20, 21, .9) + motif(80, 80, .9) + `<path class="sb-ch" pathLength="1" d="M14,86q8,-6 14,0t14,0" fill="none" stroke="#fffaf0" stroke-opacity=".5" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+  }
+  function addPaint(r, c, anim2) {
+    const k = r * N + c; if (paintEls.has(k) || r < 0 || c < 0 || r >= N || c >= N) return;
+    const el = document.createElement('div'); el.className = 'sb-pc' + (anim2 && !reduced ? ' sb-pnew' : '');
+    el.style.left = (c / N * 100).toFixed(4) + '%'; el.style.top = (r / N * 100).toFixed(4) + '%';
+    if (anim2 && !reduced) el.style.animationDelay = '0s';
+    el.innerHTML = paintSvg(r, c);
+    paintL.appendChild(el); paintEls.set(k, el);
+  }
+  // malingen følger motorens state.paint (ikke under avspilling: da kommer den med «paint»-hendelsene)
+  function syncPaint() {
+    const P2 = S && S.paint;
+    for (const [k, el] of paintEls) { const r = Math.floor(k / N), c = k % N; if (!P2 || !P2[r] || !P2[r][c]) { el.remove(); paintEls.delete(k); } }
+    if (P2) for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (P2[r] && P2[r][c]) addPaint(r, c, false);
+  }
 
   // ─────────── klokke og ventetid ───────────
   // tempo: lange kaskader (5+) spilles gradvis raskere, så en runde aldri drar ut (alt beholder sin rekkefølge og form)
@@ -376,8 +452,8 @@ export function createBoard(rootEl, opts = {}) {
   const withOv = (p, extra) => (extra ? { ...p, ov: p.ov + extra } : p);
   // pynt (z z z, sky, glitter, sirkusring) som HTML-elementer med CSS-animasjon; bygges bare når settet endres
   function setDeco(h, deco, seedId) {
-    const z = deco && deco.zzz, cl = deco && deco.cloud, gl = deco && deco.glitter, rg = deco && deco.ring;
-    const key = (z ? 'z' : '') + (cl ? 'c' : '') + (gl ? 'g' : '') + (rg ? 'r' : '');
+    const z = deco && deco.zzz, cl = deco && deco.cloud, gl = deco && deco.glitter, rg = deco && deco.ring, bl = deco && deco.balloon;
+    const key = (z ? 'z' : '') + (cl ? 'c' : '') + (gl ? 'g' : '') + (rg ? 'r' : '') + (bl ? 'b' + bl[2] : '');
     if (key !== h.dk) {
       h.dk = key;
       const ph = ((seedId * 7919) % 1000) / 1000;
@@ -385,10 +461,12 @@ export function createBoard(rootEl, opts = {}) {
       if (z) for (let i = 0; i < 3; i++) f += `<div class="sb-z" style="animation-delay:${(-(i / 3 + ph) * 2.381).toFixed(2)}s">${DECO.z}</div>`;
       if (cl) f += `<div class="sb-cl" style="animation-delay:${(-ph * 3.49).toFixed(2)}s"><i style="animation-delay:${(-ph * 1.7).toFixed(2)}s">${DECO.cloud}<span class="sb-rain" style="animation-delay:${(-ph * 1.857).toFixed(2)}s">${DECO.rain}</span></i></div>`;
       if (gl) GLIT.forEach(([dx, dy], i) => { f += `<div class="sb-tw" style="--x:${50 + dx};--y:${50 + dy};animation-delay:${(-(i * 2.3 + seedId % 7) / 3.1).toFixed(2)}s">${DECO.twinkle(i % 2 ? '#fff3b0' : '#ffffff')}</div>`; });
+      if (bl && DECO.balloon) f += `<div class="sb-bal" style="animation-delay:${(-ph * 2.9).toFixed(2)}s">${DECO.balloon(bl[2])}</div>`;
       h.df.innerHTML = f;
       h.db.innerHTML = rg ? `<div class="sb-ring">${DECO.ring}</div>` : '';
-      h.zx = h.zy = h.gy = h.rx = h.ry = null;
+      h.zx = h.zy = h.gy = h.rx = h.ry = h.bx = h.by = null;
     }
+    if (bl && (Math.abs(bl[0] - (h.bx ?? -99)) > .3 || Math.abs(bl[1] - (h.by ?? -99)) > .3)) { h.bx = bl[0]; h.by = bl[1]; h.df.style.setProperty('--bx', bl[0].toFixed(1)); h.df.style.setProperty('--by', bl[1].toFixed(1)); }
     if (z && (z[0] !== h.zx || Math.abs(z[1] - h.zy) > .6)) { h.zx = z[0]; h.zy = z[1]; h.df.style.setProperty('--zx', z[0]); h.df.style.setProperty('--zy', z[1].toFixed(1)); }
     if (gl && Math.abs(gl[1] - 50 - (h.gy ?? 0)) > .05) { h.gy = gl[1] - 50; h.df.style.transform = h.gy ? `translateY(${h.gy.toFixed(1)}%)` : ''; }
     if (rg && (Math.abs(rg[0] - (h.rx ?? -1)) > .05 || Math.abs(rg[1] - (h.ry ?? -1)) > .05)) { h.rx = rg[0]; h.ry = rg[1]; const e = h.db.firstChild; if (e) { e.style.setProperty('--x', rg[0].toFixed(1)); e.style.setProperty('--y', rg[1].toFixed(1)); } }
@@ -538,6 +616,25 @@ export function createBoard(rootEl, opts = {}) {
       s += `<rect x="${c * U + 6}" y="0" width="${U - 12}" height="${Wd}" rx="14" fill="${HONEY}" fill-opacity=".055"/>`;
       s += door(c * U + 50, 0, 90) + door(c * U + 50, Wd, -90);
     }
+    // tomme ruter: masken skjærer dem bort (rammen synes gjennom); en mørk kant langs hullet gir dybde
+    const hasV = anyVoid();
+    boardEl.classList.toggle('sb-voids', hasV);
+    if (hasV) {
+      let m = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wd} ${Wd}" preserveAspectRatio="none"><g fill="#fff">`;
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+        if (isVoid(r, c)) continue;
+        m += `<rect x="${c * U}" y="${r * U}" width="${U}" height="${U}" rx="16"/>`;
+        // sammenhengende kant mellom naboruter (rundingen bare der omrisset svinger)
+        if (c + 1 < N && !isVoid(r, c + 1)) m += `<rect x="${c * U + U - 20}" y="${r * U}" width="40" height="${U}"/>`;
+        if (r + 1 < N && !isVoid(r + 1, c)) m += `<rect x="${c * U}" y="${r * U + U - 20}" width="${U}" height="40"/>`;
+        for (const [dr, dc, x1, y1, x2, y2] of [[-1, 0, 0, 0, U, 0], [1, 0, 0, U, U, U], [0, -1, 0, 0, 0, U], [0, 1, U, 0, U, U]]) {
+          const rr = r + dr, cc = c + dc;
+          if (rr >= 0 && cc >= 0 && rr < N && cc < N && isVoid(rr, cc)) s += `<path d="M${c * U + x1},${r * U + y1}L${c * U + x2},${r * U + y2}" stroke="#000" stroke-opacity=".38" stroke-width="10"/>`;
+        }
+      }
+      m += '</g></svg>';
+      boardEl.style.setProperty('--sb-mask', `url("data:image/svg+xml,${encodeURIComponent(m)}")`);
+    } else boardEl.style.removeProperty('--sb-mask');
     s += '</svg>';
     bg.innerHTML = s;
   }
@@ -551,6 +648,7 @@ export function createBoard(rootEl, opts = {}) {
       N = state.N;
       for (const sp of [...sprites.values()]) killSprite(sp);
       ropeEls.forEach(e => e && e.remove()); ropeEls.length = 0;
+      for (const el of paintEls.values()) el.remove(); paintEls.clear();
     }
     cancelDrag(true);
     prevView = view && view.length === N ? view : null;
@@ -568,6 +666,8 @@ export function createBoard(rootEl, opts = {}) {
       if (!sameN || o.fresh) life.reset(T);
     }
     buildBg();
+    syncPaint();
+    if (coach && coach.hint) setCoach(null);
     updateHints();
     redrawAll();
     kick();
@@ -591,6 +691,19 @@ export function createBoard(rootEl, opts = {}) {
       if (fresh || !o) { items.push({ sp, r, c, fresh: true }); continue; }
       let dc = c - o[1], dr = r - o[0];
       if (!dr && !dc) { sp.x = c; sp.y = r; continue; }
+      // linje med tomme ruter: figuren går langs ringen (hopper over hullene)
+      if ((dr === 0 || dc === 0) && anyVoid()) {
+        const axis = dr === 0 ? 'row' : 'col', line = axis === 'row' ? r : c, ring = ringOf(axis, line);
+        if (ring.length < N) {
+          const a = ring.indexOf(axis === 'row' ? o[1] : o[0]), b = ring.indexOf(axis === 'row' ? c : r), M = ring.length;
+          if (a >= 0 && b >= 0) {
+            let delta = b - a; if (Math.abs(delta) > M / 2) delta -= Math.sign(delta) * M;
+            if (!mv) mv = { dr: axis === 'col' ? Math.sign(delta) : 0, dc: axis === 'row' ? Math.sign(delta) : 0 };
+            items.push({ sp, r, c, ringGo: { ring, a, delta, axis, line } });
+            continue;
+          }
+        }
+      }
       const wrapC = Math.abs(dc) > N / 2, wrapR = Math.abs(dr) > N / 2;
       if (wrapC) dc -= Math.sign(dc) * N; if (wrapR) dr -= Math.sign(dr) * N;
       if (!mv) mv = { dr, dc };
@@ -620,7 +733,23 @@ export function createBoard(rootEl, opts = {}) {
         return [svgOf(s.tile, blendPose(base, climbPose(ph, up), w))];
       }, { ownGhost: true, kill: !!o2.kill, then: s => { if (s.ghost) { s.ghost.el.remove(); s.ghost = null; } } });
     };
+    const goRing = (sp, g) => {
+      const { ring, a, delta, axis, line } = g, M = ring.length, dist = Math.abs(delta), dir = Math.sign(delta), row = axis === 'row';
+      const D = row ? 200 + 115 * dist : 300 + 135 * dist;
+      if (!sp.ghost) addGhost(sp);
+      const p0 = sp.gOut || null;
+      anim(sp, D, (k, s) => {
+        const e = smooth(k), { p, lift } = ringPhys(ring, mod(a + delta * e, M));
+        if (row) { s.x = p; s.y = line - lift; } else { s.x = line; s.y = p; }
+        if (s.ghost) { const g2 = s.ghost, q = p > N - 1 ? p - N : -10; if (row) { g2.x = q; g2.y = line - lift; } else { g2.x = line; g2.y = q; } }
+        const ph = e * dist * Math.PI * 3;
+        if (row) return [svgOf(s.tile, walkPose(ph), 1, dir), dir < 0 ? 'L' : 'R'];
+        const w = smooth(Math.min(k / .34, (1 - k) / .34, 1));
+        return [svgOf(s.tile, blendPose(k < .5 && p0 ? p0 : idlePose(s), climbPose(ph, dir < 0), w))];
+      }, { ownGhost: true, then: s => { if (s.ghost) { s.ghost.el.remove(); s.ghost = null; } } });
+    };
     for (const it of items) {
+      if (it.ringGo) { goRing(it.sp, it.ringGo); continue; }
       if (it.fresh) {
         const m = mv || { dr: 0, dc: 0 };
         if (!m.dr && !m.dc) { it.sp.x = it.c; it.sp.y = it.r; it.sp.op = 0; anim(it.sp, 220, (k, s) => { s.op = smooth(k); s.x = it.c; s.y = it.r; return null; }); continue; }
@@ -798,7 +927,7 @@ export function createBoard(rootEl, opts = {}) {
   const q1 = v => (v == null ? '' : Math.round(v * 10));
   const qp = p => (p ? q1(p[0]) + ',' + q1(p[1]) : '');
   function poseKey(t, o) {
-    return `${t.color}${t.kind || ''}${t.sleep ? 's' : ''}${t.crate ? 'k' : ''}${t.stubborn ? 'b' : ''}|${qp(o.LH)}|${qp(o.RH)}|${qp(o.LF)}|${qp(o.RF)}|${q1(o.by)}|${q1(o.hx)}|${q1(o.lx)}|${q1(o.ly)}|${o.face || ''}|${o.blink ? 1 : 0}${o.wink ? 1 : 0}${o.thumb || ''}${o.straight ? 1 : 0}|${q1(o.tilt)}|${q1(o.lean)}|${o.rot ? q1(o.rot[0]) : ''}|${o.shadow === false ? 'n' : q1(o.shadowK)}|${q1(o.mouth)}|${q1(o.nod)}|${q1(o.cby)}|${o.vsign || ''}${o.hoodDown > .01 ? q1(o.hoodDown) : ''}${o.startle > .005 ? 's' + q1(o.startle) : ''}|${o.back || ''}${o.pouch ? 'p' : ''}${o.fr || ''}${o.watch || ''}${o.gum > .3 ? q1(o.gum) : ''}${o.elb != null && o.elb !== 1 ? 'e' + q1(o.elb) : ''}${o.ang ? 'a' + (((Math.round(o.ang / 22.5) % 16) + 16) % 16) + 'w' + Math.round(o.swing || 0) : ''}`;
+    return `${t.color}${t.kind || ''}${t.sleep ? 's' : ''}${t.crate ? 'k' : ''}${t.stubborn ? 'b' : ''}${t.umbrella ? 'u' : ''}${t.guard ? 'g' : ''}${t.home ? 'h' : ''}${o.whistle > .5 ? 'W' : ''}${o.umbSpin ? 'U' + Math.round(o.umbSpin * 40) : ''}|${qp(o.LH)}|${qp(o.RH)}|${qp(o.LF)}|${qp(o.RF)}|${q1(o.by)}|${q1(o.hx)}|${q1(o.lx)}|${q1(o.ly)}|${o.face || ''}|${o.blink ? 1 : 0}${o.wink ? 1 : 0}${o.thumb || ''}${o.straight ? 1 : 0}|${q1(o.tilt)}|${q1(o.lean)}|${o.rot ? q1(o.rot[0]) : ''}|${o.shadow === false ? 'n' : q1(o.shadowK)}|${q1(o.mouth)}|${q1(o.nod)}|${q1(o.cby)}|${o.vsign || ''}${o.hoodDown > .01 ? q1(o.hoodDown) : ''}${o.startle > .005 ? 's' + q1(o.startle) : ''}|${o.back || ''}${o.pouch ? 'p' : ''}${o.fr || ''}${o.watch || ''}${o.gum > .3 ? q1(o.gum) : ''}${o.elb != null && o.elb !== 1 ? 'e' + q1(o.elb) : ''}${o.ang ? 'a' + (((Math.round(o.ang / 22.5) % 16) + 16) % 16) + 'w' + Math.round(o.swing || 0) : ''}`;
   }
   function computePoses() {
     let grid = view, cells = cellOf, A = null;
@@ -892,7 +1021,7 @@ export function createBoard(rootEl, opts = {}) {
         if (sp.anim || sp.dying || (drag && drag.lineIds && drag.lineIds.has(sp.id))) continue;
         const rc = poseCell.get(sp.id), o = rc && P && P[rc[0]] ? P[rc[0]][rc[1]] : null; if (!o) continue;
         const t = sp.tile;
-        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, free: !!o.free });
+        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!o.free });
       }
       const pk = life.pick(T, cands, { noGag: !!(drag || picking || !inputOn), lite: strained, ptr: hover && T - hover.t < 6000 ? [hover.x, hover.y] : null });
       if (pk && pk.gag) gagVer = viewVer;
@@ -926,6 +1055,7 @@ export function createBoard(rootEl, opts = {}) {
     reactEager(sp, o, dt);
     const hv = hover && T - hover.t < 6000 && !hushNow ? [hover.x - rc[1] - .5, hover.y - rc[0] - .5] : null;
     const le = life.apply(sp.id, o, T, { color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, free, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate,
+      guard: !!t.guard, home: !!t.home, umb: !!t.umbrella,
       blinkOnly: reduced, reduced, hush: hushNow, ptr: hv, lite: strained, lean: free && !t.sleep && !t.crate, sway: !!o.sway });
     setProps(sp, le.props);
     if (le.zd) sp.z = 10 + sp.y * 2 + le.zd;           // gag: den som strekker seg over i naboruta tegnes over (eller bak) naboen
@@ -1113,6 +1243,8 @@ export function createBoard(rootEl, opts = {}) {
     if (e.button != null && e.button > 0) return;
     const { r, c, cs } = cellAt(e);
     if (r < 0 || c < 0 || r >= N || c >= N) return;
+    if (coach && coach.hint) setCoach(null);            // hint-hånda forsvinner når spilleren tar i brettet
+    if (isVoid(r, c)) return;                            // tom rute: ingenting å ta tak i
     try { boardEl.setPointerCapture(e.pointerId); } catch (err) {}
     drag = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, r, c, cs, axis: null, dead: false, steps: 0, raw: 0, off: 0, dir: 0, lastMove: 0, near: true, clasp: null };
     boardEl.classList.add('sb-dragging');
@@ -1130,11 +1262,12 @@ export function createBoard(rootEl, opts = {}) {
     if (!drag.axis) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
       const axis = Math.abs(dx) > Math.abs(dy) ? 'row' : 'col', idx = axis === 'row' ? drag.r : drag.c;
+      if (ringOf(axis, idx).length < 2) { drag.dead = true; return; }      // linja er (nesten) bare hull
       if (!canShift(S, axis, idx)) { refuse(axis, idx); drag.dead = true; return; }
       drag.x0 += Math.sign(dx) * (axis === 'row' ? 6 : 0); drag.y0 += Math.sign(dy) * (axis === 'col' ? 6 : 0);
       startLine(axis, idx);
     }
-    const L = Math.min(S.maxLen || 1, N), raw = (drag.axis === 'row' ? e.clientX - drag.x0 : e.clientY - drag.y0) / drag.cs;
+    const L = Math.min(S.maxLen || 1, drag.M || N), raw = (drag.axis === 'row' ? e.clientX - drag.x0 : e.clientY - drag.y0) / drag.cs;
     const cl = clamp(raw, -L, L), over = raw - cl;
     const prev = drag.off;
     drag.raw = cl;
@@ -1178,8 +1311,11 @@ export function createBoard(rootEl, opts = {}) {
     freezeBreath();   // først, mens stilen ennå er ren
     const d = drag; d.axis = axis; d.idx = idx;
     d.door = axis === 'row' ? S.doors?.rows?.has(idx) : S.doors?.cols?.has(idx);
-    d.tiles = Array.from({ length: N }, (_, i) => (axis === 'row' ? view[idx][i] : view[i][idx]));
-    d.sprites = d.tiles.map(t => sprites.get(t.id));
+    // ringen: plassene i linja som ikke er tomme (uten hull: 0..N-1, som før)
+    d.ring = ringOf(axis, idx); d.M = d.ring.length;
+    d.tiles = d.ring.map(i => (axis === 'row' ? view[idx][i] : view[i][idx])).filter(Boolean);
+    if (d.tiles.length !== d.M) { d.ring = d.tiles.map(t => (axis === 'row' ? cellOf.get(t.id)[1] : cellOf.get(t.id)[0])); d.M = d.ring.length; }
+    d.sprites = d.tiles.map(t => sprites.get(t.id) || makeSprite(t));
     d.lineIds = new Set(d.tiles.map(t => t.id));
     for (const sp of d.sprites) { sp.anim = null; if (sp.ghost) { sp.ghost.el.remove(); sp.ghost = null; } if (!d.door) addGhost(sp); }
     for (const sp of d.sprites) { sp.el.classList.add('sb-dr'); if (sp.ghost) sp.ghost.el.classList.add('sb-dr'); }
@@ -1190,7 +1326,7 @@ export function createBoard(rootEl, opts = {}) {
     } else d.incoming = [];
     hl.style.width = axis === 'row' ? '100%' : (100 / N) + '%'; hl.style.height = axis === 'row' ? (100 / N) + '%' : '100%';
     hl.style.transform = axis === 'row' ? `translateY(${idx * 100}%)` : `translateX(${idx * 100}%)`;
-    hl.classList.remove('sb-lock'); hl.style.opacity = 1;
+    hl.classList.remove('sb-lock'); hl.style.opacity = 1; maskLine(hl, axis, idx);
     setPreview(0);
   }
   function setPreview(steps) {
@@ -1222,6 +1358,7 @@ export function createBoard(rootEl, opts = {}) {
       lockOv.innerHTML = `<div class="sb-padlock" style="${row ? 'left:' + (.5 / N * 100).toFixed(3) + '%;top:50%' : 'left:50%;top:' + (.5 / N * 100).toFixed(3) + '%'}">${PADLOCK}</div>` +
         `<div class="sb-padlock" style="${row ? 'left:' + ((N - .5) / N * 100).toFixed(3) + '%;top:50%' : 'left:50%;top:' + ((N - .5) / N * 100).toFixed(3) + '%'}">${PADLOCK}</div>`;
     }
+    maskLine(lockOv, axis, idx);
     lockOv.classList.remove('sb-out');
     if (!lockOv.classList.contains('sb-on')) { void getComputedStyle(lockOv).opacity; lockOv.classList.add('sb-on'); }
     clearTimeout(lockT);
@@ -1233,7 +1370,10 @@ export function createBoard(rootEl, opts = {}) {
     try { navigator.vibrate && navigator.vibrate(locked ? [12, 40, 12] : 8); } catch (e) {}
     hl.style.width = axis === 'row' ? '100%' : (100 / N) + '%'; hl.style.height = axis === 'row' ? (100 / N) + '%' : '100%';
     hl.style.transform = axis === 'row' ? `translateY(${idx * 100}%)` : `translateX(${idx * 100}%)`;
-    hl.classList.toggle('sb-lock', false); hl.style.opacity = locked ? 0 : 1;
+    hl.classList.toggle('sb-lock', false); hl.style.opacity = locked ? 0 : 1; maskLine(hl, axis, idx);
+    // hva låser: kasse (rad og kolonne) eller vakt (bare raden)
+    let by = null;
+    for (let i = 0; i < N; i++) { const t = axis === 'row' ? view[idx][i] : view[i][idx]; if (t && t.crate) { by = 'crate'; break; } if (t && t.guard && axis === 'row') by = 'guard'; }
     if (locked) showLock(axis, idx);
     else setTimeout(() => { if (!drag || drag.dead) { hl.style.opacity = 0; } }, 260);
     const amp = locked ? .06 : .04;
@@ -1241,6 +1381,17 @@ export function createBoard(rootEl, opts = {}) {
       const t = axis === 'row' ? view[idx][i] : view[i][idx]; if (!t) continue;
       const sp = sprites.get(t.id); if (!sp || (sp.anim && !sp.anim.refuse)) continue;
       const r0 = axis === 'row' ? idx : i, c0 = axis === 'row' ? i : idx;
+      if (locked && t.guard && axis === 'row') {
+        // vakta som låser raden: blåser i fløyta og rister på hodet
+        anim(sp, 760, (k, s, local) => {
+          const e = envl(k, .1, .4), w = Math.sin(local / 1000 * TAU * 4.2) * e;
+          s.x = c0; s.y = r0 - Math.abs(Math.sin(local / 1000 * TAU * 2.1)) * .03 * e;
+          const o = idlePose(s); o.whistle = e > .3 ? 1 : 0; o.hx = (o.hx ?? 50) + w * 2.4; o.tilt = (o.tilt || 0) + w * 3; o.face = 'stubborn';
+          return [svgOf(s.tile, o)];
+        });
+        sp.anim.refuse = true;
+        continue;
+      }
       if (locked && t.crate) {
         // kassen som låser: vrikker fra side til side rundt foten og hopper litt (myk konvolutt, ingen rykk)
         anim(sp, 760, (k, s, local) => {
@@ -1264,7 +1415,8 @@ export function createBoard(rootEl, opts = {}) {
       });
       sp.anim.refuse = true;
     }
-    try { onRefuse && onRefuse({ locked, axis, idx }); } catch (e) { console.warn(e); }
+    if (locked && by === 'guard') A_().whistle?.();
+    try { onRefuse && onRefuse({ locked, axis, idx, by }); } catch (e) { console.warn(e); }
   }
   // posisjoner og poser for linja under dra (hver frame)
   function stepDrag(now) {
@@ -1297,7 +1449,7 @@ export function createBoard(rootEl, opts = {}) {
     const fade = p => clamp01(1 - Math.max(0, -p, p - (N - 1)) / 0.95);
     const mw = smooth(d.mw);                      // myk start og stopp på klatrebevegelsen
     const draw = (sp, i) => {
-      sp.rot = 0; sp.sc = 1; sp.z = 200;
+      sp.rot = 0; sp.sc = 1 + (sp.hopS || 0); sp.z = 200;
       if (sp.prs) setProps(sp, null);
       draw0(sp, i);
       // husk posen som ble tegnet forfra, så overgangen etter slipp kan gli (hopp-vernet)
@@ -1319,10 +1471,13 @@ export function createBoard(rootEl, opts = {}) {
       }
     };
     d.sprites.forEach((sp, i) => {
-      if (d.door) { const p = i + d.off; place(sp, p); sp.op = fade(p); }
+      sp.hopS = 0;
+      if (d.door) { const p = d.ring[i] + d.off; place(sp, p); sp.op = fade(p); }
       else {
-        const p = mod(i + d.off, N); place(sp, p); sp.op = 1;
-        if (sp.ghost) { if (d.axis === 'row') { sp.ghost.x = p - N; sp.ghost.y = d.idx; } else { sp.ghost.x = d.idx; sp.ghost.y = p - N; } }
+        // ringen: figurene hopper over tomme ruter (en liten bue), og går rundt kanten som før
+        const { p, lift } = ringPhys(d.ring, mod(i + d.off, d.M)); place(sp, p); sp.op = 1;
+        if (lift) { if (d.axis === 'row') sp.y -= lift; else sp.hopS = lift * .3; }
+        if (sp.ghost) { if (d.axis === 'row') { sp.ghost.x = p - N; sp.ghost.y = d.idx - lift; } else { sp.ghost.x = d.idx; sp.ghost.y = p - N; } }
       }
       draw(sp, i);
     });
@@ -2040,6 +2195,118 @@ export function createBoard(rootEl, opts = {}) {
     return `<g opacity="${op}">${pl(51, 15.6, 0)}${pl(67, 14.6, 1)}${pl(82, 15, 2)}</g>`;
   }
 
+  // ── nye hendelser: paraply, vakt, maling, hjem, bank ──
+  // en figur som skal bli stående, men har mistet spriten sin (f.eks. tatt med av en spesial): lages på nytt
+  function liveSprite(t, r, c) {
+    let sp = sprites.get(t.id);
+    if (!sp) { sp = makeSprite(t); sp.x = c; sp.y = r; }
+    if (sp.dying) { sp.dying = false; sp.anim = null; sp.op = 1; }
+    sp.tile = t;
+    return sp;
+  }
+  // paraplyen spretter: den flyr opp og snurrer av gårde, figuren skvetter og ser etter den
+  async function playUmbrella(ev) {
+    let n = 0;
+    for (const id of ev.tileIds || []) {
+      const rc = cellOf.get(id); if (!rc) continue; const [r, c] = rc, t = view[r][c]; if (!t) continue;
+      const sp = liveSprite(t, r, c);
+      t.umbrella = false; sp.tile = t;
+      const art = umbrellaArt(t.color, t.id, 0, 0), sg = (t.id % 2) ? 1 : -1;
+      FX.burst(c + .5, r + .05, COLS[t.color], { n: 7, radius: 20, power: .8 });
+      n++;
+      anim(sp, 640, (k, s, local) => {
+        s.x = c; s.y = r - Math.sin(Math.PI * clamp01(local / 260)) * .08;
+        const o = idlePose(s), by = o.by || 0, e = smooth(local / 320);
+        o.RH = lerpP([67, 44 + by], o.RH || DEF_RH(by), e);
+        o.ly = -1.8 * (1 - smooth((local - 420) / 200)); o.lx = sg * 1.2 * smooth(local / 300);
+        if (local < 460) o.face = 'open';
+        const q = clamp01(local / 600), op = 1 - smooth((q - .4) / .6);
+        const ov = op > .02 ? `<g opacity="${op.toFixed(3)}" transform="translate(${(sg * 46 * outQ(q)).toFixed(1)},${(-70 * outQ(q)).toFixed(1)}) rotate(${(sg * 160 * q).toFixed(1)} 52 6)">${art}</g>` : '';
+        return [withOv(svgOf(s.tile, o), ov)];
+      });
+    }
+    if (n) A_().umbrella?.();
+    await wait(n ? 240 : 0);
+  }
+  // vakta er sendt bort: honnør, så går den ut til nærmeste side og forsvinner
+  async function playGuard(ev) {
+    let n = 0;
+    (ev.tileIds || []).forEach((id, j) => {
+      const rc = cellOf.get(id); if (!rc) return; const [r, c] = rc, t = view[r][c]; if (!t || t.id !== id) return;
+      view[r][c] = null;
+      const sp = sprites.get(id); if (!sp) return;
+      n++;
+      const dir = c + .5 < N / 2 ? -1 : 1, dist = dir < 0 ? c + 1.1 : N - c + .1;
+      const SAL = 460, WALK = 230 * dist, delay = j * 120;
+      sp.dying = true;
+      if (j < 2 && (ev.tileIds || []).length <= 2) later(DUR(delay + 60), () => FX.bubble(c + .5, r + .06, ['Carry on!', 'Off duty!', 'As you were!'][id % 3], 1100));
+      anim(sp, SAL + WALK, (k, s, local) => {
+        s.z = 260; s.y = r;
+        if (local < SAL) {
+          s.x = c;
+          const u = local / SAL, e = envl(u, .25, .3);
+          const o = { face: 'happy', blink: 0, RH: lerpP(DEF_RH(0), [61, 20], e), LH: [41, 72], straight: false, fr: e > .5 ? 'R' : null };
+          return [svgOf(s.tile, o, 0, 1, true)];
+        }
+        const q = (local - SAL) / WALK;
+        s.x = c + dir * dist * q;
+        s.op = clamp01(dir < 0 ? (s.x + 1) / .8 : (N - s.x) / .8);
+        return [svgOf(s.tile, walkPose(q * dist * Math.PI * 2.2), 1, dir), dir < 0 ? 'L' : 'R'];
+      }, { delay, kill: true });
+    });
+    reindex();
+    if (n) { A_().whistle?.(); try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} }
+    await wait(n ? 360 : 0);
+  }
+  // ruter som blir malt: kritt-pynt tegnes opp under figurene
+  async function playPaint(ev) {
+    const cells = ev.cells || [];
+    cells.forEach(([r, c], i) => { if (!reduced && cells.length > 1) later(DUR(i * 35), () => addPaint(r, c, true), true); else addPaint(r, c, true); });
+    if (cells.length) A_().chalk?.(cells.length);
+    await wait(cells.length ? 60 : 0);
+  }
+  // reisende i nederste rad: vinker, går ut nederst på brettet og er hjemme
+  async function playHome(ev) {
+    let maxT = 0, n = 0;
+    (ev.tileIds || []).forEach((id, j) => {
+      const rc = cellOf.get(id) || (ev.cells && ev.cells[j]); if (!rc) return; const [r, c] = rc, t = view[r] && view[r][c];
+      if (t && t.id === id) view[r][c] = null;
+      const sp = sprites.get(id); if (!sp) return;
+      n++;
+      const WAVE = 560, WALK = 700, delay = j * 110, dist = N - r + .15;
+      sp.dying = true;
+      later(DUR(delay + 120), () => { FX.sparkle(c + .5, r + .2, ['#fff6c2', HONEY], 8, { power: .6 }); if (j < 3) FX.float(c + .5, r + .15, 'Home!'); });
+      anim(sp, WAVE + WALK, (k, s, local) => {
+        s.z = 270; s.x = c;
+        if (local < WAVE) {
+          s.y = r;
+          const u = local / WAVE, e = envl(u, .22, .25), sw = Math.sin(local / 1000 * TAU * 3.4);
+          const o = { face: 'happy', blink: 0, LH: lerpP(DEF_LH(0), [23 + sw * 4, 16], e), straight: false, ly: .6 };
+          return [svgOf(s.tile, o)];
+        }
+        // går ned og ut av brettet, mot spilleren
+        const q = (local - WAVE) / WALK, ph = q * TAU * 2.4;
+        s.y = r + dist * smooth(q) * .3 + dist * q * .7;
+        s.op = 1 - smooth((s.y - (N - 1) - .25) / .7);
+        s.sc = 1 + .08 * q;
+        return [svgOf(s.tile, { face: 'happy', LF: [44, 95 - Math.max(0, Math.sin(ph)) * 4.5], RF: [56, 95 - Math.max(0, -Math.sin(ph)) * 4.5], by: -Math.abs(Math.sin(ph)) * 1.4, LH: [34 + Math.sin(ph) * 3, 70], shadow: true })];
+      }, { delay, kill: true });
+      maxT = Math.max(maxT, delay + WAVE + WALK);
+    });
+    reindex();
+    if (n) A_().home?.(n);
+    await wait(n ? Math.max(0, maxT - 180) : 0);
+  }
+  // ubrukte skyv går i banken (i stedet for bonuspoeng)
+  async function playBank(ev) {
+    if (!(ev.n > 0)) return;
+    const w = N / 2;
+    FX.float(w, N * .5, `+${ev.n}<small>${ev.n === 1 ? 'slide' : 'slides'} banked${ev.total > ev.n ? ` · ${ev.total} in the bank` : ''}</small>`);
+    FX.sparkle(w, N * .55, ['#8ff0b0', '#fff6c2'], 10 + 4 * ev.n, { power: .7 });
+    A_().bank?.(ev.n);
+    await wait(320);
+  }
+
   // påfyll: én rute per steg. Gå inn fra siden, hopp opp nedenfra, skli ned i tau ovenfra.
   async function playFill(ev, prevIds, nextIds) {
     const byId = new Map(); for (const row of view) for (const t of row) if (t) byId.set(t.id, t);
@@ -2058,18 +2325,20 @@ export function createBoard(rootEl, opts = {}) {
       const ease = wasMoving && willMove ? (k => k) : wasMoving ? easeEnd : willMove ? easeStart : smooth;
       const [r0, c0] = it.from, [r1, c1] = it.to, dx = c1 - c0, dy = r1 - r0;
       const walk0 = sp.walk || 0;
+      const over = Math.abs(dx) + Math.abs(dy) > 1.01;       // over en tom rute: et lite hopp
       anim(sp, STEP_MS, (k, s) => {
         const e = ease(k);
-        s.x = c0 + dx * e; s.y = r0 + dy * e; s.z = 0; s.rot = 0; s.sc = 1; s.op = 1;
+        s.x = c0 + dx * e; s.y = r0 + dy * e; s.z = over ? 120 : 0; s.rot = 0; s.sc = 1; s.op = 1;
         if (dx) {
           s.walk = walk0 + e; s.rope = -1;
+          if (over) s.y -= Math.sin(Math.PI * k) * .3;
           const ph = s.walk * Math.PI * 2;
           return [svgOf(s.tile, walkPose(ph), 1, dx), dx < 0 ? 'L' : 'R'];
         }
         if (dy < 0) {                    // hopper opp
           s.rope = -1;
           const hop = Math.sin(Math.PI * k);
-          s.y -= hop * .16;
+          s.y -= hop * (over ? .3 : .16);
           const crouch = !wasMoving && k < .25 ? Math.sin(Math.PI * k / .25) * 2.6 : !willMove && k > .8 ? (k - .8) / .2 * 3 : 0;   // sats: ned og opp igjen, ingen rykk
           return [svgOf(s.tile, { LH: [31, 10], RH: [69, 10], straight: true, LF: [46, 95], RF: [54, 95], by: crouch - hop * 2, face: 'open', ly: -1.6, shadow: false })];
         }
@@ -2152,6 +2421,7 @@ export function createBoard(rootEl, opts = {}) {
     if (busy) await idlePromise;
     let release; idlePromise = new Promise(r => (release = r));
     cancelDrag(true);
+    if (coach && coach.hint) setCoach(null);
     hushGags(4000);
     busy = true; boardEl.classList.add('sb-busy');
     reduced = reducedMotion();
@@ -2197,6 +2467,11 @@ export function createBoard(rootEl, opts = {}) {
           case 'stubborn': await playStubborn(ev); break;
           case 'wake': await playWake(ev); break;
           case 'crate': await playCrate(ev); break;
+          case 'umbrella': await playUmbrella(ev); break;
+          case 'guard': await playGuard(ev); break;
+          case 'paint': await playPaint(ev); break;
+          case 'home': await playHome(ev); break;
+          case 'bank': await playBank(ev); break;
           case 'specialCreated': await playSpecialCreated(ev); break;
           case 'fillStep': {
             if (!fillStarted) {
@@ -2242,13 +2517,16 @@ export function createBoard(rootEl, opts = {}) {
     let same = true;
     for (let r = 0; r < N && same; r++) for (let c = 0; c < N; c++) {
       const a = view[r] && view[r][c], b = nv[r][c];
-      if ((a && a.id) !== (b && b.id) || (a && b && (a.kind !== b.kind || !!a.sleep !== !!b.sleep || !!a.crate !== !!b.crate || !!a.stubborn !== !!b.stubborn || a.color !== b.color))) { same = false; break; }
+      if ((a && a.id) !== (b && b.id) || (a && b && (a.kind !== b.kind || !!a.sleep !== !!b.sleep || !!a.crate !== !!b.crate || !!a.stubborn !== !!b.stubborn || a.color !== b.color ||
+        !!a.umbrella !== !!b.umbrella || !!a.guard !== !!b.guard || !!a.home !== !!b.home))) { same = false; break; }
+      if (b && (!sprites.get(b.id) || sprites.get(b.id).dying)) { same = false; break; }
     }
     if (!same) { setState(state, { force: true }); return; }
     view = nv; reindex();
     for (const row of view) for (const t of row) if (t) { const sp = sprites.get(t.id); if (sp) sp.tile = t; }
     for (const sp of [...sprites.values()]) if (!cellOf.has(sp.id) && !sp.anim) killSprite(sp);
     buildBg();
+    syncPaint();
     updateHints();
   }
 
@@ -2344,11 +2622,15 @@ export function createBoard(rootEl, opts = {}) {
     const ghost = document.createElement('div'); ghost.className = 'sb-cghost';
     const door = row ? S.doors?.rows?.has(c.idx) : S.doors?.cols?.has(c.idx);
     const dimmed = [];
+    // linje med tomme ruter: hver kopi plasseres for seg langs ringen (hopper over hullene)
+    const ring = ringOf(c.axis, c.idx), useRing = !door && ring.length < N, items = [];
+    if (useRing) maskLine(band, c.axis, c.idx);
     line.forEach((t, i) => {
       if (!t) return;
       const sp = sprites.get(t.id); if (!sp) return;
       dimmed.push(sp);
-      for (const k of door ? [0] : [-N, 0, N]) {
+      const ri = ring.indexOf(i);
+      for (const k of door ? [0] : useRing ? [0, -N] : [-N, 0, N]) {
         const el = sp.el.cloneNode(true);
         for (const g of el.querySelectorAll('svg > g')) if (g.style.display === 'none') g.remove();
         el.style.opacity = ''; el.style.zIndex = '';
@@ -2356,11 +2638,12 @@ export function createBoard(rootEl, opts = {}) {
         el.style.transform = `translate(${x * 100}%,${y * 100}%)`;
         el.classList.remove('sb-br', 'sb-deep', 'sb-dr');
         ghost.appendChild(el);
+        if (useRing) items.push({ el, ri, k, tf: '' });
       }
     });
     coachL.append(band, halo, ghost);
     c.dimmed = dimmed;
-    return { band, halo, ghost, row, last: {} };
+    return { band, halo, ghost, row, last: {}, ring: useRing ? ring : null, items };
   }
   const outCubic = k => 1 - Math.pow(1 - clamp01(k), 3);
   const inOutCubic = k => (k = clamp01(k), k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
@@ -2388,16 +2671,28 @@ export function createBoard(rootEl, opts = {}) {
   function applyGhost(c, P, vis) {
     const g = c.g; if (!g) return;
     const k = P.off;
-    const tf = g.row ? `translateX(${(k / N * 100).toFixed(3)}%)` : `translateY(${(k / N * 100).toFixed(3)}%)`;
-    if (g.last.tf !== tf) { g.last.tf = tf; g.ghost.style.transform = tf; }
+    if (g.ring) {
+      const M = g.ring.length;
+      for (const it of g.items) {
+        const { p, lift } = ringPhys(g.ring, mod(it.ri + k, M)), q = p + it.k;
+        const x = g.row ? q : c.idx, y = g.row ? c.idx - lift : q;
+        const tf = `translate(${(x * 100).toFixed(2)}%,${(y * 100).toFixed(2)}%)`;
+        if (it.tf !== tf) { it.tf = tf; it.el.style.transform = tf; }
+      }
+    } else {
+      const tf = g.row ? `translateX(${(k / N * 100).toFixed(3)}%)` : `translateY(${(k / N * 100).toFixed(3)}%)`;
+      if (g.last.tf !== tf) { g.last.tf = tf; g.ghost.style.transform = tf; }
+    }
     setOp(g.ghost, 'g', P.gh * .85 * vis, g); setOp(g.halo, 'h', P.halo * vis, g); setOp(g.band, 'b', P.band * .9 * vis, g);
     const dim = 1 - .62 * P.dim * vis;
     if (c.dimmed) for (const sp of c.dimmed) sp.dim = dim;
   }
   function coachLine(c) {
     const W = boardEl.clientWidth || 300, cs = W / N, row = c.axis === 'row', s = c.steps || 1;
-    // startruta: midt i linja, så både start og slutt er inne på brettet
-    const lo = Math.max(0, -s), hi = Math.min(N - 1, N - 1 - s), p0 = clamp(Math.round((N - 1 - s) / 2), lo, hi);
+    // startruta: midt i linja (blant rutene som ikke er tomme), så både start og slutt er inne på brettet
+    const ring = c.ring || (c.ring = ringOf(c.axis, c.idx)), M = ring.length || N;
+    const lo = Math.max(0, -s), hi = Math.min(M - 1, M - 1 - s), i0 = clamp(Math.round((M - 1 - s) / 2), lo, hi);
+    const at = u => (ring.length ? ringPhys(ring, u).p : u), p0 = at(i0);
     const AP = 420, PR = 220, MV = 620 + 260 * Math.abs(s), HD = 700, LF = 240, LV = 460, RS = 1000;
     const t1 = AP, t2 = t1 + PR, t3 = t2 + MV, t4 = t3 + HD, t5 = t4 + LF, t6 = t5 + LV, t7 = t6 + RS;
     if (reduced) {
@@ -2424,7 +2719,7 @@ export function createBoard(rootEl, opts = {}) {
     c.lastPose = P;
     if (c.g) applyGhost(c, P, 1);
     // hånda: glir inn fra nede til høyre, trykker, drar, løfter og glir bort
-    const ax = (row ? p0 + off + .5 : c.idx + .5), ay = (row ? c.idx + .5 : p0 + off + .5);
+    const pf = at(i0 + off), ax = (row ? pf + .5 : c.idx + .5), ay = (row ? c.idx + .5 : pf + .5);
     let hx = ax, hy = ay, vis = 1;
     if (t < t1) { const e = outCubic(t / AP); hx += .45 * (1 - e); hy += .6 * (1 - e); vis = smooth(t / (AP * .8)); }
     else if (t >= t5) { const e = smooth((t - t5) / LV); hx += .3 * e; hy += .5 * e; vis = 1 - e; }
@@ -2494,7 +2789,7 @@ export function createBoard(rootEl, opts = {}) {
         if (sp.anim || sp.dying) continue;
         const rc = poseCell.get(sp.id), q = rc && P && P[rc[0]] ? P[rc[0]][rc[1]] : null; if (!q) continue;
         const t = sp.tile;
-        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, free: !!q.free });
+        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!q.free });
       }
       const g = life.forceGag(T, name, cands, { r, c, ...o });
       if (g) gagVer = viewVer;
@@ -2512,7 +2807,7 @@ export function createBoard(rootEl, opts = {}) {
         const rc = poseCell.get(sp.id), q = rc && P && P[rc[0]] ? P[rc[0]][rc[1]] : null; if (!q) continue;
         const t = sp.tile;
         if (rc[0] === r && rc[1] === c) { if (!q.free && !data.any) return false; id = sp.id; }
-        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, free: !!q.free });
+        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!q.free });
       }
       if (id == null) return false;
       const ok = life.force(id, name, T, data, cands);
@@ -2592,6 +2887,16 @@ export function createBoard(rootEl, opts = {}) {
     // spilleren holder fortsatt en finger på brettet (dra pågår)
     get dragging() { return !!(drag && drag.axis && !drag.snap); },
     coach(spec) { setCoach(spec || null); },
+    // hint: hånda viser ett godt skyv på brettet (samme som opplæringen, uten tekst); borte ved neste dra / runde
+    showHint(h) {
+      if (!h || !S || busy || !(h.axis === 'row' || h.axis === 'col') || !(h.idx >= 0 && h.idx < N) || !h.steps) { if (coach && coach.hint) setCoach(null); return false; }
+      if (coach && !coach.hint) return false;            // opplæringen har hånda
+      setCoach({ axis: h.axis, idx: h.idx, steps: h.steps, text: '', hint: true });
+      coach.wait = 120;
+      return true;
+    },
+    hideHint() { if (coach && coach.hint) setCoach(null); },
+    get hinting() { return !!(coach && coach.hint); },
     get coaching() { return coach ? { ...coach, g: undefined, dimmed: undefined, target: undefined } : null; },
     note(text, ms) { note(text, ms); },
     get busy() { return busy; },

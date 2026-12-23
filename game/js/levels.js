@@ -10,7 +10,12 @@
 // `tutorial: [{text, axis, idx, steps}]` = guidede skyv på et fast brett (bane 1–3 og kjede-opplæringen). Hvert trinn er
 // et lovlig skyv; etter siste trinn gir «Done» et treff (sjekkes i levels.verify.mjs). steps > 0 = høyre/ned.
 // `teach` sier hva som er nytt (baneintroen viser det): 'shift' | 'match' | 'long' | 'cascade' | 'unused' | 'square' |
-// 'chain' | 'bearer' | 'acrobat' | 'conductor' | 'circus' | 'sleep' | 'stubborn' | 'crate' | 'door' | 'mix'.
+// 'chain' | 'bearer' | 'acrobat' | 'conductor' | 'circus' | 'sleep' | 'stubborn' | 'crate' | 'door' | 'mix' |
+// 'paint' | 'home' | 'umbrella' | 'bank' | 'void' | 'guard' (kapittel 9–10).
+// Pass 2 (kapittel 9–10): layout-token `#` = void (ingen celle; brettformer), mod `u` paraply, `g` vakt (låser raden),
+// `h` reisende (går hjem fra nederste rad); bare mod uten siffer (`u`, `g`, `h`) = tilfeldig farge.
+// `goals` kan ha `paint` (n:'all' = alle spillbare celler), `home`, `guard`. `bank: maks` = ubrukte skyv spares til
+// neste runde (i stedet for +50). `travellers: {max, total}` = nye reisende kommer inn ovenfra med påfyllet.
 
 export const CHAPTERS = [
   { id: 1, name: 'The Basics', intro: 'Slide rows and columns, get three alike in a row.' },
@@ -21,6 +26,8 @@ export const CHAPTERS = [
   { id: 6, name: 'Crates', intro: 'Crates lock their row and column until smashed.' },
   { id: 7, name: 'Doors', intro: 'Some lines have doors: whatever goes out is gone.' },
   { id: 8, name: 'All Together', intro: 'The big party – everything you have learned.' },
+  { id: 9, name: 'Out and About', intro: 'Chalk the square, walk travellers home, dodge umbrellas and save slides for later.' },
+  { id: 10, name: 'Odd Shapes', intro: 'Boards with holes in them, and guards who block whole rows.' },
 ];
 
 export const LEVELS = [
@@ -444,6 +451,176 @@ export const LEVELS = [
       '. . . . . . . .',
     ],
     goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 26 }], starRounds: [7, 6],
+  },
+  // ------------------------------------------------------------------ 9 Ute på tur (paint, home, umbrella, bank)
+  {
+    id: 31, chapter: 9, name: 'Chalk the Square', teach: 'paint',
+    intro: 'Every match leaves festive chalk on the ground. Decorate the whole square!',
+    N: 6, C: 5, moves: 2, maxLen: 2, rounds: 8, seed: 'kritt-torget',
+    goals: [{ type: 'paint', n: 'all' }], starRounds: [6, 5],
+  },
+  {
+    id: 32, chapter: 9, name: 'Balloon Day', teach: 'home',
+    intro: 'Travellers with balloons can’t join matches. Get them to the bottom row and they wave goodbye and walk home!',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'ballongdag',
+    layout: [
+      '. h . . . .',
+      '. . . . h .',
+      '. . . . . .',
+      '. . h . . .',
+      '. . . . . .',
+      '. . . . . .',
+    ],
+    travellers: { max: 2, total: 5 },
+    goals: [{ type: 'home', n: 5 }, { type: 'rescue', color: 2, n: 16 }], starRounds: [5, 4],
+  },
+  {
+    id: 33, chapter: 9, name: 'Rainy Day', teach: 'umbrella',
+    intro: 'Umbrellas keep their owners dry: the first match only pops the umbrella. Match them again to clear them!',
+    N: 6, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'regnvaer',
+    layout: [
+      '. . . . . .',
+      '. . u . u .',
+      '. u . u . .',
+      '. . u . u .',
+      '. u . u . .',
+      '. . . . . .',
+    ],
+    goals: [{ type: 'paint', n: 'all' }], starRounds: [5, 4],
+  },
+  {
+    id: 34, chapter: 9, name: 'Piggy Bank', teach: 'bank',
+    intro: 'Slides you don’t use go into the piggy bank (up to two) and come back next round. Save up for a big round of squares!',
+    N: 6, C: 4, moves: 2, maxLen: 2, rounds: 8, seed: 'sparegris', bank: 2,
+    goals: [{ type: 'square', n: 8 }], starRounds: [5, 4],
+  },
+  {
+    id: 35, chapter: 9, name: 'Picnic', teach: 'mix',
+    intro: 'Travellers are heading home through a rainy picnic. Help them along and keep the blankets coming!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'piknik', bank: 1,
+    layout: [
+      '. . h . . . .',
+      '. . . . . h .',
+      '. u . . . u .',
+      '. . . u . . .',
+      '. u . . . u .',
+      '. . . . . . .',
+      '. . . . . . .',
+    ],
+    travellers: { max: 2, total: 4 },
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 26 }], starRounds: [6, 4],
+  },
+  {
+    id: 36, chapter: 9, name: 'Parade Route', hard: true, teach: 'mix',
+    intro: 'Chalk the whole parade route while the travellers march home. Save slides for the big moments!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'paraderuta', bank: 2,
+    layout: [
+      '. h . . . h .',
+      '. . . . . . .',
+      '. . u . u . .',
+      '. . . . . . .',
+      '. . u . u . .',
+      '. . . . . . .',
+      '. . . . . . .',
+    ],
+    travellers: { max: 2, total: 4 },
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
+  },
+
+  // ------------------------------------------------------------------ 10 Rare former (void, guard, mix)
+  {
+    id: 37, chapter: 10, name: 'The Ring', teach: 'void',
+    intro: 'A hole in the middle! Rows and columns jump right over it when you slide. Matches can’t cross the gap.',
+    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'ringen',
+    layout: [
+      '. . . . . . .',
+      '. . . . . . .',
+      '. . # # # . .',
+      '. . # # # . .',
+      '. . # # # . .',
+      '. . . . . . .',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'paint', n: 'all' }], starRounds: [5, 4],
+  },
+  {
+    id: 38, chapter: 10, name: 'Plus Sign', teach: 'void',
+    intro: 'The corners are missing – a plus-shaped plaza. Walk the travellers down the long middle.',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'plusstegn',
+    layout: [
+      '# # . h . # #',
+      '# # . . . # #',
+      '. . . . . . .',
+      '. . . . . . .',
+      '. . . . . . .',
+      '# # . . . # #',
+      '# # . . . # #',
+    ],
+    travellers: { max: 2, total: 3 },
+    goals: [{ type: 'home', n: 3 }, { type: 'rescue', color: 0, n: 16 }], starRounds: [6, 5],
+  },
+  {
+    id: 39, chapter: 10, name: 'On Guard', teach: 'guard',
+    intro: 'Guards block their whole row (columns still slide). Make a match right next to a guard and off he goes!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'vaktpost',
+    layout: [
+      '. . . . . . .',
+      '. g . . . . .',
+      '. . . . . g .',
+      '. . . . . . .',
+      '. . g . . . .',
+      '. . . . . . g',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'guard', n: 4 }, { type: 'rescue', color: 3, n: 22 }], starRounds: [5, 4],
+  },
+  {
+    id: 40, chapter: 10, name: 'Hourglass', teach: 'void',
+    intro: 'A narrow waist and a guard on duty. Decorate the hourglass from top to bottom!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'timeglass',
+    layout: [
+      '. . . . . . .',
+      '. . . . . . .',
+      '# . . . . . #',
+      '# # . g . # #',
+      '# . . . . . #',
+      '. . . . . . .',
+      '. . . . . . .',
+    ],
+    goals: [{ type: 'guard', n: 1 }, { type: 'paint', n: 'all' }], starRounds: [6, 5],
+  },
+  {
+    id: 41, chapter: 10, name: 'Crossroads', teach: 'mix',
+    intro: 'Guards at the crossroads, umbrellas in the rain and travellers who want to get home.',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'veikrysset', bank: 2,
+    layout: [
+      '# . . h . . #',
+      '. . u . u . .',
+      '. g . . . . .',
+      '. . . . . . .',
+      '. . . . . g .',
+      '. . u . u . .',
+      '# . . . . . #',
+    ],
+    travellers: { max: 2, total: 4 },
+    goals: [{ type: 'home', n: 4 }, { type: 'guard', n: 2 }], starRounds: [5, 4],
+  },
+  {
+    id: 42, chapter: 10, name: 'Grand Tour', hard: true, teach: 'mix',
+    intro: 'The odd-shaped town in all its glory. Guards, umbrellas, travellers – decorate it all!',
+    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 10, seed: 'storturen', bank: 2,
+    layout: [
+      '# . . h . . . #',
+      '. . . . . . . .',
+      '. . u . . u . .',
+      '. g . # # . . .',
+      '. . . # # . g .',
+      '. . u . . u . .',
+      '. . . . . . . .',
+      '# . . . . . . #',
+    ],
+    travellers: { max: 2, total: 4 },
+    goals: [{ type: 'home', n: 4 }, { type: 'guard', n: 2 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
   },
 ];
 
