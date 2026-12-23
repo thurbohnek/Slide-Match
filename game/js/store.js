@@ -61,7 +61,12 @@
 //  Wave 2:     names/pets/birthdays/music – nameFor, petFor, recordRoster, townFolk, birthdayFor, recordBirthday,
 //              placeLabel; data.roster (last 60), data.rosterN, data.birthdays (last 40), data.birthdaysTotal,
 //              data.settings.music (default true). See SPEC.md "Pass 5 wave 2".
-import { LEVELS, CHAPTERS, RARES, tourLevel, TOUR_SOUVENIRS } from './levels.js';
+//  Pass 6 (English, see SPEC.md "Pass 6"): medals count only offered tasks (masteryHave, medalsTotal), Tour medals,
+//              birthday gift once ever (birthdayGiven), region outfits + outfit tiers (regionProgress), re-priced projects,
+//              building upgrades (UPGRADES, upgradeState, buyUpgrade), Bring a buddy (BUDDY_KINDS, spendBuddy), chests every
+//              15 stars (old chests kept), festival gift of choice, Rollo's record (recordBestRound), returning friends
+//              (returningFriend, recordReturn), fewer repeated names, records for the Town Gazette (recordFeats, gazette).
+import { LEVELS, CHAPTERS, RARES, tourLevel, TOUR_SOUVENIRS, TOUR_REGIONS, TOUR_REGION_SIZE, TOWNSFOLK, masteryFor, parFor } from './levels.js';
 
 export const KEY = 'skyv-v2';
 export const HOOD_STARS = { bear: 0, bunny: 6, cat: 15, frog: 30, dino: 45, unicorn: 70 };
@@ -81,7 +86,8 @@ export const BOOSTERS = {
   shuffle: { name: 'Shuffle', desc: 'Mix up the board (no matches)' },
 };
 export const BOOSTER_KINDS = Object.keys(BOOSTERS);
-export const CHEST_EVERY = 10;
+export const CHEST_EVERY = 15;          // pass 6: én kiste per 15 stjerner (før 10 – kister som alt er åpnet, beholdes)
+const OLD_CHEST_EVERY = 10;
 const BOOSTER_MAX = 99;
 
 export function defaults() {
@@ -96,6 +102,8 @@ export function defaults() {
     combosSeen: {}, souvenirs: {}, outfitsOwned: [],
     // pass 5 wave 2
     roster: [], rosterN: 0, birthdays: [], birthdaysTotal: 0,
+    // pass 6
+    chestsOld: 0, bdayKeys: [], records: {},
   };
 }
 
@@ -110,6 +118,7 @@ function sanitize(raw) {
     if (isObj(v)) {
       d.levels[k] = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
       const m = cleanMastery(v.mastery); if (m.length) d.levels[k].mastery = m;
+      cleanRound(v, d.levels[k]);
     }
   }
   if (isObj(raw.daily)) for (const [k, v] of Object.entries(raw.daily)) {
@@ -133,11 +142,14 @@ function sanitize(raw) {
     d.town = { built: [...new Set(built)], spent: Math.max(0, num(raw.town.spent) | 0) };
     if (Array.isArray(raw.town.decor)) d.town.decor = [...new Set(raw.town.decor.filter(id => DECOR_BY_ID[id]))];
     if (num(raw.town.festivals) > 0) d.town.festivals = Math.min(9999, num(raw.town.festivals) | 0);
+    if (isObj(raw.town.upgrades)) for (const [k, v] of Object.entries(raw.town.upgrades)) {
+      const t = Math.max(0, Math.min(3, num(v) | 0)); if (t && UPGRADES[k] && d.town.built.includes(k)) (d.town.upgrades ||= {})[k] = t;
+    }
   } else {
     // migrering: stedene fra den gamle byen (terskler på reddede + townMin) blir bygde prosjekter
     const stage = Math.max(d.townMin, OLD_STEPS_AT.filter(a => d.totalRescued >= a).length);
     const built = TOWN_STEPS.slice(0, stage).map(s => s.id);
-    d.town = { built, spent: Math.min(d.totalRescued, built.reduce((a, id) => a + PROJECT_BY_ID[id].cost, 0)) };
+    d.town = { built, spent: Math.min(d.totalRescued, built.reduce((a, id) => a + (OLD_PROJECT_COST[id] ?? PROJECT_BY_ID[id].cost), 0)) };
   }
   if (isObj(raw.album)) for (const [k, v] of Object.entries(raw.album)) { const n = Math.max(0, num(v) | 0); if (n) d.album[k] = n; }
   if (isObj(raw.outfit)) for (const o of OUTFITS) if (raw.outfit[o.slot] === o.id) d.outfit[o.slot] = o.id;
@@ -151,6 +163,7 @@ function sanitize(raw) {
       const st = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
       const m = cleanMastery(v.mastery); if (m.length) st.mastery = m;
       if (v.chest) st.chest = true;
+      cleanRound(v, st);
       d.tour.stops[k] = st;
       if (st.stars > 0) d.tour.best = Math.max(d.tour.best, +k);
     }
@@ -168,8 +181,8 @@ function sanitize(raw) {
   }
   // antrekk: alt som var låst opp (med tersklene den gang) beholdes; eldre lagring uten outfitsOwned bruker de gamle tersklene
   if (Array.isArray(raw.outfitsOwned)) d.outfitsOwned = [...new Set(raw.outfitsOwned.filter(id => OUTFITS.some(o => o.id === id)))];
-  else { const m = medalsTotal(d); d.outfitsOwned = OUTFITS.filter(o => m >= (OLD_OUTFIT_MEDALS[o.id] ?? Infinity)).map(o => o.id); }
-  for (const o of OUTFITS) if (medalsTotal(d) >= o.medals && !d.outfitsOwned.includes(o.id)) d.outfitsOwned.push(o.id);
+  else { const m = rawMedals(d); d.outfitsOwned = OUTFITS.filter(o => m >= (OLD_OUTFIT_MEDALS[o.id] ?? Infinity)).map(o => o.id); }   // alle lagrede id-er, som den gang
+  claimOutfits(d);
   // utstyr som ikke (lenger) er låst opp, tas av
   const okOut = new Set(unlockedOutfits(d).map(o => o.id));
   for (const [slot, id] of Object.entries(d.outfit)) if (!okOut.has(id)) delete d.outfit[slot];
@@ -178,7 +191,17 @@ function sanitize(raw) {
   d.rosterN = Math.max(num(raw.rosterN) | 0, d.roster.reduce((a, e) => Math.max(a, e.id | 0), 0));
   d.birthdays = cleanBirthdays(raw.birthdays);
   d.birthdaysTotal = Math.max(num(raw.birthdaysTotal) | 0, d.birthdays.length);
+  // ---- pass 6
+  // kister: lagring fra før 15-regelen har åpnet `chests` kister etter 10-regelen; de beholdes, og nye kommer per 15
+  d.chestsOld = 'chestsOld' in raw ? Math.max(0, num(raw.chestsOld) | 0) : d.chests;
+  if (Array.isArray(raw.bdayKeys)) d.bdayKeys = raw.bdayKeys.filter(k => typeof k === 'string' && k.length < 80).slice(-BDAY_KEYS_MAX);
+  if (isObj(raw.records)) d.records = cleanRecords(raw.records);
   return d;
+}
+// Rollos rekord (pass 6): beste vinnerrunde og om 3★-runden (par) er slått
+function cleanRound(v, out) {
+  const r = num(v.round) | 0; if (r > 0) out.round = Math.min(99, r);
+  if (v.beat) out.beat = true;
 }
 const cleanMastery = m => (Array.isArray(m) ? [...new Set(m.filter(x => typeof x === 'string' && x.length < 32))] : []);
 
@@ -227,23 +250,27 @@ export function nextTownStep(data) {
 
 // ---- pass 3: byen med prosjekter (spilleren velger hva som bygges)
 // chapter = kapitlet som må være fullført før prosjektet kan bygges (0 = fra start). Kostnad i hjelpere (reddede).
+// Pass 6: prisene følger det en typisk spiller har tjent (botene, ≈ 85 % av reddede ved slutten av kapitlet som låser
+// opp prosjektet; tidligere 4 650 i alt mot ≈ 8 400 tjent). Bygde prosjekter beholdes uansett pris.
 export const PROJECTS = [
   { id: 'houses', name: 'Cosy Houses', cost: 50, chapter: 0, desc: 'Somewhere warm for everyone you rescue.', by: 'Tilly the Builder' },
-  { id: 'bakery', name: 'Bakery', cost: 100, chapter: 0, desc: 'Baker Bun’s oven, and the smell of cinnamon.', by: 'Baker Bun' },
+  { id: 'bakery', name: 'Bakery', cost: 120, chapter: 0, desc: 'Baker Bun’s oven, and the smell of cinnamon.', by: 'Baker Bun' },
   { id: 'square', name: 'Party Square', cost: 150, chapter: 1, desc: 'Bunting by Granny Knit. Dancing by everyone.', by: 'Granny Knit' },
-  { id: 'garden', name: 'Flower Garden', cost: 200, chapter: 2, desc: 'Flowers for every festival hat in town.', by: 'Granny Knit' },
-  { id: 'circus', name: 'Circus Tent', cost: 250, chapter: 3, desc: 'Ringmaster Rollo’s big top. Mind the cannons.', by: 'Ringmaster Rollo' },
+  { id: 'garden', name: 'Flower Garden', cost: 650, chapter: 2, desc: 'Flowers for every festival hat in town.', by: 'Granny Knit' },
+  { id: 'circus', name: 'Circus Tent', cost: 900, chapter: 3, desc: 'Ringmaster Rollo’s big top. Mind the cannons.', by: 'Ringmaster Rollo' },
   { id: 'fountain', name: 'Fountain', cost: 300, chapter: 4, desc: 'Splashes away the last sleepy yawns.', by: 'Tilly the Builder' },
-  { id: 'carousel', name: 'Carousel', cost: 350, chapter: 5, desc: 'Round and round – even the stubborn ones love it.', by: 'Ringmaster Rollo' },
-  { id: 'bandstand', name: 'Bandstand', cost: 400, chapter: 6, desc: 'Built from smashed crates. Comes with trumpets.', by: 'Baker Bun' },
+  { id: 'carousel', name: 'Carousel', cost: 450, chapter: 5, desc: 'Round and round – even the stubborn ones love it.', by: 'Ringmaster Rollo' },
+  { id: 'bandstand', name: 'Bandstand', cost: 500, chapter: 6, desc: 'Built from smashed crates. Comes with trumpets.', by: 'Baker Bun' },
   { id: 'ferris', name: 'Ferris Wheel', cost: 450, chapter: 7, desc: 'The best view in town, as Mayor Puff says.', by: 'Mayor Puff' },
-  { id: 'bridge', name: 'Lantern Bridge', cost: 500, chapter: 8, desc: 'Lamplighter Lou lights it every evening.', by: 'Lamplighter Lou' },
-  { id: 'balloons', name: 'Balloon Port', cost: 550, chapter: 9, desc: 'Hot-air balloons for the travellers.', by: 'Tilly the Builder' },
-  { id: 'stage', name: 'Festival Stage', cost: 650, chapter: 10, desc: 'Where the big festival happens – and the Tour begins.', by: 'Mayor Puff' },
+  { id: 'bridge', name: 'Lantern Bridge', cost: 700, chapter: 8, desc: 'Lamplighter Lou lights it every evening.', by: 'Lamplighter Lou' },
+  { id: 'balloons', name: 'Balloon Port', cost: 850, chapter: 9, desc: 'Hot-air balloons for the travellers.', by: 'Tilly the Builder' },
+  { id: 'stage', name: 'Festival Stage', cost: 750, chapter: 10, desc: 'Where the big festival happens – and the Tour begins.', by: 'Mayor Puff' },
   // pass 4: kapittel 11 «Snow Day»
-  { id: 'rink', name: 'Ice Rink', cost: 700, chapter: 11, desc: 'A frozen meadow, woolly hats and hot cocoa at the edge.', by: 'Tilly the Builder' },
+  { id: 'rink', name: 'Ice Rink', cost: 600, chapter: 11, desc: 'A frozen meadow, woolly hats and hot cocoa at the edge.', by: 'Tilly the Builder' },
 ];
 const PROJECT_BY_ID = Object.fromEntries(PROJECTS.map(p => [p.id, p]));
+// prisene da de fem gamle stedene ble bygd (migrering av lagring uten `town` bruker dem)
+const OLD_PROJECT_COST = { houses: 50, square: 150, circus: 250, fountain: 300, carousel: 350 };
 // gamle terskler for TOWN_STEPS (brukes bare til migrering av lagring uten `town`)
 const OLD_STEPS_AT = TOWN_STEPS.map(s => s.at);
 const AVAILABLE_MAX = 3;
@@ -308,7 +335,34 @@ export const OUTFITS = [
   { id: 'partyhat', name: 'Party Hat', slot: 'head', medals: 32 },
   { id: 'cape', name: 'Hero Cape', slot: 'back', medals: 50 },
   { id: 'sneakers', name: 'Gold Sneakers', slot: 'feet', medals: 72 },
+  // pass 6: nivåer over den gamle toppen (72), og ett antrekk per Tour-region (2★ på alle 10 stoppene i regionen)
+  { id: 'bowtie', name: 'Fancy Bow Tie', slot: 'neck', medals: 95 },
+  { id: 'crown', name: 'Little Crown', slot: 'head', medals: 120 },
+  { id: 'rainbowcape', name: 'Rainbow Cape', slot: 'back', medals: 150 },
+  { id: 'sailorcap', name: 'Sailor Cap', slot: 'head', region: 'seaside', medals: Infinity },
+  { id: 'applebasket', name: 'Apple Basket', slot: 'hand', region: 'orchard', medals: Infinity },
+  { id: 'rope', name: 'Climbing Rope', slot: 'back', region: 'mountains', medals: Infinity },
+  { id: 'lantern', name: 'Pocket Lantern', slot: 'hand', region: 'oldtown', medals: Infinity },
+  { id: 'earmuffs', name: 'Earmuffs', slot: 'head', region: 'frost', medals: Infinity },
+  { id: 'sunhat', name: 'Sun Hat', slot: 'head', region: 'meadows', medals: Infinity },
 ];
+// -> {id, name, outfit, have (stopp med 2★+ i beste runde rundt), need: 10, done, stops:[n…] (første runde)}
+export const REGION_OUTFIT_STARS = 2;
+export function regionProgress(data, regionId) {
+  const i = TOUR_REGIONS.findIndex(R => R.id === regionId);
+  const o = OUTFITS.find(x => x.region === regionId) ?? null;
+  if (i < 0) return { id: regionId, name: '', outfit: o?.id ?? null, have: 0, need: TOUR_REGION_SIZE, done: false, stops: [] };
+  const stops = data?.tour?.stops || {}, laps = Math.max(1, Math.ceil(((data?.tour?.best | 0) + 1) / (TOUR_REGION_SIZE * TOUR_REGIONS.length)));
+  let have = 0;
+  for (let lap = 0; lap < laps; lap++) {
+    const first = (lap * TOUR_REGIONS.length + i) * TOUR_REGION_SIZE + 1;
+    let h = 0; for (let n = first; n < first + TOUR_REGION_SIZE; n++) if ((stops[n]?.stars | 0) >= REGION_OUTFIT_STARS) h++;
+    have = Math.max(have, h);
+  }
+  const first = i * TOUR_REGION_SIZE + 1;
+  return { id: regionId, name: TOUR_REGIONS[i].name, outfit: o?.id ?? null, have, need: TOUR_REGION_SIZE, done: have >= TOUR_REGION_SIZE,
+    stops: Array.from({ length: TOUR_REGION_SIZE }, (_, k) => first + k) };
+}
 const OLD_OUTFIT_MEDALS = { scarf: 3, sunglasses: 9, badge: 18, partyhat: 30, cape: 45, sneakers: 64 };
 const tourStopOf = levelId => { const m = /^tour-(\d+)$/.exec(String(levelId)); return m ? +m[1] : 0; };
 export function recordMastery(data, levelId, ids) {
@@ -321,19 +375,53 @@ export function recordMastery(data, levelId, ids) {
   const fresh = [...new Set(ids.filter(id => typeof id === 'string' && !had.includes(id)))];
   if (fresh.length) rec.mastery = [...had, ...fresh];
   // antrekk som låses opp nå, huskes for alltid (data.outfitsOwned)
-  const own = Array.isArray(data.outfitsOwned) ? data.outfitsOwned : (data.outfitsOwned = []);
-  for (const o of OUTFITS) if (medalsTotal(data) >= o.medals && !own.includes(o.id)) own.push(o.id);
+  claimOutfits(data);
   return fresh;
+}
+// Legger nye antrekk (medaljer eller region) i data.outfitsOwned. -> id-ene som er nye
+export function claimOutfits(data) {
+  const own = Array.isArray(data.outfitsOwned) ? data.outfitsOwned : (data.outfitsOwned = []);
+  const m = medalsTotal(data), fresh = [];
+  for (const o of OUTFITS) {
+    if (own.includes(o.id)) continue;
+    if (o.region ? regionProgress(data, o.region).done : m >= o.medals) { own.push(o.id); fresh.push(o.id); }
+  }
+  return fresh;
+}
+// Pass 6: bare medaljer for oppgaver banen (eller Tour-stoppet) fortsatt tilbyr, teller (gamle id-er står i lagringen,
+// og antrekk som alt er låst opp, beholdes i outfitsOwned).
+const TASK_IDS = new Map();
+function offeredIds(levelId) {
+  const k = String(levelId);
+  if (!TASK_IDS.has(k)) {
+    let lv = null;
+    try { const t = tourStopOf(k); lv = t ? tourLevel(t) : LEVELS.find(l => String(l.id) === k) ?? null; } catch (e) { lv = null; }
+    TASK_IDS.set(k, new Set(lv ? masteryFor(lv).map(t => t.id) : []));
+  }
+  return TASK_IDS.get(k);
+}
+// -> medalje-id-ene spilleren har for banen/stoppet som banen fortsatt tilbyr (i lagret rekkefølge)
+export function masteryHave(data, levelId) {
+  const n = tourStopOf(levelId);
+  const rec = n ? data?.tour?.stops?.[n] : data?.levels?.[levelId];
+  const ok = offeredIds(n ? `tour-${n}` : levelId);
+  return (Array.isArray(rec?.mastery) ? rec.mastery : []).filter(id => ok.has(id));
+}
+// alle lagrede medalje-id-er (også de banen ikke tilbyr lenger) – bare til migrering av antrekk fra gamle terskler
+function rawMedals(data) {
+  let n = 0;
+  for (const v of [...Object.values(data?.levels || {}), ...Object.values(data?.tour?.stops || {})]) n += Array.isArray(v?.mastery) ? v.mastery.length : 0;
+  return n;
 }
 export function medalsTotal(data) {
   let n = 0;
-  for (const v of Object.values(data?.levels || {})) n += Array.isArray(v?.mastery) ? v.mastery.length : 0;
-  for (const v of Object.values(data?.tour?.stops || {})) n += Array.isArray(v?.mastery) ? v.mastery.length : 0;
+  for (const k of Object.keys(data?.levels || {})) n += masteryHave(data, k).length;
+  for (const k of Object.keys(data?.tour?.stops || {})) n += masteryHave(data, `tour-${k}`).length;
   return n;
 }
 export function unlockedOutfits(data) {
   const m = medalsTotal(data), owned = Array.isArray(data?.outfitsOwned) ? data.outfitsOwned : [];
-  return OUTFITS.filter(o => m >= o.medals || owned.includes(o.id));
+  return OUTFITS.filter(o => (o.region ? regionProgress(data, o.region).done : m >= o.medals) || owned.includes(o.id));
 }
 // Ta på (on=true) eller av et antrekk. -> true hvis endret
 export function equipOutfit(data, id, on = true) {
@@ -353,7 +441,9 @@ export function recordWinStreak(data, won) {
   data.bestWinStreak = Math.max(data.bestWinStreak | 0, data.winStreak);
   return data.winStreak;
 }
-export function startSpecialFor(streak) {
+// level (valgfri, pass 6): ingen forhånds-spesial på opplæringsbaner (`noStreakBonus`: bane 4, 6, 8, 12, 13)
+export function startSpecialFor(streak, level) {
+  if (level?.noStreakBonus) return null;
   const s = streak | 0;
   for (const [n, kind] of STREAK_SPECIALS) if (s >= n) return kind;
   return null;
@@ -376,6 +466,8 @@ export function recordTour(data, n, score, stars) {
   const res = { prevStars: cur.stars | 0, prevBest: cur.best | 0, newBest: won && score > (cur.best | 0), gainedStars: Math.max(0, (stars | 0) - (cur.stars | 0)), first: won && !(cur.stars > 0), chest: null, souvenir: null };
   T.stops[n] = { ...cur, stars: Math.max(cur.stars | 0, stars | 0), best: won ? Math.max(cur.best | 0, score) : cur.best | 0 };
   if (won) T.best = Math.max(T.best | 0, n);
+  // pass 6: regionantrekk (2★ på alle stoppene i regionen) – res.outfits = nye antrekk-id-er
+  res.outfits = (stars | 0) >= REGION_OUTFIT_STARS ? claimOutfits(data) : [];
   // festivalstopp (hvert 5.): en kiste første gang det vinnes
   if (won && n % 5 === 0 && !cur.chest) {
     T.stops[n].chest = true;
@@ -406,7 +498,8 @@ export function recordLevel(data, levelId, score, stars) {
   // rekorden teller bare vunne forsøk (et tapt spill med mange poeng skal ikke stå som «Din beste»)
   const won = (stars | 0) > 0;
   const res = { prevStars: cur.stars, prevBest: cur.best, newBest: won && score > cur.best, gainedStars: Math.max(0, stars - cur.stars) };
-  data.levels[levelId] = { stars: Math.max(cur.stars, stars | 0), best: won ? Math.max(cur.best, score) : cur.best };
+  // pass 6: resten av oppføringen (medaljer, rekordrunde) beholdes – før forsvant medaljene ved omspill
+  data.levels[levelId] = { ...cur, stars: Math.max(cur.stars, stars | 0), best: won ? Math.max(cur.best, score) : cur.best };
   return res;
 }
 
@@ -459,7 +552,17 @@ export function useBooster(data, kind) {
   data.boosters[kind]--;
   return true;
 }
-export function chestsEarned(data) { return Math.floor(starsTotal(data) / CHEST_EVERY); }
+// pass 6: kister åpnet etter 10-regelen (chestsOld) beholdes; deretter én per 15 stjerner over det de dekket
+export function chestsEarned(data) {
+  const old = Math.max(0, data?.chestsOld | 0), s = starsTotal(data);
+  return old + Math.floor(Math.max(0, s - old * OLD_CHEST_EVERY) / CHEST_EVERY);
+}
+// stjerner som trengs til neste kiste (for UI): {at, left}
+export function nextChestAt(data) {
+  const old = Math.max(0, data?.chestsOld | 0), base = old * OLD_CHEST_EVERY, s = starsTotal(data);
+  const at = base + (Math.floor(Math.max(0, s - base) / CHEST_EVERY) + 1) * CHEST_EVERY;
+  return { at, left: at - s };
+}
 export function chestItems(k) {
   const rot = [['hammer', 'shuffle'], ['plus', 'hammer'], ['shuffle', 'plus']][(k - 1) % 3];
   return k % 3 === 0 ? [...rot, 'plus'] : rot;
@@ -537,12 +640,13 @@ export function buyDecoration(data, id) {
 }
 // «Throw a festival»: koster hjelpere, kan gjentas, og gir et hjelpemiddel (rotasjon). -> {booster, count} eller null
 export const FESTIVAL_COST = 500;
-export function throwFestival(data) {
+// pass 6: kind = hjelpemiddelet spilleren velger (ellers rotasjon som før)
+export function throwFestival(data, kind) {
   const st = decorState(data);
   if (!st.open || st.helpers < FESTIVAL_COST) return null;
   data.town.spent = (data.town.spent | 0) + FESTIVAL_COST;
   data.town.festivals = (data.town.festivals | 0) + 1;
-  const booster = BOOSTER_KINDS[(data.town.festivals - 1) % BOOSTER_KINDS.length];
+  const booster = BOOSTER_KINDS.includes(kind) ? kind : BOOSTER_KINDS[(data.town.festivals - 1) % BOOSTER_KINDS.length];
   addBooster(data, booster, 1);
   return { booster, count: data.town.festivals };
 }
@@ -562,11 +666,12 @@ function rngFrom(seed) {
   return { next, int: n => Math.floor(next() * n), pick: arr => arr[Math.floor(next() * arr.length)] };
 }
 
-export const FOLK_NAMES = ['Pip', 'Lulu', 'Bo', 'Momo', 'Tilly', 'Ziggy', 'Nell', 'Otto', 'Bean', 'Juno', 'Kit', 'Milo', 'Poppy', 'Rex',
-  'Suki', 'Toby', 'Wren', 'Ada', 'Bram', 'Coco', 'Dot', 'Eli', 'Fig', 'Gigi', 'Hugo', 'Ivy', 'Jax', 'Kiki', 'Lou', 'Mabel', 'Ned',
+// pass 6: uten navn som krasjer med byfolket/sjeldne/kjæledyr (Bun, Tilly, Lou, Lulu, Biscuit)
+export const FOLK_NAMES = ['Pip', 'Bo', 'Momo', 'Ziggy', 'Nell', 'Otto', 'Bean', 'Juno', 'Kit', 'Milo', 'Poppy', 'Rex',
+  'Suki', 'Toby', 'Wren', 'Ada', 'Bram', 'Coco', 'Dot', 'Eli', 'Fig', 'Gigi', 'Hugo', 'Ivy', 'Jax', 'Kiki', 'Mabel', 'Ned',
   'Olive', 'Pim', 'Quinn', 'Rosie', 'Sid', 'Tess', 'Uma', 'Vic', 'Wally', 'Yuki', 'Zoe', 'Alfie', 'Bibi', 'Cosmo', 'Daisy', 'Elmo',
   'Fern', 'Gus', 'Hattie', 'Iggy', 'Jojo', 'Kip', 'Lola', 'Moss', 'Nina', 'Ozzy', 'Penny', 'Rudy', 'Sunny', 'Tuck', 'Vera', 'Wilf',
-  'Bun', 'Dash', 'Ellie', 'Fizz', 'Hank', 'Lark', 'Nico', 'Pom', 'Rafa', 'Tam', 'Zuzu', 'Biscuit', 'Clem', 'Dodo', 'Mops'];
+  'Dash', 'Ellie', 'Fizz', 'Hank', 'Lark', 'Nico', 'Pom', 'Rafa', 'Tam', 'Zuzu', 'Clem', 'Dodo', 'Mops'];
 export const FOLK_NICKS = ['the Brave', 'the Sleepy', 'the Bouncy', 'the Quick', 'the Tiny', 'the Loud', 'the Giggler', 'the Great',
   'the Dancer', 'the Snacker', 'the Curious', 'the Cosy', 'the Sneezy', 'the Bold', 'the Wobbly', 'the Whistler'];
 export const PET_KINDS = ['dog', 'cat', 'duck'];
@@ -651,8 +756,13 @@ export function recordRoster(data, { levelId, levelName = '', byColor = [], rare
     add({ name: rr.name, color: rr.color, rare: rr.id, line: `${rr.title}. ${rngFrom('rq:' + base + id).pick(QUIRKS)}` });
   }
   const k = Math.min(ROSTER_PER_LEVEL, total);
+  // pass 6: navn som står i listen nylig (siste 40) eller nettopp er gitt, trekkes på nytt (deterministisk)
+  const recent = new Set(R.slice(-40).map(e => e.name));
   for (let i = 0; i < k; i++) {
-    const s = `${base}|${i}`, nm = nameFor(s), pet = petFor(s);
+    const s = `${base}|${i}`, pet = petFor(s);
+    let nm = nameFor(s);
+    for (let j = 1; j < 12 && recent.has(nm.name); j++) nm = nameFor(`${s}|${j}`);
+    recent.add(nm.name);
     add({ name: nm.name, nick: nm.nick, color: pickColor(rngFrom('col:' + s), bc), pet, line: lineFor(s, pet) });
   }
   if (R.length > ROSTER_MAX) R.splice(0, R.length - ROSTER_MAX);
@@ -678,17 +788,24 @@ export function townFolk(data, n = 8) {
 // Bursdag: ≈1 av 8 baner (per forsøk), egen hash – aldri brettets RNG. Ingen på bane 1–3 (opplæring).
 // -> {name, pick} | null; pick ∈ [0,1) kan brukes til å velge hvilken figur som har bursdag (deterministisk).
 export const BIRTHDAY_ONE_IN = 8;
+// pass 6: resultatet har også `key` – gaven gis bare én gang per key for alltid (birthdayGiven / recordBirthday)
 export function birthdayFor(levelId, attempt = 0, seed = '') {
   if (LEVEL_IDS.has(String(levelId)) && +levelId <= 3) return null;
   const key = `bday:${levelId}:${attempt | 0}:${seed ?? ''}`;
   if (hash32(key) % BIRTHDAY_ONE_IN !== 0) return null;
   const r = rngFrom(key);
-  return { name: nameFor(key).name, pick: r.next() };
+  return { name: nameFor(key).name, pick: r.next(), key };
 }
+const BDAY_KEYS_MAX = 600;
+export function birthdayGiven(data, key) { return typeof key === 'string' && Array.isArray(data?.bdayKeys) && data.bdayKeys.includes(key); }
 // Feir en bursdag: +1 hjelpemiddel (rotasjon), huskes i data.birthdays (siste 40), merker bursdagsbarnet i listen.
 // -> {booster, name, count}
 export const BIRTHDAYS_MAX = 40;
-export function recordBirthday(data, { name, levelId, levelName = '' } = {}) {
+// Pass 6: med `key` (fra birthdayFor) gis gaven bare første gang: ellers -> {booster: null, name, count, repeat: true}
+// og ingenting endres (en omstart eller ny innlasting kan ikke gi den igjen).
+export function recordBirthday(data, { name, levelId, levelName = '', key = null } = {}) {
+  if (key != null && birthdayGiven(data, String(key))) return { booster: null, name: typeof name === 'string' && name ? name.slice(0, 40) : 'Someone', count: data.birthdaysTotal | 0, repeat: true };
+  if (key != null) { const K = Array.isArray(data.bdayKeys) ? data.bdayKeys : (data.bdayKeys = []); K.push(String(key).slice(0, 79)); if (K.length > BDAY_KEYS_MAX) K.splice(0, K.length - BDAY_KEYS_MAX); }
   const B = Array.isArray(data.birthdays) ? data.birthdays : (data.birthdays = []);
   data.birthdaysTotal = (data.birthdaysTotal | 0) + 1;
   const booster = BOOSTER_KINDS[(data.birthdaysTotal - 1) % BOOSTER_KINDS.length];
@@ -714,6 +831,7 @@ function cleanRoster(raw) {
       pet, date: s(e.date, 10) };
     if (typeof e.rare === 'string' && RARES.some(r => r.id === e.rare)) ent.rare = e.rare;
     if (e.birthday) ent.birthday = true;
+    if (num(e.returns) > 0) ent.returns = Math.min(999, num(e.returns) | 0);
     out.push(ent);
   }
   return out;
@@ -723,4 +841,156 @@ function cleanBirthdays(raw) {
   return raw.slice(-BIRTHDAYS_MAX).filter(b => isObj(b) && typeof b.name === 'string' && b.name)
     .map(b => ({ name: b.name.slice(0, 40), levelId: typeof b.levelId === 'number' || typeof b.levelId === 'string' ? b.levelId : null,
       levelName: typeof b.levelName === 'string' ? b.levelName.slice(0, 60) : '', date: typeof b.date === 'string' ? b.date.slice(0, 10) : '' }));
+}
+
+// ================================================================ pass 6
+// ---- byggenes oppgraderinger: tre nivåer per ferdig bygg (vises i byen, C2). data.town.upgrades = {id: nivå 1..3}
+export const UPGRADE_COST = [150, 300, 500];
+const U = (a, b, c) => [a, b, c].map(([name, desc], i) => ({ tier: i + 1, name, desc, cost: UPGRADE_COST[i] }));
+export const UPGRADES = {
+  houses: U(['Window Boxes', 'Geraniums on every sill. The bees approve.'], ['Chimney Smoke', 'Every chimney puffs a different shape. Mostly ducks.'], ['Rooftop Gardens', 'Tomatoes on the roof. Nobody knows how to water them.']),
+  bakery: U(['Bigger Oven', 'Twice the buns, half the patience.'], ['Cream Puff Cannon', 'Delivers to the whole street. Duck!'], ['Cinnamon Cloud', 'The smell now reaches the next village.']),
+  square: U(['Fairy Lights', 'Strings of lights for dancing late.'], ['Dance Floor', 'Polished till it squeaks. Granny tested it.'], ['Maypole', 'Ribbons for everyone. Knots for some.']),
+  garden: U(['Sunflowers', 'Taller than Tilly. She is not pleased.'], ['Greenhouse', 'Tomatoes in winter, gossip all year.'], ['Hedge Maze', 'Mayor Puff has been in there since Tuesday.']),
+  circus: U(['Spotlights', 'Rollo insists they follow him around.'], ['Trapeze Show', 'Your album friends swing by for a show.'], ['Human Cannon', 'Lands in the fountain. Every time.']),
+  fountain: U(['Lily Pads', 'Frogs moved in within the hour.'], ['Dancing Jets', 'Squirts in time with the band. Mostly.'], ['Wishing Coins', 'Everyone wished for more cream puffs.']),
+  carousel: U(['Painted Horses', 'Third horse from the left got the gold paint.'], ['Music Box', 'Plays one tune. Forever.'], ['Double Decker', 'Twice the horses, twice the dizzy.']),
+  bandstand: U(['Trumpet Section', 'The crate trumpets finally have players.'], ['Drum Kit', 'Baker Bun is not allowed near it.'], ['Night Concerts', 'Lanterns, lullabies and one very loud tuba.']),
+  ferris: U(['Twinkle Lights', 'You can see it from the Tour.'], ['Cosy Gondolas', 'Blankets and cocoa in every car.'], ['Sky Picnic', 'Lunch at the top. Crumbs everywhere below.']),
+  bridge: U(['More Lanterns', 'Lou counted 300. Then he lost count.'], ['Paper Boats', 'Wishes float down the river every evening.'], ['Glow Fish', 'Nobody ordered them. They just came.']),
+  balloons: U(['Striped Balloons', 'Easier to spot in the clouds.'], ['Balloon Taxi', 'Short hops across town. Mind the chimneys.'], ['Moon Balloon', 'Rumour says it once got very close.']),
+  stage: U(['Big Curtains', 'Red velvet, slightly singed.'], ['Fireworks Rig', 'Sparkles every finale. No confetti, promise.'], ['Tour Bus', 'Painted with every stop you visited.']),
+  rink: U(['Skaters', 'Someone is always skating backwards.'], ['Cocoa Hut', 'Marshmallows by the handful.'], ['Ice Disco', 'A mirror ball on ice. Very slippery dancing.']),
+};
+// -> [{id, name (bygget), tier (0..3), tiers:[{tier,name,desc,cost}], next:{…, canBuy}|null}] for bygde prosjekter
+export function upgradeState(data) {
+  const ts = townState(data), up = data?.town?.upgrades || {};
+  return ts.built.filter(id => UPGRADES[id]).map(id => {
+    const tier = Math.max(0, Math.min(3, up[id] | 0)), nx = UPGRADES[id][tier] ?? null;
+    return { id, name: PROJECT_BY_ID[id].name, tier, tiers: UPGRADES[id].map(t => ({ ...t })), next: nx ? { ...nx, canBuy: ts.helpers >= nx.cost } : null };
+  });
+}
+export function upgradeTier(data, id) { return Math.max(0, Math.min(3, data?.town?.upgrades?.[id] | 0)); }
+// Kjøp neste nivå for et bygd prosjekt. -> {id, tier, name} eller null
+export function buyUpgrade(data, id) {
+  const st = upgradeState(data).find(x => x.id === id);
+  if (!st || !st.next || !st.next.canBuy) return null;
+  (data.town.upgrades ||= {})[id] = st.tier + 1;
+  data.town.spent = (data.town.spent | 0) + st.next.cost;
+  return { id, tier: st.tier + 1, name: st.next.name };
+}
+
+// ---- «Bring a buddy»: før en bane kan spilleren bruke ett hjelpemiddel (valgfri type) for å starte med en spesial på en
+// celle de velger: engine.newGame(level, {startSpecial: {kind, r, c}}). Ikke på dagens brett / opplæringsbaner med `tutorial`.
+export const BUDDY_KINDS = ['bearer', 'acrobat', 'conductor'];
+export const BUDDY_NAMES = { bearer: 'Lifter', acrobat: 'Acrobat', conductor: 'Conductor' };
+export function canBringBuddy(data, level) {
+  if (!level || level.daily || level.tutorial || level.noSpecials) return false;
+  return BOOSTER_KINDS.some(k => (data?.boosters?.[k] | 0) > 0);
+}
+// -> true hvis ett hjelpemiddel av typen ble brukt (ellers false, ingenting endres)
+export function spendBuddy(data, boosterKind) { return BOOSTER_KINDS.includes(boosterKind) && useBooster(data, boosterKind); }
+
+// ---- Rollos rekord: beste vinnerrunde per bane/stopp. -> {prev, best, isRecord, par, beatPar, firstBeat}
+export function recordBestRound(data, levelId, wonRound, level = null) {
+  const n = tourStopOf(levelId), r = Math.max(0, wonRound | 0);
+  let rec;
+  if (n) { const T = data.tour || (data.tour = { best: 0, stops: {} }); T.stops ||= {}; rec = T.stops[n] || (T.stops[n] = { stars: 0, best: 0 }); }
+  else rec = data.levels[levelId] || (data.levels[levelId] = { stars: 0, best: 0 });
+  const prev = rec.round | 0;
+  let lv = level;
+  if (!lv) { try { lv = n ? tourLevel(n) : LEVELS.find(l => String(l.id) === String(levelId)); } catch (e) { lv = null; } }
+  const par = parFor(lv);
+  if (!r) return { prev, best: prev, isRecord: false, par, beatPar: false, firstBeat: false };
+  const isRecord = !prev || r < prev;
+  if (isRecord) rec.round = r;
+  const beatPar = !!par && r <= par, firstBeat = beatPar && !rec.beat;
+  if (beatPar) rec.beat = true;
+  return { prev, best: rec.round, isRecord, par, beatPar, firstBeat };
+}
+// -> {par, best} for kart/intro (best = 0 når banen ikke er vunnet)
+export function parInfo(data, levelId, level = null) {
+  const n = tourStopOf(levelId), rec = n ? data?.tour?.stops?.[n] : data?.levels?.[levelId];
+  let lv = level;
+  if (!lv) { try { lv = n ? tourLevel(n) : LEVELS.find(l => String(l.id) === String(levelId)); } catch (e) { lv = null; } }
+  return { par: parFor(lv), best: rec?.round | 0, beat: !!rec?.beat };
+}
+
+// ---- venner som kommer tilbake: av og til (egen hash, ≈1 av 6 forsøk) står en kjent fra listen på brettet igjen.
+export const FRIEND_ONE_IN = 6;
+const TOWNSFOLK_FIRST = new Set(TOWNSFOLK.flatMap(n => n.split(' ')));
+// -> {id, name, nick, full, color, hood, pet, times (ganger reddet før), pick ∈ [0,1)} | null
+export function returningFriend(data, levelId, attempt = 0) {
+  if (LEVEL_IDS.has(String(levelId)) && +levelId <= 3) return null;
+  const R = Array.isArray(data?.roster) ? data.roster : [];
+  const pool = R.filter(e => !e.rare && e.name && !TOWNSFOLK_FIRST.has(e.name) && String(e.levelId) !== String(levelId));
+  if (pool.length < 4) return null;
+  const key = `friend:${levelId}:${attempt | 0}`;
+  if (hash32(key) % FRIEND_ONE_IN !== 0 || birthdayFor(levelId, attempt)) return null;
+  const r = rngFrom(key), e = pool[r.int(pool.length)];
+  return { id: e.id, name: e.name, nick: e.nick || null, full: e.nick ? `${e.name} ${e.nick}` : e.name, color: e.color | 0, hood: e.hood, pet: e.pet || null,
+    times: 1 + (e.returns | 0), pick: r.next() };
+}
+// Vennen ble reddet igjen. -> antall ganger reddet i alt (2, 3 …) eller 0 hvis ikke i listen lenger
+export function recordReturn(data, rosterId) {
+  const e = (Array.isArray(data?.roster) ? data.roster : []).find(x => x.id === rosterId);
+  if (!e) return 0;
+  e.returns = (e.returns | 0) + 1;
+  return 1 + e.returns;
+}
+
+// ---- rekorder til Town Gazette (B2/C1 kaller recordFeats etter hvert spill)
+const FEAT_KEYS = ['rescued', 'cascade', 'combos', 'woken', 'home', 'snow', 'points'];
+function cleanRecords(raw) {
+  const out = {};
+  for (const k of FEAT_KEYS) {
+    const v = raw[k]; if (!isObj(v) || !(num(v.n) > 0)) continue;
+    out[k] = { n: num(v.n) | 0, levelId: typeof v.levelId === 'number' || typeof v.levelId === 'string' ? v.levelId : null, levelName: typeof v.levelName === 'string' ? v.levelName.slice(0, 60) : '' };
+  }
+  return out;
+}
+// feats = {levelId, levelName, rescued (beste runde), cascade (lengste), combos, woken, home, snow, points (beste runde)}
+// -> nøklene der spilleren satte ny rekord
+export function recordFeats(data, feats = {}) {
+  const R = isObj(data.records) ? data.records : (data.records = {}), fresh = [];
+  for (const k of FEAT_KEYS) {
+    const n = num(feats[k]) | 0; if (!(n > 0) || n <= (R[k]?.n | 0)) continue;
+    R[k] = { n, levelId: feats.levelId ?? null, levelName: String(feats.levelName || '').slice(0, 60) };
+    fresh.push(k);
+  }
+  return fresh;
+}
+// -> {title, issue, headlines: [{head, sub, quote:{who, text}}] (3 stk)} – laget av spillerens egne rekorder, morsomt og kort.
+// key = kapittel-id (tall) eller 'tour-10', 'tour-20' … Deterministisk per key og lagring.
+export function gazette(data, key = 1) {
+  const r = rngFrom(`gazette:${key}:${data?.rosterN | 0}`);
+  const where = v => (v?.levelId != null ? placeLabel(v.levelId, v.levelName) : 'town');
+  const R = isObj(data?.records) ? data.records : {}, cands = [];
+  const fmtN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (R.rescued) cands.push({ head: `LOCAL HERO RESCUES ${fmtN(R.rescued.n)} IN ONE ROUND`, sub: `Witnesses at ${where(R.rescued)} still dizzy.`, who: 'Mayor Puff', text: 'I have prepared a speech. It is eleven pages.' });
+  if (R.cascade?.n >= 3) cands.push({ head: `CASCADE ×${R.cascade.n}! FIGURES FALL FOR HOURS`, sub: `“They just kept tumbling,” says a bystander at ${where(R.cascade)}.`, who: 'Granny Knit', text: 'I dropped three stitches watching it.' });
+  if (R.woken?.n >= 3) cands.push({ head: `${R.woken.n} SLEEPERS WOKEN AT ONCE`, sub: 'Granny demands quiet. Nobody listens.', who: 'Granny Knit', text: 'Some of us were napping too, you know.' });
+  if (R.home?.n >= 2) cands.push({ head: `${R.home.n} TRAVELLERS HOME IN ONE GO`, sub: 'Muddy boots everywhere, reports the Mayor.', who: 'Lamplighter Lou', text: 'I kept the lights on. Just in case.' });
+  if (R.snow?.n >= 4) cands.push({ head: `${R.snow.n} SNOWY SQUARES SWEPT IN A FLASH`, sub: 'Shovel sales plummet.', who: 'Tilly the Builder', text: 'I had just built a snow shovel rack. Typical.' });
+  const ret = (Array.isArray(data?.roster) ? data.roster : []).filter(e => (e.returns | 0) > 0).sort((a, b) => (b.returns | 0) - (a.returns | 0))[0];
+  if (ret) { const t = 1 + (ret.returns | 0); cands.push({ head: `${ret.name.toUpperCase()} RESCUED FOR THE ${t === 2 ? 'SECOND' : t === 3 ? 'THIRD' : t + 'TH'} TIME`, sub: `${ret.name} is “considering a map”.`, who: 'Baker Bun', text: `I keep a cream puff ready for ${ret.name} now.` }); }
+  const bd = (Array.isArray(data?.birthdays) ? data.birthdays : []).at(-1);
+  if (bd) cands.push({ head: `BIRTHDAY PARTY ON THE BOARD!`, sub: `${bd.name}: “Best match of my life.”`, who: 'Baker Bun', text: 'The cake survived. Mostly.' });
+  const cb = Object.entries(data?.combosSeen || {}).sort((a, b) => b[1] - a[1])[0];
+  if (cb) { const nm = { 'bearer+bearer': 'Triple Lift', 'acrobat+acrobat': 'Triple Flip', 'acrobat+bearer': 'Star Cross', 'bearer+circus': 'Cannon Parade', 'acrobat+circus': 'Flying Trapeze', 'circus+circus': 'Big Bang', 'bearer+conductor': 'Lifter Choir', 'acrobat+conductor': 'Acrobat Orchestra', 'circus+conductor': 'Circus Orchestra', 'conductor+conductor': 'The Whole Town Dances' }[cb[0]] || 'Super combo';
+    cands.push({ head: `${nm.toUpperCase()} SEEN ${cb[1]}× – EXPERTS BAFFLED`, sub: 'Ringmaster Rollo claims he invented it.', who: 'Ringmaster Rollo', text: 'I invented it. Write that down.' }); }
+  const alb = albumCount(data);
+  if (alb >= 2) cands.push({ head: `${alb} RARE FOLK SPOTTED IN TOWN`, sub: 'Album nearly full, says nobody in particular.', who: 'Lamplighter Lou', text: 'I saw Professor Owl at the bakery. Twice.' });
+  if ((data?.bestWinStreak | 0) >= 3) cands.push({ head: `${data.bestWinStreak} WINS IN A ROW`, sub: 'Town considers naming a bench after you.', who: 'Mayor Puff', text: 'A bench! With a plaque! Possibly a small one.' });
+  const built = townState(data).built;
+  if (built.length) { const p = PROJECT_BY_ID[built.at(-1)]; cands.push({ head: `${p.name.toUpperCase()} OPENS`, sub: `${p.by} cuts the ribbon with a very big pair of scissors.`, who: p.by, text: 'Best thing I ever built. Until the next one.' }); }
+  cands.push({ head: `${fmtN(data?.totalRescued | 0)} RESCUED SO FAR`, sub: 'The town is getting crowded – in a good way.', who: 'Tilly the Builder', text: 'More houses! I need more houses!' });
+  // tre ulike, de første «sterke» først, litt variert per utgave
+  const strong = cands.slice(0, -1), picks = [];
+  while (strong.length && picks.length < 3) picks.push(strong.splice(r.int(Math.min(strong.length, 4)), 1)[0]);
+  if (picks.length < 3) picks.push(cands.at(-1));
+  while (picks.length < 3) picks.push({ head: 'QUIET WEEK IN TOWN', sub: 'Baker Bun reports no missing cream puffs. Suspicious.', who: 'Baker Bun', text: 'Nothing to see here. *chews*' });
+  const tour = /^tour-(\d+)$/.exec(String(key));
+  return { title: 'The Town Gazette', issue: tour ? `Tour special · stop ${tour[1]}` : `Chapter ${key} edition`,
+    headlines: picks.slice(0, 3).map(x => ({ head: x.head, sub: x.sub, quote: { who: x.who, text: x.text } })) };
 }

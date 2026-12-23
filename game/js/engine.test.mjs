@@ -74,7 +74,8 @@ test('state har feltene fra SPEC', () => {
   assert.ok(s.doors.rows instanceof Set && s.doors.rows.has(1) && s.doors.cols.has(3));
   assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0, painted: 0, home: 0, guards: 0, umbrellas: 0,
     rares: [], undos: 0, boostersUsed: 0, perfectRounds: 0, maxChain: 0, bestRoundRescue: 0, maxSquaresRound: 0,
-    made: { bearer: 0, acrobat: 0, conductor: 0, circus: 0 } });
+    made: { bearer: 0, acrobat: 0, conductor: 0, circus: 0 }, linked: 0 });
+  assert.deepEqual(s.lastFew, []);
 });
 test('samme seed gir samme brett, annen seed annet brett; opts.seed overstyrer', () => {
   assert.deepEqual(colorsOf(E.newGame(lvl())), colorsOf(E.newGame(lvl())));
@@ -287,10 +288,11 @@ test('prioritet: rekke på 4 + 2×2 i samme gruppe → Akrobaten; 5 + 2×2 → D
   gr = firstStep(E.resolveRound(s).events)[1].groups[0];
   assert.equal(gr.special.kind, 'conductor');
 });
-test('L-form (3+3) er én gruppe på 5 uten spesial (90 p)', () => {
+test('L-form (3+3) er én gruppe på 5 (90 p) – pass 6: blir en Circus i hjørnet', () => {
   const s = board(6, ov([[1, 1, '0'], [1, 2, '0'], [1, 3, '0'], [2, 1, '0'], [3, 1, '0']]));
   const gr = firstStep(E.resolveRound(s).events)[1].groups;
-  assert.equal(gr.length, 1); assert.equal(gr[0].cells.length, 5); assert.equal(gr[0].points, 90); assert.equal(gr[0].special, undefined);
+  assert.equal(gr.length, 1); assert.equal(gr[0].cells.length, 5); assert.equal(gr[0].points, 90);
+  assert.deepEqual(gr[0].special && [gr[0].special.kind, gr[0].special.r, gr[0].special.c], ['circus', 1, 1]);
 });
 test('kjede: to rekker ende mot ende i samme rad → ×2 hver, stats.chains', () => {
   const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0'], [3, 3, '1'], [3, 4, '1'], [3, 5, '1']]));
@@ -675,8 +677,8 @@ test('kombo-former: kors, kanonparade, storsmell, dirigent+dirigent', () => {
   assert.equal(cb.key, 'acrobat+bearer');
   assert.ok(cb.cells.every(([r, c]) => r === 3 || c === 1 || (Math.abs(r - 3) <= 1 && Math.abs(c - 1) <= 1)));
   cb = comboOf(board(7, ov([[3, 0, '0'], [3, 1, '0C'], [3, 2, '0'], [2, 1, '2A']])));
-  assert.equal(cb.key, 'acrobat+circus'); assert.equal(cb.name, 'Cannon Parade');
-  assert.ok(cb.cells.every(([r, c]) => Math.abs(r - 3) <= 1 || Math.abs(c - 1) <= 1));
+  assert.equal(cb.key, 'acrobat+circus'); assert.equal(cb.name, 'Flying Trapeze');
+  assert.ok(cb.cells.every(([r, c]) => Math.abs(r - 3) <= 2) && cb.cells.some(([r]) => r === 5) && cb.cells.some(([r]) => r === 1));
   cb = comboOf(board(9, ov([[4, 3, '0'], [4, 4, '0C'], [4, 5, '0'], [5, 4, '2C']])));
   assert.equal(cb.key, 'circus+circus'); assert.equal(cb.cells.length, 81 - 2 - 2);
   const s = board(6, ov([[2, 0, '0'], [2, 1, '0D'], [2, 2, '0'], [3, 1, '4D']]));
@@ -1325,7 +1327,7 @@ test('masteryDone: bare vunnet spill; oppgavene sjekkes mot stats', () => {
   assert.deepEqual(E.masteryDone(s), E.masteryDone(s, L.masteryFor(lv)));
 });
 test('startSpecial: én spesial på en vanlig brikke, ellers samme brett; egen RNG; ikke på noSpecials/dagens', () => {
-  for (const id of [12, 20, 33, 42]) {
+  for (const id of [14, 20, 33, 42]) {
     const lv = L.LEVELS.find(l => l.id === id);
     for (const kind of ['bearer', 'acrobat', 'conductor']) {
       const a = E.newGame(lv), b = E.newGame(lv, { startSpecial: kind });
@@ -1340,6 +1342,8 @@ test('startSpecial: én spesial på en vanlig brikke, ellers samme brett; egen R
     }
   }
   assert.equal(E.newGame(L.LEVELS[2], { startSpecial: 'bearer' }).startSpecial, undefined);
+  // pass 6: ingen vinnerrekke-spesial på opplæringsbaner (noStreakBonus), men «Bring a buddy» ({kind,r,c}) går
+  assert.equal(E.newGame(L.LEVELS.find(l => l.id === 12), { startSpecial: 'bearer' }).startSpecial, undefined);
   assert.equal(E.newGame(L.dailyLevel('2026-12-09'), { startSpecial: 'bearer' }).startSpecial, undefined);
   assert.equal(E.newGame(L.LEVELS[12], { startSpecial: 'circus' }).startSpecial, undefined);
 });
@@ -1399,7 +1403,9 @@ test('store: defaults har pass 3-feltene; lagring rundtur beholder alt', () => {
   assert.deepEqual(e.town, d.town); assert.deepEqual(e.album, d.album); assert.equal(e.winStreak, 4);
   assert.deepEqual(e.tour, d.tour); assert.deepEqual(e.settings, { colorblind: false, fast: true, music: true }); assert.deepEqual(e.outfit, { neck: 'scarf' });
   assert.deepEqual(e.levels[1].mastery, ['noUndo']); assert.equal(e.storySeen[1], true);
-  assert.equal(S.medalsTotal(e), 31);
+  // pass 6: bare medaljer banen fortsatt tilbyr, teller (bane 1–3 har ingen; noUndo bare der den er stil-oppgaven)
+  const offered = L.LEVELS.slice(0, 30).filter(l => L.masteryFor(l).some(t => t.id === 'noUndo')).length + (L.masteryFor(L.tourLevel(5)).some(t => t.id === 'perfectRound') ? 1 : 0);
+  assert.equal(S.medalsTotal(e), offered); assert.ok(offered < 31);
 });
 test('store: migrering av gammel lagring (by fra terskler, ingen progresjon tapt)', () => {
   mem.set(S.KEY, JSON.stringify({ levels: { 1: { stars: 3, best: 900 } }, totalRescued: 1200, people: [300, 300, 300, 300, 0, 0], boosters: { hammer: 2, plus: 0, shuffle: 1 }, townMin: 0, hood: 'bear' }));
@@ -1431,7 +1437,7 @@ test('store: byen – tilgjengelige prosjekter (2–3), kapitler låser opp, bui
   d.totalRescued = 400;
   assert.equal(S.build(d, 'square'), false);                    // ikke låst opp ennå
   assert.ok(S.build(d, 'bakery')); st = S.townState(d);
-  assert.deepEqual(st.built, ['bakery']); assert.equal(st.helpers, 300); assert.equal(S.build(d, 'bakery'), false);
+  assert.deepEqual(st.built, ['bakery']); assert.equal(st.helpers, 400 - S.PROJECTS[1].cost); assert.equal(S.build(d, 'bakery'), false);
   winAll(d, 2); st = S.townState(d);
   assert.deepEqual(st.available.map(p => p.id), ['houses', 'square', 'garden']);
   assert.ok(st.available.length <= 3 && st.canBuild.includes('houses'));
@@ -1445,20 +1451,23 @@ test('store: byen – tilgjengelige prosjekter (2–3), kapitler låser opp, bui
   winAll(d, 11); assert.ok(S.build(d, 'rink'));
   assert.ok(S.townState(d).done); assert.equal(S.townStage(d), 5); assert.equal(S.nextTownStep(d), null);
   // kostnadene følger omtrent hva man redder gjennom spillet
-  const total = S.PROJECTS.reduce((a, p) => a + p.cost, 0); assert.ok(total >= 3000 && total <= 6000, String(total));
+  // pass 6: prisene følger det en typisk spiller tjener (≈ 85 % av ≈ 7 600 ved slutten av kapittel 11)
+  const total = S.PROJECTS.reduce((a, p) => a + p.cost, 0); assert.ok(total >= 5000 && total <= 7500, String(total));
 });
 test('store: album, medaljer/antrekk, vinnerrekke og startSpecialFor', () => {
   const d = S.defaults();
   assert.deepEqual(S.addRares(d, ['gus', 'bo', 'gus']), ['gus', 'bo']); assert.deepEqual(S.addRares(d, ['gus']), []);
   assert.equal(d.album.gus, 3); assert.equal(S.albumCount(d), 2);
   d.levels[5] = { stars: 2, best: 10 };
-  assert.deepEqual(S.recordMastery(d, 5, ['noUndo', 'bigRound']), ['noUndo', 'bigRound']);
-  assert.deepEqual(S.recordMastery(d, 5, ['bigRound', 'chain3']), ['chain3']);
-  assert.deepEqual(d.levels[5], { stars: 2, best: 10, mastery: ['noUndo', 'bigRound', 'chain3'] });
+  const [t1, t2, t3] = L.masteryFor(L.LEVELS.find(l => l.id === 5)).map(t => t.id);
+  assert.deepEqual(S.recordMastery(d, 5, [t1, t2]), [t1, t2]);
+  assert.deepEqual(S.recordMastery(d, 5, [t2, t3]), [t3]);
+  assert.deepEqual(d.levels[5], { stars: 2, best: 10, mastery: [t1, t2, t3] });
   assert.equal(S.medalsTotal(d), 3);
   assert.deepEqual(S.unlockedOutfits(d).map(o => o.id), ['scarf']);
   assert.equal(S.equipOutfit(d, 'cape'), false); assert.ok(S.equipOutfit(d, 'scarf')); assert.ok(S.equipOutfit(d, 'scarf', false));
-  assert.equal(S.OUTFITS.length, 6); assert.equal(new Set(S.OUTFITS.map(o => o.slot)).size, 6);
+  assert.equal(S.OUTFITS.filter(o => !o.region).length, 9); assert.equal(S.OUTFITS.filter(o => o.region).length, 6);
+  assert.equal(new Set(S.OUTFITS.slice(0, 6).map(o => o.slot)).size, 6);
   assert.equal(S.recordWinStreak(d, true), 1); S.recordWinStreak(d, true); assert.equal(S.recordWinStreak(d, true), 3);
   assert.equal(S.recordWinStreak(d, false), 0); assert.equal(d.bestWinStreak, 3);
   assert.deepEqual([0, 2, 3, 4, 5, 7, 8, 20].map(S.startSpecialFor), [null, null, 'bearer', 'bearer', 'acrobat', 'acrobat', 'conductor', 'conductor']);
@@ -1485,7 +1494,7 @@ console.log('pass 4: snow, snowmen, chapter 11');
 {
 const L = await import('./levels.js');
 const S = await import('./store.js');
-const snowLv = (layout, goals, extra = {}) => ({ id: 'sn', N: layout.length, C: 6, moves: 3, maxLen: 2, rounds: 5, seed: 7, goals, layout, ...extra });
+const snowLv = (layout, goals, extra = {}) => ({ id: 'sn', N: layout.length, C: 6, moves: 3, maxLen: 2, rounds: 5, seed: 7, goals, layout, noLastFew: true, ...extra });
 // 6×6 fyll uten treff med overlay; tokens kan ha snø
 const lay6 = (ovl = {}) => Array.from({ length: 6 }, (_, r) => Array.from({ length: 6 }, (_, c) => ovl[`${r},${c}`] ?? filler(r, c)).join(' '));
 test('snø: «*»/«**»-suffiks gir state.snow (lag per celle), null uten snø; token-varianter; feil på void', () => {
@@ -1884,7 +1893,8 @@ test('store pass 5: Combo Book, suvenirer, pynt og festival, antrekk beholdes, l
   assert.equal(m.levels[999], undefined); assert.equal(S.starsTotal(m), 3 + 17);
   assert.equal(m.tour.best, 10);
   assert.ok(m.souvenirs[L.tourLevel(10).souvenir.id] === 1);
-  assert.equal(S.medalsTotal(m), 54);
+  assert.equal(S.medalsTotal(m), [4, ...Array.from({ length: 17 }, (_, i) => i + 5)].reduce((a, id) => a + S.masteryHave(m, id).length, 0));
+  assert.ok(S.medalsTotal(m) < 54);
   assert.ok(m.outfitsOwned.includes('cape'));                            // 45 medaljer med de gamle tersklene
   assert.ok(!m.outfitsOwned.includes('sneakers'));
   assert.ok(S.unlockedOutfits(m).some(o => o.id === 'cape'));
@@ -1903,7 +1913,9 @@ test('store pass 5: Combo Book, suvenirer, pynt og festival, antrekk beholdes, l
   globalThis.localStorage._v = JSON.stringify(t);
   const back = S.load(); assert.deepEqual(back.town.decor, ['lamps']); assert.equal(back.town.festivals, 2);
   // outfit-tersklene stiger og passer medaljene som finnes (bane 4–48 × 3)
-  const th = S.OUTFITS.map(o => o.medals); assert.ok(th.every((x, i) => !i || x > th[i - 1])); assert.ok(th.at(-1) <= 45 * 3 * 0.6);
+  // pass 6: nivåer over 72 (de øverste trenger også Tour-medaljer); regionantrekkene har ingen medaljegrense
+  const th = S.OUTFITS.filter(o => !o.region).map(o => o.medals); assert.ok(th.every((x, i) => !i || x > th[i - 1])); assert.ok(th[5] <= 45 * 3 * 0.6);
+  assert.ok(th.at(-1) > 72 && th.at(-1) <= 45 * 3 + 40 * 3 * 0.5);
   delete globalThis.localStorage;
 });
 }
@@ -1975,6 +1987,242 @@ test('store wave 2: musikk-innstilling (standard på, migrering, av huskes)', ()
   const m = S.load(); assert.equal(m.settings.music, true); assert.equal(m.settings.colorblind, true);
   m.settings.music = false; S.save(m); assert.equal(S.load().settings.music, false);
   globalThis.localStorage._v = 'null'; assert.equal(S.load().settings.music, true);
+  delete globalThis.localStorage;
+});
+}
+
+// ======================================================================== pass 6 (engine)
+{
+const lay6 = (ovl = {}) => Array.from({ length: 6 }, (_, r) => Array.from({ length: 6 }, (_, c) => ovl[`${r},${c}`] ?? filler(r, c)).join(' '));
+const snowLv = (layout, goals, extra = {}) => ({ id: 'sn', N: layout.length, C: 6, moves: 3, maxLen: 2, rounds: 5, seed: 7, goals, layout, noLastFew: true, ...extra });
+console.log('pass 6: Circus fra L/T, link-mål, «de siste få», superkombo teller, buddy, hint-tekster');
+const L6 = await import('./levels.js');
+test('Circus: T-form og +-form (3 + 3 som krysser) blir Circus i krysset; 3×3 virker fortsatt; dragPreview varsler', () => {
+  // T: rad 2 c1..c3 + kolonne 2 r2..r4 (krysset (2,2))
+  const t = board(7, ov([[2, 1, '0'], [2, 2, '0'], [2, 3, '0'], [3, 2, '0'], [4, 2, '0']]));
+  const pv = E.dragPreview(t);
+  assert.deepEqual(pv.specials, [{ r: 2, c: 2, kind: 'circus' }]);
+  const gr = firstStep(E.resolveRound(t).events)[1].groups;
+  assert.equal(gr[0].special.kind, 'circus'); assert.deepEqual([gr[0].special.r, gr[0].special.c], [2, 2]); assert.deepEqual(gr[0].cross, [2, 2]);
+  assert.equal(t.stats.made.circus, 1);
+  // ren rekke på 5 er fortsatt Conductor, firkant 2×2 Acrobat, rekke på 4 Lifter
+  const c5 = board(7, ov([[3, 1, '0'], [3, 2, '0'], [3, 3, '0'], [3, 4, '0'], [3, 5, '0']]));
+  assert.equal(E.dragPreview(c5).specials[0].kind, 'conductor');
+  const sq = board(7, ov([[3, 1, '0'], [3, 2, '0'], [4, 1, '0'], [4, 2, '0']]));
+  assert.equal(E.dragPreview(sq).specials[0].kind, 'acrobat');
+  // 3×3 i én farge: Circus som før
+  const o = []; for (let r = 2; r < 5; r++) for (let c = 2; c < 5; c++) o.push([r, c, '1']);
+  assert.equal(E.dragPreview(board(7, ov(o))).specials[0].kind, 'circus');
+  // noSpecials: ingen Circus
+  assert.equal(E.dragPreview(board(7, ov([[2, 1, '0'], [2, 2, '0'], [2, 3, '0'], [3, 2, '0'], [4, 2, '0']]), { noSpecials: true })).specials.length, 0);
+});
+test('Circus: krysset er en spesial/sta → tyngdepunktet (som før); L12 har en L ett skyv unna', () => {
+  const t = board(7, ov([[2, 1, '0'], [2, 2, '0s'], [2, 3, '0'], [3, 2, '0'], [4, 2, '0']]));
+  const sp = E.dragPreview(t).specials[0];
+  assert.equal(sp.kind, 'circus'); assert.ok(!(sp.r === 2 && sp.c === 2));
+  const l12 = L6.LEVELS.find(l => l.id === 12), s = E.newGame(l12);
+  assert.ok(E.applyShift(s, 'row', 3, 2));
+  assert.ok(E.dragPreview(s).specials.some(x => x.kind === 'circus'));
+  assert.deepEqual(l12.goals[0], { type: 'special', kind: 'circus', n: 2 });
+  const h = E.hint(E.newGame(l12)); assert.match(h.reason, /Circus/);
+});
+test('link-mål: figurer i kjeder teller (delvis uttelling); match-hendelsen har linked; hint/nearMiss/goalFraction forstår det', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0'], [3, 3, '1'], [3, 4, '1'], [3, 5, '1']]), { goals: [{ type: 'link', n: 10 }] });
+  const res = E.resolveRound(s);
+  const gs = firstStep(res.events)[1].groups;
+  assert.ok(gs.every(g => g.linked === 3));
+  assert.ok(s.stats.linked >= 6);
+  const gp = E.goalProgress(s)[0]; assert.equal(gp.type, 'link'); assert.equal(gp.have, s.stats.linked);
+  assert.ok(E.goalFraction(s) > 0.5);
+  // hint: ett skyv unna en kjede
+  const h0 = board(7, ov([[3, 0, '0'], [3, 1, '0'], [2, 2, '0'], [3, 3, '1'], [3, 4, '1'], [3, 5, '1']]), { goals: [{ type: 'link', n: 12 }] });
+  const h = E.hint(h0); assert.ok(h && h.gains.some(g => g.type === 'link'), JSON.stringify(h)); assert.match(h.reason, /figures? in a chain|chain of \d+ figures/);
+  const nm = E.nearMiss(h0); assert.ok(nm && nm.goal === 'link', JSON.stringify(nm));
+  // L10, L11, L26 bruker link; ingen chain3-medalje der
+  for (const id of [10, 11, 26]) { const lv = L6.LEVELS.find(l => l.id === id); assert.ok(lv.goals.some(g => g.type === 'link')); assert.ok(!L6.masteryFor(lv).some(t => t.id === 'chain3')); }
+  assert.ok(E.rarePoolFor(L6.LEVELS.find(l => l.id === 11)).includes('twins'));
+});
+test('superkombo teller +1 mot special-mål (uten kind); special med kind teller bare den typen; combo-mål', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0B'], [3, 2, '0'], [2, 1, '2A']]), { goals: [{ type: 'special', n: 50 }, { type: 'special', kind: 'circus', n: 2 }, { type: 'combo', n: 3 }] });
+  E.resolveRound(s);
+  const [a, b, c] = E.goalProgress(s);
+  assert.ok(s.stats.combos >= 1);
+  assert.equal(a.have, s.stats.specials + s.stats.combos); assert.equal(b.have, s.stats.made.circus); assert.equal(c.have, s.stats.combos);
+});
+test('«de siste få»: ≤3 (eller ≤10 %) igjen av paint → fjerning skvetter nabocellene rene (splash + paint-hendelse), lastFew', () => {
+  // 7×7 paint all: mal alt unntatt 3 celler, så et treff ved siden av to av dem
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'paint', n: 'all' }] });
+  for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) s.paint[r][c] = true;
+  s.paint[2][1] = false; s.paint[4][2] = false; s.paint[6][6] = false; s.stats.painted = 46;
+  assert.deepEqual(E.lastFewCells(s).map(x => x.join()).sort(), ['2,1,paint', '4,2,paint', '6,6,paint']);
+  const pv = E.dragPreview(s); assert.ok(pv.hits.some(h => h.type === 'splash' && h.r === 2 && h.c === 1));
+  const res = E.resolveRound(s);
+  const sp = res.events.find(e => e.type === 'splash');
+  assert.ok(sp && sp.goal === 'paint'); assert.deepEqual(sp.cells.map(x => x.join()).sort(), ['2,1', '4,2']);
+  const pi = res.events.indexOf(sp); assert.equal(res.events[pi + 1].type, 'paint'); assert.ok(res.events[pi + 1].splash);
+  assert.ok(s.paint[2][1] && s.paint[4][2]); assert.equal(s.stats.painted, 48);
+  assert.deepEqual(s.lastFew, [[6, 6, 'paint']]);
+  // ikke aktiv tidlig: et ferskt paint-brett skvetter ikke
+  const f = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'paint', n: 'all' }] });
+  assert.ok(!E.resolveRound(f).events.some(e => e.type === 'splash')); assert.deepEqual(f.lastFew, []);
+});
+test('«de siste få» for snø: naboceller med snø (også dyp) ryddes helt; noLastFew slår av', () => {
+  const lay = lay6({ '0,0': '0', '0,1': '0', '1,2': '0', '1,0': '3*', '5,5': '4**', '1,1': '5**' });
+  const s = E.newGame(snowLv(lay, [{ type: 'snow', n: 'all' }], { noLastFew: false }));
+  assert.equal(E.lastFewCells(s).length, 3);
+  E.applyShift(s, 'col', 2, -1);
+  const res = E.resolveRound(s);
+  assert.ok(res.events.some(e => e.type === 'splash' && e.goal === 'snow'));
+  assert.equal(s.snow[1][0], 0); assert.equal(s.snow[1][1], 0); assert.equal(s.stats.snow, 2);
+  const off = E.newGame(snowLv(lay, [{ type: 'snow', n: 'all' }]));
+  E.applyShift(off, 'col', 2, -1); assert.ok(!E.resolveRound(off).events.some(e => e.type === 'splash'));
+});
+test('«de siste få» for reisende: lastFew peker på reisende når ≤2 hjemkomster mangler', () => {
+  const s = board(7, ov([[2, 3, 'h']]), { goals: [{ type: 'home', n: 1 }] });
+  assert.deepEqual(E.lastFewCells(s), [[2, 3, 'home']]);
+});
+test('Bring a buddy: startSpecial {kind,r,c} på valgt celle; ugyldig celle → egen RNG; liste med vinnerrekke + buddy', () => {
+  const lv = L6.LEVELS.find(l => l.id === 20);
+  const a = E.newGame(lv, { startSpecial: { kind: 'acrobat', r: 2, c: 3 } });
+  assert.equal(a.grid[2][3].kind, 'acrobat'); assert.deepEqual(a.startSpecial, { kind: 'acrobat', tileId: a.grid[2][3].id, r: 2, c: 3, buddy: true });
+  assert.ok(E.buddyCells(E.newGame(lv)).some(([r, c]) => r === 2 && c === 3));
+  const bad = E.newGame(lv, { startSpecial: { kind: 'conductor', r: 99, c: 0 } });
+  assert.equal(bad.startSpecials.length, 1); assert.equal(bad.grid[bad.startSpecial.r][bad.startSpecial.c].kind, 'conductor');
+  const both = E.newGame(lv, { startSpecial: ['bearer', { kind: 'conductor', r: 0, c: 0 }] });
+  assert.equal(both.startSpecials.length, 2); assert.equal(both.grid[0][0].kind, 'conductor');
+  assert.equal(both.grid.flat().filter(t => t.kind !== 'normal').length, 2);
+  // teach-bane: buddy går, vinnerrekke ikke
+  const l4 = L6.LEVELS.find(l => l.id === 4);
+  const t4 = E.newGame(l4, { startSpecial: ['bearer', { kind: 'acrobat', r: 0, c: 0 }] });
+  assert.equal(t4.startSpecials.length, 1); assert.equal(t4.startSpecial.kind, 'acrobat');
+  // samme brett/RNG ellers
+  assert.equal(a.rng.s, E.newGame(lv).rng.s);
+});
+test('hint-tekster pass 6: begge mål, entall, chalk, «– even more with your next slide»; Flying Trapeze ≠ Cannon Parade', () => {
+  const two = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0'], [5, 0, '1'], [5, 1, '1'], [5, 2, '1']]), { goals: [{ type: 'rescue', color: 0, n: 30 }, { type: 'rescue', color: 1, n: 30 }] });
+  // ingen skyv trengs: gevinsten står på brettet – hint finner noe bedre eller sier begge
+  const h = E.hint(two); assert.ok(h);
+  assert.ok(!/\b1 (reds|yellows|blues|greens|purples|oranges)\b/.test(h.reason), h.reason);
+  const one = board(6, ov([[2, 0, '3'], [2, 1, '3'], [3, 2, '3']]), { goals: [{ type: 'rescue', color: 3, n: 1 }] });
+  const h1 = E.hint(one); assert.ok(h1 && !/1 blues/.test(h1.reason), h1?.reason);
+  assert.notEqual(E.COMBOS['bearer+circus'].name, E.COMBOS['acrobat+circus'].name);
+  assert.ok(Object.values(E.COMBOS).every(c => typeof c.desc === 'string' && c.desc.length > 5));
+  const lv2 = L6.LEVELS.find(l => l.id === 2), r2 = E.hint(E.newGame(lv2)).reason;
+  assert.match(r2, /reds and \d+ yellows/);
+  for (const l of L6.LEVELS) { const r = E.hint(E.newGame(l))?.reason || ''; assert.ok(!/tiles?\b/.test(r) && !/\b1 \w+s\b(?! in)/.test(r.replace(/1 (snowy )?squares?/, '')), `${l.id}: ${r}`); }
+});
+}
+
+// ======================================================================== pass 6 (store)
+{
+console.log('pass 6: store');
+const S = await import('./store.js');
+const L = await import('./levels.js');
+const mem6 = (v) => { globalThis.localStorage = { _v: v == null ? null : JSON.stringify(v), getItem() { return this._v; }, setItem(k, x) { this._v = x; } }; };
+test('medaljer: bare id-er banen tilbyr teller (gamle beholdes i lagringen); Tour-medaljer; recordLevel beholder medaljene', () => {
+  const d = S.defaults(), t4 = L.masteryFor(L.LEVELS.find(l => l.id === 4)).map(t => t.id);
+  d.levels[4] = { stars: 3, best: 1, mastery: ['fastWin', 'squares3', t4[0]].filter((x, i, a) => a.indexOf(x) === i) };
+  d.levels[1] = { stars: 3, best: 1, mastery: ['noUndo', 'noBoosters', 'bigRound'] };
+  assert.deepEqual(S.masteryHave(d, 1), []);
+  assert.deepEqual(S.masteryHave(d, 4), d.levels[4].mastery.filter(id => t4.includes(id)));
+  assert.equal(S.medalsTotal(d), S.masteryHave(d, 4).length);
+  const tt = L.masteryFor(L.tourLevel(3)).map(t => t.id); assert.equal(tt.length, 3);
+  S.recordMastery(d, 'tour-3', [tt[0], 'zzz']); assert.deepEqual(S.masteryHave(d, 'tour-3'), [tt[0]]);
+  // omspill: recordLevel tar ikke bort medaljer/rekordrunde
+  S.recordLevel(d, 4, 500, 1); assert.ok(Array.isArray(d.levels[4].mastery) && d.levels[4].stars === 3);
+  mem6(d); const back = S.load(); assert.deepEqual(back.levels[1].mastery, ['noUndo', 'noBoosters', 'bigRound']);   // rå id-er beholdes
+  delete globalThis.localStorage;
+});
+test('bursdagsgave én gang for alltid per key (ny innlasting eller omstart gir ingen ny gave)', () => {
+  let b = null, a = 0; for (; a < 200 && !b; a++) b = S.birthdayFor(5, a);
+  assert.ok(b && typeof b.key === 'string');
+  const d = S.defaults(), h0 = Object.values(d.boosters).reduce((x, y) => x + y, 0);
+  const r1 = S.recordBirthday(d, { name: b.name, levelId: 5, key: b.key });
+  assert.ok(r1.booster && !r1.repeat && S.birthdayGiven(d, b.key));
+  mem6(d); const back = S.load(); assert.ok(S.birthdayGiven(back, b.key));
+  const r2 = S.recordBirthday(back, { name: b.name, levelId: 5, key: b.key });
+  assert.equal(r2.booster, null); assert.ok(r2.repeat); assert.equal(Object.values(back.boosters).reduce((x, y) => x + y, 0), h0 + 1);
+  assert.equal(back.birthdays.length, 1);
+  delete globalThis.localStorage;
+});
+test('regionantrekk: 2★ på alle 10 stoppene i regionen; nye nivåer over 72 medaljer; recordTour gir outfits', () => {
+  const d = S.defaults(); d.levels[42] = { stars: 1, best: 1 };
+  for (let n = 1; n <= 9; n++) S.recordTour(d, n, 100, 2);
+  assert.equal(S.regionProgress(d, 'seaside').have, 9); assert.ok(!S.unlockedOutfits(d).some(o => o.id === 'sailorcap'));
+  const r = S.recordTour(d, 10, 100, 3);
+  assert.deepEqual(r.outfits, ['sailorcap']); assert.ok(S.regionProgress(d, 'seaside').done && S.equipOutfit(d, 'sailorcap'));
+  assert.equal(S.regionProgress(d, 'orchard').have, 0);
+  assert.ok(S.OUTFITS.filter(o => o.region).every(o => L.TOUR_REGIONS.some(R => R.id === o.region)));
+  assert.equal(new Set(S.OUTFITS.filter(o => o.region).map(o => o.region)).size, L.TOUR_REGIONS.length);
+});
+test('byen pass 6: oppgraderinger (3 nivåer per bygg), festivalgave etter valg, kister per 15 stjerner (gamle beholdes)', () => {
+  const d = S.defaults(); d.totalRescued = 2000;
+  assert.deepEqual(S.upgradeState(d), []); assert.equal(S.buyUpgrade(d, 'houses'), null);
+  assert.ok(S.build(d, 'houses'));
+  let u = S.upgradeState(d); assert.equal(u.length, 1); assert.equal(u[0].tier, 0); assert.equal(u[0].next.cost, S.UPGRADE_COST[0]);
+  const h0 = S.townState(d).helpers;
+  assert.deepEqual(S.buyUpgrade(d, 'houses'), { id: 'houses', tier: 1, name: S.UPGRADES.houses[0].name });
+  S.buyUpgrade(d, 'houses'); S.buyUpgrade(d, 'houses'); assert.equal(S.buyUpgrade(d, 'houses'), null);
+  assert.equal(S.upgradeTier(d, 'houses'), 3); assert.equal(S.townState(d).helpers, h0 - S.UPGRADE_COST.reduce((a, b) => a + b, 0));
+  assert.ok(Object.keys(S.UPGRADES).length === S.PROJECTS.length && Object.values(S.UPGRADES).every(t => t.length === 3 && t.every(x => x.name && x.desc)));
+  mem6(d); assert.equal(S.load().town.upgrades.houses, 3);
+  // festival: spilleren velger
+  const t = S.defaults(); t.totalRescued = 99999; t.town = { built: S.PROJECTS.map(p => p.id), spent: 0 };
+  assert.equal(S.throwFestival(t, 'shuffle').booster, 'shuffle'); assert.equal(S.throwFestival(t, 'shuffle').booster, 'shuffle');
+  // kister: ny lagring per 15, gammel lagring beholder åpnede kister (10-regelen) og fortsetter per 15
+  const n = S.defaults(); for (let i = 1; i <= 15; i++) n.levels[i] = { stars: 3, best: 1 };   // 45 stjerner
+  assert.equal(S.chestsEarned(n), 3); assert.deepEqual(S.nextChestAt(n), { at: 60, left: 15 });
+  mem6({ levels: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [i + 1, { stars: 3, best: 1 }])), chests: 4, boosters: { hammer: 1, plus: 1, shuffle: 1 } });
+  const o = S.load(); assert.equal(o.chestsOld, 4); assert.equal(S.chestsEarned(o), 4 + 0); assert.deepEqual(S.claimChests(o), []);
+  o.levels[16] = { stars: 3, best: 1 }; o.levels[17] = { stars: 3, best: 1 };   // 51 = 40 + 11
+  assert.equal(S.chestsEarned(o), 4); o.levels[18] = { stars: 3, best: 1 }; assert.equal(S.chestsEarned(o), 4);   // 54
+  o.levels[19] = { stars: 1, best: 1 }; assert.equal(S.chestsEarned(o), 5); assert.equal(S.claimChests(o).length, 1);   // 55 = 40 + 15
+  delete globalThis.localStorage;
+});
+test('Bring a buddy, vinnerrekke på teach-baner, Rollos rekord (parFor, recordBestRound, parInfo)', () => {
+  const d = S.defaults();
+  assert.ok(S.canBringBuddy(d, L.LEVELS.find(l => l.id === 20))); assert.ok(!S.canBringBuddy(d, L.LEVELS[0]));
+  assert.ok(S.spendBuddy(d, 'plus')); assert.equal(d.boosters.plus, 0); assert.equal(S.spendBuddy(d, 'plus'), false);
+  assert.equal(S.startSpecialFor(5, L.LEVELS.find(l => l.id === 4)), null); assert.equal(S.startSpecialFor(5, L.LEVELS.find(l => l.id === 5)), 'acrobat');
+  assert.deepEqual(L.LEVELS.filter(l => l.noStreakBonus).map(l => l.id), [4, 6, 8, 12, 13]);
+  const l13 = L.LEVELS.find(l => l.id === 13), par = L.parFor(l13);
+  assert.equal(par, l13.starRounds[1]); assert.ok(L.isRolloLevel(l13) && !L.isRolloLevel(L.LEVELS.find(l => l.id === 14)) && L.isRolloLevel(L.tourLevel(4)));
+  assert.match(L.rolloLine(l13), /Rollo did this in round \d/);
+  let r = S.recordBestRound(d, 13, par + 2); assert.ok(r.isRecord && !r.beatPar); assert.equal(S.parInfo(d, 13).best, par + 2);
+  r = S.recordBestRound(d, 13, par); assert.ok(r.isRecord && r.beatPar && r.firstBeat);
+  r = S.recordBestRound(d, 13, par); assert.ok(!r.isRecord && r.beatPar && !r.firstBeat);
+  S.recordBestRound(d, 'tour-7', 3); assert.equal(S.parInfo(d, 'tour-7').best, 3);
+  mem6(d); const back = S.load(); assert.equal(back.levels[13].round, par); assert.ok(back.levels[13].beat); assert.equal(back.tour.stops[7].round, 3);
+  delete globalThis.localStorage;
+});
+test('venner som kommer tilbake + færre gjentatte navn (ingen Bun/Tilly/Lou)', () => {
+  const d = S.defaults();
+  for (let l = 4; l < 14; l++) S.recordRoster(d, { levelId: l, byColor: [3, 3, 3, 0, 0, 0], seed: 's' });
+  const names = d.roster.map(e => e.name);
+  assert.equal(new Set(names).size, names.length, names.join());
+  assert.ok(!names.some(n => ['Bun', 'Tilly', 'Lou', 'Lulu'].includes(n)));
+  assert.ok(!S.FOLK_NAMES.some(n => ['Bun', 'Tilly', 'Lou', 'Lulu', 'Biscuit'].includes(n)));
+  let f = null, k = 0; for (; k < 300 && !f; k++) f = S.returningFriend(d, 30, k);
+  assert.ok(f && f.name && f.times === 1 && f.pick >= 0 && f.pick < 1, JSON.stringify(f));
+  assert.deepEqual(S.returningFriend(d, 30, k - 1), f);
+  let hits = 0; for (let a = 0; a < 600; a++) if (S.returningFriend(d, 31, a)) hits++;
+  assert.ok(hits > 50 && hits < 160, String(hits));
+  assert.equal(S.recordReturn(d, f.id), 2); assert.equal(S.returningFriend(d, 30, k - 1).times, 2);
+  mem6(d); assert.equal(S.load().roster.find(e => e.id === f.id).returns, 1);
+  assert.equal(S.returningFriend(S.defaults(), 30, k - 1), null);
+  delete globalThis.localStorage;
+});
+test('Town Gazette: tre overskrifter fra spillerens egne rekorder, deterministisk', () => {
+  const d = S.defaults();
+  assert.deepEqual(S.recordFeats(d, { levelId: 12, levelName: 'Circus!', rescued: 31, cascade: 4, combos: 2 }), ['rescued', 'cascade', 'combos']);
+  assert.deepEqual(S.recordFeats(d, { levelId: 13, rescued: 20, cascade: 5 }), ['cascade']);
+  d.birthdays = [{ name: 'Momo', levelId: 5, levelName: '', date: '' }]; d.combosSeen = { 'acrobat+bearer': 3 };
+  const g = S.gazette(d, 3);
+  assert.equal(g.headlines.length, 3); assert.equal(new Set(g.headlines.map(h => h.head)).size, 3);
+  assert.ok(g.headlines.every(h => h.head && h.sub && h.quote.who && h.quote.text));
+  assert.deepEqual(S.gazette(d, 3), g); assert.match(S.gazette(d, 'tour-10').issue, /stop 10/);
+  assert.equal(S.gazette(S.defaults(), 1).headlines.length, 3);
+  mem6(d); assert.equal(S.load().records.cascade.n, 5);
   delete globalThis.localStorage;
 });
 }

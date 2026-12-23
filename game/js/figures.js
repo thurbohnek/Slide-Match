@@ -213,7 +213,8 @@ function rareGuess(x){
 // registrer levels.RARES ({id, look}) så tile.rare = id finner riktig utseende
 export function setRares(list){for(const r of list||[])if(r&&r.id!=null)rareReg.set(String(r.id),RARE_LOOKS.includes(r.look)?r.look:rareGuess(r.look||r.id))}
 export function rareKey(x){if(x==null||x===false||x==='')return null;const s=String(x);if(RARE_LOOKS.includes(s))return s;if(rareReg.has(s))return rareReg.get(s);return rareGuess(s)}
-const OUTFIT_KEYS=[['scarf','scarf'],['sneak','gold'],['shoe','gold'],['boot','gold'],['badge','badge'],['sungl','glasses'],['glass','glasses'],['shade','glasses'],
+const OUTFIT_KEYS=[['bdcrown','crown'],['crown','kcrown'],['rainbow','rainbow'],['bowtie','bowtie'],['sailor','sailor'],['sunhat','sunhat'],['earmuff','muffs'],
+  ['apple','apples'],['basket','apples'],['lantern','lantern'],['rope','rope'],['scarf','scarf'],['sneak','gold'],['shoe','gold'],['boot','gold'],['badge','badge'],['sungl','glasses'],['glass','glasses'],['shade','glasses'],
   ['party','party'],['hat','party'],['cape','cape'],['cloak','cape'],['star','badge'],['gold','gold']];
 const outfitIds=of=>!of?[]:typeof of==='string'?[of]:Array.isArray(of)?of.filter(Boolean):typeof of==='object'?Object.values(of).filter(v=>typeof v==='string'&&v):[];
 const HAT_RARES={chef:1,monocle:1,captain:1,flowerhat:1,professor:1,helmet:1,dj:1};
@@ -225,12 +226,20 @@ function dress(look,kind,guard){
   let D=dressCache.get(key);if(D)return D;
   D={r:rk,cb,bow:rk==='twins'||!!look.__bow};
   for(const id of ids){const s=String(id).toLowerCase();for(const [k,v] of OUTFIT_KEYS)if(s.includes(k)){D[v]=true;break}}
-  if((rk&&HAT_RARES[rk])||kind==='bearer'||kind==='conductor'||guard||look.__bow)D.party=false;
+  if(D.rainbow)D.cape=true;
+  D.back=!!(D.cape||D.rope);
+  if((rk&&HAT_RARES[rk])||kind==='bearer'||kind==='conductor'||guard||look.__bow)D.party=D.crown=D.kcrown=D.sailor=D.sunhat=D.muffs=false;
+  if(D.crown)D.party=D.kcrown=D.sailor=D.sunhat=D.muffs=false;
+  if(rk==='dj')D.muffs=false;
+  if(D.r==='monocle'||D.r==='doctor')D.bowtie=false;
+  if(D.r&&D.r!=='twins')D.apples=D.lantern=false;   // sjeldne med egne ting i hånda                 // bursdagsbarnet: krone med lys i stedet for festhatten (skiller seg ut også når alle har festhatt)
   if(rk==='grandpa'||rk==='monocle'||rk==='baby')D.glasses=false;
   if(rk==='baby'||rk==='doctor')D.badge=false;
   if(rk==='doctor')D.scarf=false;
   if(rk==='skates')D.gold=false;
-  D.hat=!!((rk&&HAT_RARES[rk]&&rk!=='dj')||D.party);
+  D.hat=!!((rk&&HAT_RARES[rk]&&rk!=='dj')||D.party||D.crown||D.kcrown||D.sailor||D.sunhat||D.muffs);
+  D.head=!!(rk||D.glasses||D.party||D.crown||D.bow||D.kcrown||D.sailor||D.sunhat||D.muffs);
+  D.body=!!(rk||D.scarf||D.badge||D.bowtie||D.rope||D.apples||D.lantern);
   D.key=key;dressCache.set(key,D);if(dressCache.size>300)dressCache.delete(dressCache.keys().next().value);
   return D;
 }
@@ -337,12 +346,28 @@ function rareHead(D,v,p,o){
   if(D.glasses)front+=lenses(4.3,3.4,'#1d1a24','#1d1a24',1.4,true);
   if(D.party){const cx=hc-1.5*sa,y=hy-14;
     front+=`<g transform="rotate(${f1(12*ca)} ${f1(cx)} ${f1(y)})"><path d="M${f1(cx-8.4)},${f1(y)}L${f1(cx+.6)},${f1(y-20)}L${f1(cx+8.4)},${f1(y)}Q${f1(cx)},${f1(y+2.4)} ${f1(cx-8.4)},${f1(y)}Z" fill="#a46cf0" stroke="#5b2fa0" stroke-width="1" stroke-linejoin="round"/><path d="M${f1(cx-6.4)},${f1(y-4.6)}L${f1(cx+7)},${f1(y-1.4)}M${f1(cx-3.6)},${f1(y-11)}L${f1(cx+4.2)},${f1(y-8.4)}" stroke="#ffd23f" stroke-width="2.4" stroke-linecap="round"/><circle cx="${f1(cx+.6)}" cy="${f1(y-21)}" r="3" fill="#ff5d8f" stroke="#b8235a" stroke-width=".8"/></g>`}
+  if(D.crown){const cx=hc-1*sa,y=hy-13.4,X=d=>f1(cx+d);
+    // gullkrone med tre takker, edelsteiner og et lite bursdagslys med flamme på midttakken
+    front+=`<g transform="rotate(${f1(-5*ca)} ${f1(cx)} ${f1(y)})"><path d="M${X(-9.6)},${f1(y)}L${X(-10.8)},${f1(y-9.6)}L${X(-5.2)},${f1(y-4.6)}L${X(0)},${f1(y-11.4)}L${X(5.2)},${f1(y-4.6)}L${X(10.8)},${f1(y-9.6)}L${X(9.6)},${f1(y)}Q${X(0)},${f1(y+2.6)} ${X(-9.6)},${f1(y)}Z" fill="#ffd23f" stroke="#a8730a" stroke-width="1.2" stroke-linejoin="round"/><path d="M${X(-9.4)},${f1(y-2.6)}Q${X(0)},${f1(y-.4)} ${X(9.4)},${f1(y-2.6)}" stroke="#fff3b0" stroke-width="1.3" fill="none"/><circle cx="${X(0)}" cy="${f1(y-3.2)}" r="1.9" fill="#ff5d8f" stroke="#b8235a" stroke-width=".6"/><circle cx="${X(-6.2)}" cy="${f1(y-2.4)}" r="1.3" fill="#3fc4e8"/><circle cx="${X(6.2)}" cy="${f1(y-2.4)}" r="1.3" fill="#3fc4e8"/><circle cx="${X(-10.8)}" cy="${f1(y-10)}" r="1.2" fill="#fff3b0"/><circle cx="${X(10.8)}" cy="${f1(y-10)}" r="1.2" fill="#fff3b0"/><rect x="${X(-1.4)}" y="${f1(y-18.4)}" width="2.8" height="7.6" rx=".8" fill="#fffaf3" stroke="#ff5d8f" stroke-width=".9"/><path d="M${X(-1.3)},${f1(y-16)}l2.6,-1.4M${X(-1.3)},${f1(y-13.4)}l2.6,-1.4" stroke="#ff5d8f" stroke-width=".9"/><path d="M${X(0)},${f1(y-25)}q2.6,3.2 1.6,5.2q-1.6,1.8 -3.2,0q-1,-2 1.6,-5.2Z" fill="#ffb703" stroke="#d9480f" stroke-width=".6"/><ellipse cx="${X(0)}" cy="${f1(y-20.6)}" rx=".8" ry="1.3" fill="#fff6c2"/></g>`}
+  if(D.kcrown){const cx=hc-1*sa,y=hy-14.4,X=d=>f1(cx+d);
+    // liten krone: lavere, på snei, lilla steiner – uten bursdagslyset
+    front+=`<g transform="rotate(${f1(10*ca)} ${f1(cx)} ${f1(y)})"><path d="M${X(-7.4)},${f1(y)}L${X(-8.2)},${f1(y-7.4)}L${X(-3.8)},${f1(y-3.6)}L${X(0)},${f1(y-8.6)}L${X(3.8)},${f1(y-3.6)}L${X(8.2)},${f1(y-7.4)}L${X(7.4)},${f1(y)}Q${X(0)},${f1(y+2)} ${X(-7.4)},${f1(y)}Z" fill="#ffd23f" stroke="#a8730a" stroke-width="1.1" stroke-linejoin="round"/><circle cx="${X(0)}" cy="${f1(y-2.6)}" r="1.6" fill="#8e5cf0" stroke="#4b2a8f" stroke-width=".5"/><circle cx="${X(-8.2)}" cy="${f1(y-7.8)}" r="1.1" fill="#fff3b0"/><circle cx="${X(0)}" cy="${f1(y-9)}" r="1.1" fill="#fff3b0"/><circle cx="${X(8.2)}" cy="${f1(y-7.8)}" r="1.1" fill="#fff3b0"/></g>`}
+  if(D.sailor){const cx=hc-1*sa,y=hy-13.6,X=d=>f1(cx+d);
+    front+=`<g transform="rotate(${f1(-8*ca)} ${f1(cx)} ${f1(y)})"><path d="M${X(-12.4)},${f1(y)}Q${X(-12)},${f1(y-9.6)} ${X(0)},${f1(y-10)}Q${X(12)},${f1(y-9.6)} ${X(12.4)},${f1(y)}Z" fill="#fffaf3" stroke="#9aa6b8" stroke-width="1"/><path d="M${X(-12.8)},${f1(y-.6)}Q${X(0)},${f1(y+3)} ${X(12.8)},${f1(y-.6)}" stroke="#1d3c78" stroke-width="3.6" fill="none" stroke-linecap="round"/><circle cx="${X(0)}" cy="${f1(y-10.8)}" r="2.6" fill="#e63946"/>${ca>.2?`<path d="M${X(-1.6)},${f1(y-6.6)}v3.6m-1.8,-1.4q1.8,2.2 3.6,0" stroke="#1d3c78" stroke-width=".9" fill="none" stroke-linecap="round"/>`:''}</g>`}
+  if(D.sunhat){const cx=hc-1*sa,y=hy-12.4,X=d=>f1(cx+d);
+    front+=`<ellipse cx="${X(0)}" cy="${f1(y)}" rx="24" ry="5.2" fill="#f3d58a" stroke="#b88a2e" stroke-width="1"/><path d="M${X(-11.6)},${f1(y)}Q${X(-11)},${f1(y-11)} ${X(0)},${f1(y-11.4)}Q${X(11)},${f1(y-11)} ${X(11.6)},${f1(y)}Z" fill="#f7dd9a" stroke="#b88a2e" stroke-width="1"/><path d="M${X(-11.6)},${f1(y-2.4)}Q${X(0)},${f1(y)} ${X(11.6)},${f1(y-2.4)}" stroke="#ff7aa8" stroke-width="2.8" fill="none"/><circle cx="${f1(cx+8*ca)}" cy="${f1(y-3)}" r="2.4" fill="#fff" stroke="#ffb703" stroke-width="1.2"/>`}
+  if(D.muffs){
+    const cups=[-1,1].map(s=>({s,x:hc+s*18.4*ca,d:-s*18.4*sa})),rx=Math.max(.6,18.6*aca);
+    const cup=c=>`<circle cx="${f1(c.x)}" cy="${f1(hy)}" r="6.4" fill="#ff8fb8" stroke="#c94f7c" stroke-width=".9"/><circle cx="${f1(c.x-1.6)}" cy="${f1(hy-1.8)}" r="2" fill="#ffd0e2"/>`;
+    for(const c of cups)if(c.d<-3)back+=cup(c);
+    front+=`<path d="M${f1(hc-rx)},${f1(hy-3)}A${f1(rx)},20.6 0 0 1 ${f1(hc+rx)},${f1(hy-3)}" stroke="#c94f7c" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+    for(const c of cups)if(c.d>=-3)front+=cup(c)}
   if(D.bow){const q=headAt(v,38,13.6),s=`${bowSvg(q.x,hy-15.4,.82,18*ca)}`;if(q.c>-.35)front+=s;else back+=s}
   return {back,front};
 }
 
 // ting i hånda: stokk, sleiv, vitnemål. H = hånda, free = hånda er ledig nede ved siden
-function heldItem(r,H,skin,free){
+function heldItem(r,H,skin,free,D){
   if(r==='grandpa'){
     if(!free)return {pre:`<path d="M66,62Q70.6,57 74,61.4L71.4,96.4" stroke="#5a3418" stroke-width="4.4" fill="none" stroke-linecap="round"/><path d="M66,62Q70.6,57 74,61.4L71.4,96.4" stroke="#a5703c" stroke-width="2.6" fill="none" stroke-linecap="round"/>`,post:''};
     const x=H[0]+.8,y=H[1]-1.4;
@@ -354,6 +379,7 @@ function heldItem(r,H,skin,free){
     const m=H[1]<56,dx=m?-11:4.4,dy=m?-3:-14,ex=H[0]+dx,ey=H[1]+dy,rot=m?-70:16;
     return {pre:'',post:`<path d="M${f1(H[0]-dx*.1)},${f1(H[1]-dy*.1)}L${f1(H[0]+dx*.75)},${f1(H[1]+dy*.75)}" stroke="#7a4a22" stroke-width="3.2" stroke-linecap="round"/><path d="M${f1(H[0]-dx*.1)},${f1(H[1]-dy*.1)}L${f1(H[0]+dx*.75)},${f1(H[1]+dy*.75)}" stroke="#c98b4b" stroke-width="1.8" stroke-linecap="round"/><ellipse cx="${f1(ex)}" cy="${f1(ey)}" rx="3" ry="4.2" fill="#c98b4b" stroke="#7a4a22" stroke-width="1.1" transform="rotate(${rot} ${f1(ex)} ${f1(ey)})"/><circle cx="${f1(H[0])}" cy="${f1(H[1])}" r="4.8" fill="${skin}"/>`}}
   if(!free)return null;
+  if(D&&(D.apples||D.lantern)&&(!r||r==='twins'))return outfitHeld(D,H,skin);
   if(r==='professor')return {pre:'',post:`<g transform="translate(${f1(H[0])},${f1(H[1])}) rotate(-28)"><rect x="-2.8" y="-12" width="5.6" height="17" rx="2.4" fill="#fffaf0" stroke="#c2b59b" stroke-width="1"/><rect x="-3.1" y="-5" width="6.2" height="2.6" fill="#d7263d"/></g><circle cx="${f1(H[0])}" cy="${f1(H[1])}" r="4.8" fill="${skin}"/>`};
   return null;
 }
@@ -395,12 +421,40 @@ function dressBody(D,ci,p,by,a2,S,edge,hc,hy){
     const tl=`<path d="M${f1(tail.x-3)},${f1(y+3.4)}L${f1(tail.x+3)},${f1(y+3.4)}L${f1(tail.x+2.4+tail.dx)},${f1(y+15)}L${f1(tail.x-3.6+tail.dx)},${f1(y+15)}Z" fill="${c1}" stroke="${shade(c1,.6)}" stroke-width=".9" stroke-linejoin="round"/><path d="M${f1(tail.x-3.2+tail.dx*.4)},${f1(y+8)}h${f1(6)}" stroke="${c2}" stroke-width="2"/><path d="M${f1(tail.x-2.8+tail.dx)},${f1(y+15)}v2M${f1(tail.x-.6+tail.dx)},${f1(y+15)}v2M${f1(tail.x+1.6+tail.dx)},${f1(y+15)}v2" stroke="${c1}" stroke-width="1.1" stroke-linecap="round"/>`;
     if(tq.v>0)neck+=tl;else pre=tl+pre;
   }
+  if(D.bowtie&&ca>-.2){const q=S(0,45.4+by);if(q.v>0){const k=Math.max(.35,q.v),bc=ci===0||ci===5?"#1d3c78":"#d7263d",bd=ci===0||ci===5?"#0d1f45":"#7a1020";neck+=`<g transform="translate(${f1(q.x)},${f1(hy+16.2)}) scale(${f1(k*115)/100},1.15)"><path d="M0,0L-7.4,-4.6Q-8.6,0 -7.4,4.6ZM0,0L7.4,-4.6Q8.6,0 7.4,4.6Z" fill="${bc}" stroke="${bd}" stroke-width=".9" stroke-linejoin="round"/><circle cx="-4.6" cy="-1.2" r=".9" fill="#fff"/><circle cx="-3.6" cy="1.8" r=".8" fill="#fff"/><circle cx="4.6" cy="-1.2" r=".9" fill="#fff"/><circle cx="3.6" cy="1.8" r=".8" fill="#fff"/><rect x="-1.9" y="-2.3" width="3.8" height="4.6" rx="1.2" fill="${bd}"/></g>`}}
+  if(D.rope&&!D.cape){
+    // tauet går på skrå over brystet
+    const pts=[];for(let i=0;i<=8;i++){const u=-11+i*22/8,y=44+i*2.6+by,q=S(u,y);if(q.v>.02)pts.push([q.x,y])}
+    if(pts.length>1){const d='M'+pts.map(([x,y])=>f1(x)+','+f1(y)).join('L');pre+=`<path d="${d}" stroke="#6b4a1e" stroke-width="4.4" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#d9a75a" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-dasharray="2.6 1.4"/>`}
+  }
   return {pre,neck};
 }
+// ting fra antrekket i en ledig hånd: eplekurv, lykt
+function outfitHeld(D,H,skin){
+  const x=H[0],y=H[1],hand=`<circle cx="${f1(x)}" cy="${f1(y)}" r="4.8" fill="${skin}"/>`;
+  if(D.apples)return {pre:'',post:`<path d="M${f1(x-7)},${f1(y+6)}Q${f1(x)},${f1(y-6)} ${f1(x+7)},${f1(y+6)}" stroke="#7a4a22" stroke-width="2.2" fill="none"/><circle cx="${f1(x-3.6)}" cy="${f1(y+6.4)}" r="3.4" fill="#e63946" stroke="#8c1c26" stroke-width=".7"/><circle cx="${f1(x+3.4)}" cy="${f1(y+6)}" r="3.2" fill="#e63946" stroke="#8c1c26" stroke-width=".7"/><circle cx="${f1(x)}" cy="${f1(y+5.2)}" r="3.2" fill="#8ac926" stroke="#4d7a12" stroke-width=".7"/><path d="M${f1(x-9)},${f1(y+7)}h18l-2.4,8.6h-13.2Z" fill="#c98b4b" stroke="#7a4a22" stroke-width="1" stroke-linejoin="round"/><path d="M${f1(x-8)},${f1(y+10.4)}h16M${f1(x-7.2)},${f1(y+13.2)}h14.4" stroke="#7a4a22" stroke-width=".8"/>${hand}`};
+  if(D.lantern)return {pre:'',post:`<path d="M${f1(x)},${f1(y)}v4.6" stroke="#3b3346" stroke-width="1.2"/><circle cx="${f1(x)}" cy="${f1(y+11)}" r="8.6" fill="#ffd23f" opacity=".28"/><path d="M${f1(x-4)},${f1(y+5.6)}h8l-1,2.2h-6Z" fill="#3b3346"/><rect x="${f1(x-3.6)}" y="${f1(y+7.6)}" width="7.2" height="8" rx="1.6" fill="#ffe36b" stroke="#3b3346" stroke-width="1.1"/><path d="M${f1(x)},${f1(y+9)}q1.6,2.2 0,4.4q-1.6,-2.2 0,-4.4Z" fill="#ff8c1a"/><path d="M${f1(x-4)},${f1(y+15.6)}h8" stroke="#3b3346" stroke-width="1.6" stroke-linecap="round"/>${hand}`};
+  return null;
+}
 // kappe: bak beina (lo) sett forfra/fra siden, over kroppen sett bakfra
-function capeSvg(a2,by){
+const RAINBOW=['#e63946','#f4a261','#ffd23f','#52b788','#3a86ff','#8e5cf0'];
+function capeSvg(a2,by,D){
   const ar=a2*Math.PI/180,ca=Math.cos(ar),sa=Math.sin(ar),aca=Math.abs(ca);
+  if(D&&D.rope&&!D.cape){
+    // klatretau: kveil på ryggen, titter fram ved siden av kroppen
+    const cx=50+13*ca-11*sa,cy=60+by,rx=Math.max(3.4,9.6*aca+3*Math.abs(sa)),ry=10.4;
+    let r=`<ellipse cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx)}" ry="${ry}" fill="none" stroke="#6b4a1e" stroke-width="5.6"/>`;
+    for(const k of [1,.72,.46])r+=`<ellipse cx="${f1(cx)}" cy="${f1(cy)}" rx="${f1(rx*k)}" ry="${f1(ry*k)}" fill="none" stroke="#d9a75a" stroke-width="2.6" stroke-dasharray="3 1.4"/>`;
+    return r+`<path d="M${f1(cx-rx*.3)},${f1(cy-ry-1)}q${f1(rx*.3)},-3 ${f1(rx*.6)},0" stroke="#b5813b" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  }
   const tx=50-5*sa,bx=50-16*sa,tw=11*aca+4.5,bw=21*aca+8;
+  if(D&&D.rainbow){
+    // regnbuekappe: seks striper fra yttersiden og inn
+    const sh=k=>{const t=tw*k,b=bw*k;return `M${f1(tx-t)},${f1(43+by)}Q${f1(tx)},${f1(41+by)} ${f1(tx+t)},${f1(43+by)}Q${f1(bx+b*.8)},${f1(62+by)} ${f1(bx+b)},${f1(86)}Q${f1(bx)},${f1(90.4)} ${f1(bx-b)},${f1(86)}Q${f1(bx-b*.8)},${f1(62+by)} ${f1(tx-t)},${f1(43+by)}Z`};
+    let r=`<path d="${sh(1)}" fill="${RAINBOW[0]}" stroke="#7a1f2a" stroke-width="1.2" stroke-linejoin="round"/>`;
+    for(let i=1;i<6;i++)r+=`<path d="${sh(1-i*.16)}" fill="${RAINBOW[i]}"/>`;
+    return r;
+  }
   const d=`M${f1(tx-tw)},${f1(43+by)}Q${f1(tx)},${f1(41+by)} ${f1(tx+tw)},${f1(43+by)}Q${f1(bx+bw*.8)},${f1(62+by)} ${f1(bx+bw)},${f1(86)}Q${f1(bx)},${f1(90.4)} ${f1(bx-bw)},${f1(86)}Q${f1(bx-bw*.8)},${f1(62+by)} ${f1(tx-tw)},${f1(43+by)}Z`;
   return `<path d="${d}" fill="#c8102e" stroke="#7a0a1c" stroke-width="1.2" stroke-linejoin="round"/><path d="M${f1(bx-bw*.4)},${f1(60+by)}Q${f1(bx-bw*.5)},${f1(74)} ${f1(bx-bw*.56)},${f1(87.6)}M${f1(bx+bw*.4)},${f1(60+by)}Q${f1(bx+bw*.5)},${f1(74)} ${f1(bx+bw*.56)},${f1(87.6)}" stroke="#9c0c24" stroke-width="1.4" fill="none" stroke-linecap="round"/>`;
 }
@@ -523,12 +577,12 @@ function drawFront(ci,o={},seed=0,look={},kind){
   }
   let neckDeco=kind==='circus'?collar(hx,47.6+by,32):'';
   let heldPre='',heldPost='',twin='';
-  if(D.r||D.scarf||D.badge){
+  if(D.body){
     const ex=y=>{const k=clamp01((y-42-by)/27);return [38-3.5*k,62+3.5*k]};
     const db=dressBody(D,ci,p,by,0,(u,y)=>({x:50+u,v:1}),ex,hx,hy);
     bodyDeco+=db.pre;neckDeco+=db.neck;
     if(D.r==='twins')twin=twinSvg(ci,seed,look,'front',0,by);
-    const hi_=heldItem(D.r,RH,skin,handFree(RH)&&!(o.fr==='B'||o.fr==='R')&&!(bk==='B'||bk==='R')&&!o.thumb);
+    const hi_=heldItem(D.r,RH,skin,handFree(RH)&&!(o.fr==='B'||o.fr==='R')&&!(bk==='B'||bk==='R')&&!o.thumb,D);
     if(hi_){heldPre=hi_.pre;heldPost=hi_.post}
   }
   if(acc&&acc.trav)bodyDeco+=packStraps(by);
@@ -539,7 +593,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
   let hoodCover='';
   if(hd){const e=fy-12.5+hd*13.5;   // hettekanten glir ned over øynene
     hoodCover=`<path d="M${f1(hx-13)},${f1(fy-13)}L${f1(hx-13)},${f1(e-1)}Q${f1(hx)},${f1(e+4.6)} ${f1(hx+13)},${f1(e-1)}L${f1(hx+13)},${f1(fy-13)}Z" fill="${col}"/><path d="M${f1(hx-12.2)},${f1(e-.5)}Q${f1(hx)},${f1(e+4.8)} ${f1(hx+12.2)},${f1(e-.5)}" stroke="${dk}" stroke-width="2.2" fill="none" stroke-linecap="round"/>`}
-  const rh=D.r||D.glasses||D.party||D.bow?rareHead(D,{hc:hx,hy,fy,a2:0},p,o):{back:'',front:''};
+  const rh=D.head?rareHead(D,{hc:hx,hy,fy,a2:0},p,o):{back:'',front:''};
   const head=`<g${o.tilt?` transform="rotate(${f1(o.tilt)} ${f1(hx)} ${f1(hy+16)})"`:''}>
   ${hd?`<g transform="translate(0 ${f1(hd*3.2)})">${hood.back}</g>`:hood.back}${rh.back}
   <circle cx="${f1(hx)}" cy="${f1(hy)}" r="17" fill="${col}"/>
@@ -559,7 +613,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
   if(kind)topDeco+=spBadge(kind,84,16);
   let umbB='';
   if(acc&&acc.umb){umbB=umbShaft(53.4,10.6+by*.8,RH)+`<circle cx="${f1(RH[0])}" cy="${f1(RH[1])}" r="4.8" fill="${skin}"/>`;topDeco+=umbrellaArt(ci,seed,by,o.umbSpin||0)}
-  const lo=`${shadowSvg(o,17,3.2)}${D.cape?capeSvg(0,by):''}
+  const lo=`${shadowSvg(o,17,3.2)}${D.back?capeSvg(0,by,D):''}
   <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="${dk}" stroke-width="11">
     <path d="${limb(HL,LF,28,-1,1)}"/><path d="${limb(HR,RF,28,1,1)}"/></g>
   ${D.r==='skates'?kneePads(HL,LF,HR,RF):''}${shoe(LF,-1)}${shoe(RF,1)}`;
@@ -694,15 +748,15 @@ function drawSide(ci,o={},seed=0,look={},kind){
   if(kind==='acrobat')bodyDeco=`<path d="M44,${f1(41+by)}L50,${f1(39.4+by)}L61.4,${f1(66+by)}L57,${f1(72+by)}Z" fill="#fffaf0" opacity=".95"/>${star(50,48+by,2.8,HONEY)}${star(55.4,59+by,2.8,HONEY)}`;
   let neckDeco=kind==='circus'?collar(53,47.4+by,20):'';
   let sd={pre:''},held=null,twin='';
-  if(D.r||D.scarf||D.badge){const bs=bodySurf(90,by);sd=dressBody(D,ci,p,by,90,bs.S,bs.edge,49,hy);neckDeco+=sd.neck;
+  if(D.body){const bs=bodySurf(90,by);sd=dressBody(D,ci,p,by,90,bs.S,bs.edge,49,hy);neckDeco+=sd.neck;
     if(D.r==='twins')twin=twinSvg(ci,seed,look,'side',90,by);
-    held=heldItem(D.r,NH,skin,handFree(NH))}
-  const rh=D.r||D.glasses||D.party||D.bow?rareHead(D,{hc:49,hy,fy,a2:90},p,o):{back:'',front:''};
+    held=heldItem(D.r,NH,skin,handFree(NH),D)}
+  const rh=D.head?rareHead(D,{hc:49,hy,fy,a2:90},p,o):{back:'',front:''};
   let topDeco=held?held.post:'';
   if(kind==='conductor')topDeco+=baton(NH,[13,-12]);
   if(kind==='acrobat')topDeco+=ring(NH);
   if(acc&&acc.umb)topDeco+=`<g transform="translate(50,${f1(-2.6+by*.8)}) rotate(3)">${canopy(p,o.umbSpin||0)}</g>`;
-  const lo=`${shadowSvg(o,16,3)}${D.cape?capeSvg(90,by):''}
+  const lo=`${shadowSvg(o,16,3)}${D.back?capeSvg(90,by,D):''}
   ${line(HIP,FF,dk2,11)}${shoe(FF,'#d6d0c5')}
   ${line(SHF,FH,dk2,12.5+aw)}${line(SHF,FH,mid,8.5+aw)}<circle cx="${f1(FH[0])}" cy="${f1(FH[1])}" r="4.6" fill="${skin}"/>
   ${kind==='acrobat'?ring(FH):''}
@@ -932,13 +986,13 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
   const loItems=[...legs,...arms.filter(a=>a.behind)].sort((a,b)=>a.dep-b.dep);
   // ── hode ──
   const hood=hood3D(look.hood||'bear',ca,sa,hcx,hy,p,{...o,noHorn:kind==='conductor'||D.hat},false);
-  const rh=D.r||D.glasses||D.party||D.bow?rareHead(D,{hc:hcx,hy,fy,a2},p,o):{back:'',front:''};
+  const rh=D.head?rareHead(D,{hc:hcx,hy,fy,a2},p,o):{back:'',front:''};
   let dbody={pre:'',neck:''},held=null,twin='';
-  if(D.r||D.scarf||D.badge){dbody=dressBody(D,ci,p,by,a2,surf,edgeAt,hcx,hy);
+  if(D.body){dbody=dressBody(D,ci,p,by,a2,surf,edgeAt,hcx,hy);
     if(D.r==='twins')twin=twinSvg(ci,seed,look,'turn',an,by);
     const ha=arms.find(a=>!a.behind&&a.s===1)||arms.find(a=>!a.behind);
-    if(ha)held=heldItem(D.r,ha.Hp,skin,handFree(ha.Hp))}
-  const capeBack=D.cape&&ca<-.15;
+    if(ha)held=heldItem(D.r,ha.Hp,skin,handFree(ha.Hp),D)}
+  const capeBack=D.back&&ca<-.15;
   let face='';
   const st=Math.sin(Math.min(t,90)*D2R);
   let fL=0,fR=0,fv=1;
@@ -1006,11 +1060,11 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
   if(kind==='conductor'){const a=as>.5&&sa>0?arms[0]:arms[1],H=a.Hp;topDeco+=baton(H,[13*ca+13*sa,H[1]<36?-15:-13])}
   if(kind)topDeco+=spBadge(kind,84,16);
   const tr=[o.lean?`rotate(${f1(o.lean)} 50 96)`:'',o.rot?`rotate(${f1(o.rot[0])} ${f1(o.rot[1])} ${f1(o.rot[2])})`:''].join(' ').trim();
-  const lo=`${shadowSvg(o,17-as,3.2-.2*as)}${D.cape&&!capeBack?capeSvg(a2,by):''}${loItems.map(x=>x.svg).join('')}`;
+  const lo=`${shadowSvg(o,17-as,3.2-.2*as)}${D.back&&!capeBack?capeSvg(a2,by,D):''}${loItems.map(x=>x.svg).join('')}`;
   const front=arms.filter(a=>!a.behind);
   const tl=tail3D(look.hood||'bear',ca,sa,by,p);
   const heldBack=held&&ca<-.2;   // bakfra: det hun holder foran seg, skjules bak kroppen
-  const hi=`${twin}${held?held.pre:''}${heldBack?held.post:''}${tl&&tl.behind?tl.svg:''}${spikesB}<path d="${bodyD}" fill="${col}"/>${band(1,wR)}${band(-1,wL)}${hl}${chest}${spikesF}${tl&&!tl.behind?tl.svg:''}${dbody.pre}${capeBack?capeSvg(a2,by):''}
+  const hi=`${twin}${held?held.pre:''}${heldBack?held.post:''}${tl&&tl.behind?tl.svg:''}${spikesB}<path d="${bodyD}" fill="${col}"/>${band(1,wR)}${band(-1,wL)}${hl}${chest}${spikesF}${tl&&!tl.behind?tl.svg:''}${dbody.pre}${capeBack?capeSvg(a2,by,D):''}
   ${front.filter(a=>!a.up).map(a=>a.svg).join('')}${collarB}
   ${head}${collarF}${strings}${dbody.neck}
   ${front.filter(a=>a.up).map(a=>a.svg).join('')}

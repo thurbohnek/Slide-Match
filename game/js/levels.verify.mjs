@@ -36,6 +36,12 @@
 //    God spiller ≥ 85 % / ≥ 70 %, stjerner som for banene.
 //  - RARES: 12 med unike id-er, gyldige farger/looks, og hver kan dukke opp på minst én bane (rarePoolFor).
 //
+// Pass 6 (design-review 6, P1): DET EKTE BRETTET er hovedtallet. Alle tall over (Menneske, God spiller, stjerner) måles på
+// banens eget frø – brettet spilleren faktisk får – med nytt påfyll per forsøk (attempt 0..K-1), og båndet sjekkes i
+// begge retninger. Kap. 1 (med L4, Lifter-leksjonen) har ingen øvre grense og tåler 3★ opp til 60 %. Nytt krav: God
+// spiller får 3★ i ≥ 10 % av ALLE forsøk. Kolonnen «alt» viser Menneske på andre frø (`seed~k`) – bare info.
+// Synlig verdi kjenner `link` (figurer i kjeder), `special` med `kind`, L/T-Circus og superkombinasjoner (dragPreview).
+//
 // Kjør bare Tour:  node game/js/levels.verify.mjs --tour=40     (antall frø: --seeds=)
 
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
@@ -75,12 +81,15 @@ const REACH = (s, t) => t.kind === 'bearer' || t.kind === 'acrobat' ? s.N - 1 : 
 export function visibleValue(st, goals) {
   const N = st.N, g = st.grid, a = E.analyze(g), noSp = !!st.level?.noSpecials;
   let pts = 0, squares = 0, created = 0, fired = 0, umbrellas = 0;
+  const kinds = { bearer: 0, acrobat: 0, conductor: 0, circus: 0 };
   const rescue = new Map(), removed = new Set();
   for (const gr of a.groups) {
     const n = gr.cells.length, sqB = gr.sq ? gr.sq * gr.sq * (gr.sq - 1) * 10 : 0;
     pts += (n * 10 + Math.max(0, n - 3) * 20 + sqB) * gr.chain;
     if (gr.sq >= 2) squares++;
-    if (!noSp && (gr.sq >= 2 || gr.maxRun >= 4)) created++;
+    // pass 6: samme regel som motoren (specialKindFor) – også L/T-formen (gr.cross) gir en Circus
+    const kind = noSp ? null : gr.sq >= 3 || gr.cross ? 'circus' : gr.maxRun >= 5 ? 'conductor' : gr.sq === 2 ? 'acrobat' : gr.maxRun === 4 ? 'bearer' : null;
+    if (kind) { created++; kinds[kind]++; }
     for (const [r, c] of gr.cells) {
       const t = g[r][c];
       if (t.stubborn) continue;
@@ -109,7 +118,9 @@ export function visibleValue(st, goals) {
     const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => r + dr >= 0 && r + dr < N && c + dc >= 0 && c + dc < N && removed.has((r + dr) * N + c + dc));
     if (near) { if (t.sleep) wake++; if (t.crate) crate++; if (t.guard) guard++; if (t.snowman) { if (t.snowman === 1) melt++; else thaw++; } }
   }
-  let gv = 0;
+  let gv = 0, supers = null;
+  // pass 6: superkombinasjoner (to spesialer som går av sammen) teller for special-/combo-mål – samme varsel som spilleren ser
+  const superN = () => (supers ??= noSp ? 0 : E.dragPreview(st).superCombos.length);
   for (const gl of goals) {
     if (!gl.left) continue;
     const take = x => Math.min(gl.left, x);
@@ -119,7 +130,9 @@ export function visibleValue(st, goals) {
       case 'crate': gv += take(crate) * 220; break;
       case 'chain': gv += take(a.chains.length) * 300; break;
       case 'square': gv += take(squares) * 220; break;
-      case 'special': gv += take(created) * 250; break;
+      case 'special': gv += take(gl.kind ? kinds[gl.kind] ?? 0 : created + superN()) * 250; break;
+      case 'link': gv += take(a.groups.filter(g => g.chain >= 2).reduce((x, g) => x + g.cells.length, 0)) * 55; break;
+      case 'combo': gv += take(superN()) * 300; break;
       case 'score': gv += Math.min(gl.left, pts) * 0.5; break;
       case 'guard': gv += take(guard) * 220; break;
       case 'umbrella': gv += take(umbrellas) * 150; break;
@@ -270,36 +283,44 @@ function winnableInRound1(level) {
 
 // ------------------------------------------------------------------ per bane
 const altSeed = (level, k) => (k === 0 ? level.seed : `${level.seed}~${k}`);
+// pass 6: det EKTE brettet er hovedtallet. Spilleren får alltid banens eget frø; hvert nytt forsøk (attempt 0, 1, 2 …)
+// gir nytt påfyll. Menneske spiller K forsøk, God spiller K/2 forsøk – alt på det ekte brettet. Alternative frø
+// (`seed~k`) er bare et sekundært mål (kolonnen «alt»): viser om banen er robust, uten å styre kalibreringen.
 function verifyLevel(level, K = K_SEEDS) {
   const t0 = Date.now();
-  const human = [], good = [];
-  for (let k = 0; k < K; k++) human.push(play(level, altSeed(level, k), 'human', k + 1));
-  for (let k = 0; k < Math.ceil(K / 2); k++) good.push(play(level, altSeed(level, k), 'good', k + 1));
-  // pass 5: det ekte brettet (banens eget frø) med nytt påfyll per forsøk (attempt 0, 1, 2 …), som en spiller som prøver igjen
-  const tries = [];
-  for (let k = 0; k < Math.ceil(K / 2); k++) tries.push(play(level, level.seed, 'human', 1000 + k, k));
-  return { id: level.id, human, good, tries, ms: Date.now() - t0 };
+  const human = [], good = [], alt = [];
+  for (let k = 0; k < K; k++) human.push(play(level, level.seed, 'human', 1000 + k, k));
+  for (let k = 0; k < Math.ceil(K / 2); k++) good.push(play(level, level.seed, 'good', k + 1, k));
+  for (let k = 1; k <= Math.ceil(K / 4); k++) alt.push(play(level, altSeed(level, k), 'human', k + 1));
+  return { id: level.id, human, good, alt, ms: Date.now() - t0 };
 }
 
+// Bånd for Menneske på det ekte brettet (begge retninger). Kap. 1 (med L4, Lifter-leksjonen) får være så snill den vil.
+export function bandFor(level) {
+  if (level.hard) return [0.3, 0.68];
+  return [0.62, level.chapter === 1 ? 1 : 0.95];
+}
 function judge(level, r) {
   const errs = [];
   const hw = r.human.filter(x => x.won), gw = r.good.filter(x => x.won);
   const hr = hw.length / r.human.length, gr = gw.length / r.good.length;
   const hard = !!level.hard;
-  const [lo, hi] = hard ? [0.3, 0.68] : [0.62, level.chapter === 1 ? 0.98 : 0.95];
-  if (hr < lo) errs.push(`Menneske vinner ${Math.round(hr * 100)} % (krav ≥ ${Math.round(lo * 100)} %)`);
-  if (hr > hi) errs.push(`for lett: Menneske vinner ${Math.round(hr * 100)} % (maks ${Math.round(hi * 100)} %)`);
+  const [lo, hi] = bandFor(level);
+  if (hr < lo) errs.push(`Menneske vinner ${Math.round(hr * 100)} % på det ekte brettet (krav ≥ ${Math.round(lo * 100)} %)`);
+  if (hr > hi) errs.push(`for lett: Menneske vinner ${Math.round(hr * 100)} % på det ekte brettet (maks ${Math.round(hi * 100)} %)`);
   if (gr < (hard ? 0.7 : 0.85)) errs.push(`God spiller vinner bare ${Math.round(gr * 100)} %`);
   const sr = level.starRounds;
   if (!Array.isArray(sr) || sr.length !== 2 || !(sr[1] < sr[0] && sr[0] <= level.rounds && sr[1] >= 1)) errs.push('starRounds må være [r2, r3] med 1 ≤ r3 < r2 ≤ rounds');
-  // forsøk på det ekte brettet (nytt påfyll per forsøk): ikke mye tyngre enn snittet over frø
-  const tr = r.tries?.length ? r.tries.filter(x => x.won).length / r.tries.length : null;
-  if (tr != null && tr < lo - 0.2) errs.push(`det ekte brettet er for tungt: Menneske vinner ${Math.round(tr * 100)} % av forsøkene`);
+  // sekundært: alternative frø – bare info (vises i kolonnen «alt»)
+  const ar = r.alt?.length ? r.alt.filter(x => x.won).length / r.alt.length : null;
   const g3 = gw.length ? gw.filter(x => x.stars === 3).length / gw.length : 0;
   const g2 = gw.length ? gw.filter(x => x.stars >= 2).length / gw.length : 0;
-  if (g3 < 0.12 || g3 > 0.48) errs.push(`3★ i ${Math.round(g3 * 100)} % av God spillers seire (ønsket 20–40 %)`);
+  const g3all = r.good.length ? r.good.filter(x => x.stars === 3).length / r.good.length : 0;   // av ALLE forsøk
+  const g3max = level.chapter === 1 ? 0.6 : 0.48;   // kap. 1 (L4 er bevisst snill) kan gi litt flere 3★
+  if (g3 < 0.12 || g3 > g3max) errs.push(`3★ i ${Math.round(g3 * 100)} % av God spillers seire (ønsket 20–40 %)`);
+  if (g3all < 0.1) errs.push(`3★ i bare ${Math.round(g3all * 100)} % av God spillers forsøk (krav ≥ 10 %)`);
   if (g2 < 0.35) errs.push(`2★ i bare ${Math.round(g2 * 100)} % av God spillers seire`);
-  return { errs, hr, gr, g2, g3, hw, gw, tr };
+  return { errs, hr, gr, g2, g3, hw, gw, tr: ar };
 }
 
 // ------------------------------------------------------------------ dagens brett
@@ -461,8 +482,8 @@ if (!isMainThread && workerData === 'levels.verify') {
   const rate = new Map();
 
   if (levels.length) {
-    console.log(`\nBaneverifisering: Menneske ${K_SEEDS} frø, God spiller ${Math.ceil(K_SEEDS / 2)} frø. ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
-    console.log(pad('id', 3) + pad('navn', 21) + pad('kap', 4) + pad('N/C/s/L/r', 12) + pad('Menneske', 14) + pad('God', 12) + pad('★ God 1/2/3', 13) + pad('★rundr', 8) + pad('forsøk', 7) + pad('kask p50/90', 12) + pad('tid p50/90', 11) + 'status');
+    console.log(`\nBaneverifisering på det ekte brettet (nytt påfyll per forsøk): Menneske ${K_SEEDS} forsøk, God spiller ${Math.ceil(K_SEEDS / 2)} forsøk; «alt» = Menneske på ${Math.ceil(K_SEEDS / 4)} andre frø (bare info). ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+    console.log(pad('id', 3) + pad('navn', 21) + pad('kap', 4) + pad('N/C/s/L/r', 12) + pad('Menneske', 14) + pad('God', 12) + pad('★ God 1/2/3', 13) + pad('★rundr', 8) + pad('alt', 7) + pad('kask p50/90', 12) + pad('tid p50/90', 11) + 'status');
     for (const l of levels) {
       const r = res.level.get(l.id), j = judge(l, r);
       rate.set(l.id, j.hr);

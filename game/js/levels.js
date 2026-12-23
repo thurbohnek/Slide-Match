@@ -142,7 +142,7 @@ export const LEVELS = [
     goals: [{ type: 'score', n: 1500 }], starRounds: [4, 3],
   },
   {
-    id: 4, chapter: 1, name: 'The Lifter', teach: 'bearer',
+    id: 4, chapter: 1, name: 'The Lifter', teach: 'bearer', noStreakBonus: true,
     intro: 'Four in a row becomes the Lifter. When he joins a new match, he carries his whole column away!',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'baereren',
     layout: [
@@ -153,18 +153,18 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'special', n: 11 }], starRounds: [4, 3],
+    goals: [{ type: 'special', n: 9 }], starRounds: [4, 2],
   },
   {
     id: 5, chapter: 1, name: 'One Big Slide', teach: 'long',
     intro: 'Just one slide per round here – but it can go up to three steps. Pick it well!',
     N: 6, C: 4, moves: 1, maxLen: 3, rounds: 7, seed: 'kombo-1',
-    goals: [{ type: 'rescue', color: 3, n: 15 }], starRounds: [6, 4],
+    goals: [{ type: 'rescue', color: 3, n: 15 }], starRounds: [4, 3],
   },
 
   // ------------------------------------------------------------------ 2 Kvadrater og spesialer
   {
-    id: 6, chapter: 2, name: 'The Acrobat', teach: 'acrobat',
+    id: 6, chapter: 2, name: 'The Acrobat', teach: 'acrobat', noStreakBonus: true,
     intro: 'Four alike in a square (2×2) is a match too – and it becomes the Acrobat. When she joins a match, she flips across and clears her whole row!',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'firkanten-v1',
     layout: [
@@ -175,18 +175,18 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'square', n: 10 }], starRounds: [5, 4],
+    goals: [{ type: 'square', n: 9 }], starRounds: [5, 4],
   },
   {
     id: 7, chapter: 2, name: 'Save Your Slides', teach: 'unused',
     intro: 'Unused slides are worth 50 points each. Use them all, with a match for every slide, and the round is perfect: +100!',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'spar-skyv',
-    goals: [{ type: 'score', n: 3000 }], starRounds: [5, 3],
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'spar-skyv-v4',
+    goals: [{ type: 'score', n: 3200 }], starRounds: [5, 4],
   },
   {
-    id: 8, chapter: 2, name: 'The Conductor', teach: 'conductor',
+    id: 8, chapter: 2, name: 'The Conductor', teach: 'conductor', noStreakBonus: true,
     intro: 'Five in a row becomes the Conductor. When he joins a match, he takes everyone of his color along! One long slide per round – up to four steps.',
-    N: 7, C: 5, moves: 1, maxLen: 4, rounds: 9, seed: 'dirigenten-v3',
+    N: 7, C: 5, moves: 1, maxLen: 4, rounds: 8, seed: 'dirigenten-v3',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -196,20 +196,20 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 2, n: 18 }], starRounds: [7, 4],
+    goals: [{ type: 'rescue', color: 2, n: 22 }], starRounds: [7, 5],
   },
   {
     id: 9, chapter: 2, name: 'The Plaza', hard: true, teach: 'square',
     intro: 'Two long slides per round – up to three steps each. The bigger the square, the bigger the bonus!',
     N: 7, C: 4, moves: 2, maxLen: 3, rounds: 6, seed: 'torget',
-    goals: [{ type: 'square', n: 10 }, { type: 'rescue', color: 1, n: 30 }], starRounds: [6, 5],
+    goals: [{ type: 'square', n: 9 }, { type: 'rescue', color: 1, n: 30 }], starRounds: [5, 4],
   },
 
   // ------------------------------------------------------------------ 3 Kjeder og sirkus
   {
     id: 10, chapter: 3, name: 'Hand in Hand', teach: 'chain', hintAfterTutorial: true,
-    intro: 'Two matches of different colors end to end in the same line hold hands: a chain! Line up both before you tap “Done”.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 11, seed: 'hand-i-hand',
+    intro: 'Two matches of different colors end to end in the same line hold hands: a chain! Every figure holding hands counts. Line up both before you tap “Done”.',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'hand-i-hand',
     layout: [
       '0 3 2 2 3 2',
       '1 1 0 1 0 3',
@@ -222,31 +222,32 @@ export const LEVELS = [
       { text: 'Slide this column down one step: three reds.', axis: 'col', idx: 2, steps: 1 },
       { text: 'Now slide this column up: three yellows join hands with the reds!', axis: 'col', idx: 5, steps: -1 },
     ],
-    goals: [{ type: 'chain', n: 4 }], starRounds: [4, 3],
+    goals: [{ type: 'link', n: 18 }], starRounds: [4, 2],
   },
   {
     id: 11, chapter: 3, name: 'Conga Line', teach: 'chain',
-    intro: 'Four short slides per round – one step each. Line up two colors end to end before you tap “Done”. Can you make three chains?',
+    intro: 'Four short slides per round – one step each. Line up two colors end to end before you tap “Done”. Every figure in a chain joins the conga!',
     N: 6, C: 4, moves: 4, maxLen: 1, rounds: 9, seed: 'langdans-v4',
-    goals: [{ type: 'chain', n: 3 }], starRounds: [3, 2],
+    goals: [{ type: 'link', n: 25 }], starRounds: [3, 2],
   },
   {
-    id: 12, chapter: 3, name: 'Circus!', teach: 'circus',
-    intro: 'A 3×3 square becomes the Circus. When it joins a match, the big top goes off with a bang and everything around it vanishes.',
+    id: 12, chapter: 3, name: 'Circus!', teach: 'circus', noStreakBonus: true,
+    intro: 'Five alike in an L or a T – one row and one column sharing a corner – become the Circus! When it joins a match, the big top goes off with a bang and everything around it vanishes.',
     N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'sirkus',
+    // pass 6: en L av lilla ligger ett skyv unna (rad 3 to steg til høyre: 4 4 4 i hjørnet under to lilla)
     layout: [
       '. . . . . . .',
-      '. . . . . . .',
-      '. . . . . . .',
-      '. . . 4C . . .',
+      '. . 4 . . . .',
+      '. . 4 . . . .',
+      '4 . . . . 4 4',
       '. . . . . . .',
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'special', n: 10 }, { type: 'rescue', color: 4, n: 29 }], starRounds: [6, 5],
+    goals: [{ type: 'special', kind: 'circus', n: 2 }, { type: 'rescue', color: 4, n: 29 }], starRounds: [6, 5],
   },
   {
-    id: 13, chapter: 3, name: 'Best Friends', hard: true, teach: 'combo',
+    id: 13, chapter: 3, name: 'Best Friends', hard: true, teach: 'combo', noStreakBonus: true,
     intro: 'Two special figures side by side team up when one of them joins a match: a super combo! Five short slides per round – bring the friends together.',
     N: 7, C: 5, moves: 5, maxLen: 1, rounds: 7, seed: 'bestevenner',
     layout: [
@@ -258,14 +259,14 @@ export const LEVELS = [
       '. 0A . . 2B . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'special', n: 11 }, { type: 'rescue', color: 3, n: 33 }], starRounds: [6, 5],
+    goals: [{ type: 'special', n: 11 }, { type: 'rescue', color: 3, n: 33 }], starRounds: [6, 4],
   },
 
   // ------------------------------------------------------------------ 4 Sovende
   {
     id: 14, chapter: 4, name: 'Sleep Tight', teach: 'sleep',
     intro: 'Sleeping figures can’t join matches. Make a match right next to them and they wake up!',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'sov-sott',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'sov-sott-v2',
     layout: [
       '. . . . . .',
       '. 1z . . . .',
@@ -274,12 +275,12 @@ export const LEVELS = [
       '. . . . 0z .',
       '. . . . . .',
     ],
-    goals: [{ type: 'wake', n: 4 }, { type: 'rescue', color: 0, n: 18 }], starRounds: [4, 3],
+    goals: [{ type: 'wake', n: 4 }, { type: 'rescue', color: 0, n: 22 }], starRounds: [4, 3],
   },
   {
     id: 15, chapter: 4, name: 'Rise and Shine', teach: 'sleep',
     intro: 'Eight sleepyheads along the edge. One long slide per round – up to three steps.',
-    N: 7, C: 4, moves: 1, maxLen: 3, rounds: 5, seed: 'morgenstund',
+    N: 7, C: 4, moves: 1, maxLen: 3, rounds: 5, seed: 'morgenstund-v2',
     layout: [
       '0z . . 1z . . 2z',
       '. . . . . . .',
@@ -294,7 +295,7 @@ export const LEVELS = [
   {
     id: 16, chapter: 4, name: 'The Dormitory', teach: 'sleep',
     intro: 'The whole dorm is asleep in clusters of four. Wake all sixteen, and rescue the greens along the way.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'sovesalen',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'sovesalen',
     layout: [
       '. . . . . . .',
       '. 0z 1z . 3z 4z .',
@@ -304,7 +305,7 @@ export const LEVELS = [
       '. 1z 2z . 4z 0z .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 16 }, { type: 'rescue', color: 2, n: 18 }], starRounds: [5, 4],
+    goals: [{ type: 'wake', n: 14 }, { type: 'rescue', color: 2, n: 16 }], starRounds: [5, 4],
   },
 
   // ------------------------------------------------------------------ 5 Sta
@@ -335,12 +336,12 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 3, n: 30 }], starRounds: [6, 5],
+    goals: [{ type: 'rescue', color: 3, n: 39 }], starRounds: [6, 5],
   },
   {
     id: 19, chapter: 5, name: 'Stubborn and Sleepy', hard: true, teach: 'stubborn',
     intro: 'Stubborn guards watch over the sleepers. Get past them and wake them up!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'sta-og-sovnig-v2',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'sta-og-sovnig-v2',
     layout: [
       '. . . . . . .',
       '. 0s 1z 2s . . .',
@@ -350,7 +351,7 @@ export const LEVELS = [
       '. 4s 0z 1s . . .',
       '. . 2s . . . .',
     ],
-    goals: [{ type: 'wake', n: 3 }, { type: 'rescue', color: 0, n: 28 }], starRounds: [7, 6],
+    goals: [{ type: 'wake', n: 3 }, { type: 'rescue', color: 0, n: 35 }], starRounds: [8, 7],
   },
 
   // ------------------------------------------------------------------ 6 Kasser
@@ -366,7 +367,7 @@ export const LEVELS = [
       '. . . . 2k .',
       '. . . . . .',
     ],
-    goals: [{ type: 'crate', n: 2 }, { type: 'rescue', color: 2, n: 20 }], starRounds: [4, 3],
+    goals: [{ type: 'crate', n: 2 }, { type: 'rescue', color: 2, n: 22 }], starRounds: [4, 3],
   },
   {
     id: 21, chapter: 6, name: 'The Warehouse', teach: 'crate',
@@ -381,7 +382,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . 2k 1k . . .',
     ],
-    goals: [{ type: 'crate', n: 6 }, { type: 'rescue', color: 1, n: 16 }], starRounds: [3, 2],
+    goals: [{ type: 'crate', n: 6 }, { type: 'rescue', color: 1, n: 27 }], starRounds: [4, 3],
   },
   {
     id: 22, chapter: 6, name: 'Parcel Post', teach: 'crate',
@@ -396,7 +397,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. 1k . . . 0k .',
     ],
-    goals: [{ type: 'crate', n: 6 }, { type: 'special', n: 9 }], starRounds: [5, 4],
+    goals: [{ type: 'crate', n: 6 }, { type: 'special', n: 10 }], starRounds: [5, 4],
   },
   {
     id: 23, chapter: 6, name: 'Locked In', hard: true, teach: 'crate',
@@ -411,7 +412,7 @@ export const LEVELS = [
       '. 2k . 1k . 3k .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 23 }], starRounds: [6, 5],
+    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 26 }], starRounds: [6, 5],
   },
 
   // ------------------------------------------------------------------ 7 Dører
@@ -427,7 +428,7 @@ export const LEVELS = [
     intro: 'Doors every which way. Bring in new figures and rescue the yellows. One long slide per round!',
     N: 7, C: 5, moves: 1, maxLen: 4, rounds: 6, seed: 'gjennomtrekk',
     doors: { rows: [1, 5], cols: [3] },
-    goals: [{ type: 'rescue', color: 1, n: 10 }], starRounds: [5, 3],
+    goals: [{ type: 'rescue', color: 1, n: 12 }], starRounds: [5, 3],
   },
   {
     id: 26, chapter: 7, name: 'Revolving Doors', hard: true, teach: 'door',
@@ -443,7 +444,7 @@ export const LEVELS = [
       '. 2z . . . 4z .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 5 }, { type: 'chain', n: 3 }], starRounds: [3, 2],
+    goals: [{ type: 'wake', n: 5 }, { type: 'link', n: 20 }], starRounds: [3, 2],
   },
 
   // ------------------------------------------------------------------ 8 Alt sammen
@@ -460,12 +461,12 @@ export const LEVELS = [
       '. 4z . 3k . 1s .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 3 }, { type: 'crate', n: 3 }, { type: 'rescue', color: 2, n: 22 }], starRounds: [6, 5],
+    goals: [{ type: 'wake', n: 3 }, { type: 'crate', n: 3 }, { type: 'rescue', color: 2, n: 18 }], starRounds: [4, 3],
   },
   {
     id: 28, chapter: 8, name: 'Grand Parade', teach: 'mix',
     intro: 'A big board with doors, crates and a sleepy cluster in the middle. Three long slides per round – line up chains for the parade!',
-    N: 8, C: 5, moves: 3, maxLen: 3, rounds: 7, seed: 'stor-parade',
+    N: 8, C: 5, moves: 3, maxLen: 3, rounds: 7, seed: 'stor-parade-v3',
     doors: { rows: [0, 7], cols: [] },
     layout: [
       '. . . . . . . .',
@@ -482,7 +483,7 @@ export const LEVELS = [
   {
     id: 29, chapter: 8, name: 'Circus Night', teach: 'mix',
     intro: 'Six colors and a circus in every corner. Make special figures and let them pop!',
-    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 7, seed: 'sirkusnatt',
+    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 6, seed: 'sirkusnatt',
     layout: [
       '5C . . . . . . 1C',
       '. . . . . . . .',
@@ -510,19 +511,19 @@ export const LEVELS = [
       '. 4z . . . . 2z .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 26 }], starRounds: [7, 6],
+    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 32 }], starRounds: [8, 6],
   },
   // ------------------------------------------------------------------ 9 Ute på tur (paint, home, umbrella, bank)
   {
     id: 31, chapter: 9, name: 'Chalk the Square', teach: 'paint',
-    intro: 'Every match leaves festive chalk on the ground. Decorate the whole square!',
-    N: 6, C: 5, moves: 2, maxLen: 2, rounds: 8, seed: 'kritt-torget',
-    goals: [{ type: 'paint', n: 'all' }], starRounds: [6, 5],
+    intro: 'Every match leaves festive chalk on the ground. Chalk every square!',
+    N: 6, C: 5, moves: 2, maxLen: 2, rounds: 7, seed: 'kritt-torget-v3',
+    goals: [{ type: 'paint', n: 'all' }], starRounds: [5, 4],
   },
   {
     id: 32, chapter: 9, name: 'Balloon Day', teach: 'home',
     intro: 'Travellers with balloons can’t join matches. Get them to the bottom row and they wave goodbye and walk home!',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'ballongdag',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'ballongdag',
     layout: [
       '. h . . . .',
       '. . . . h .',
@@ -532,12 +533,12 @@ export const LEVELS = [
       '. . . . . .',
     ],
     travellers: { max: 2, total: 5 },
-    goals: [{ type: 'home', n: 5 }, { type: 'rescue', color: 2, n: 16 }], starRounds: [5, 4],
+    goals: [{ type: 'home', n: 5 }, { type: 'rescue', color: 2, n: 13 }], starRounds: [5, 4],
   },
   {
     id: 33, chapter: 9, name: 'Rainy Day', teach: 'umbrella',
     intro: 'Umbrellas keep their owners dry: the first match only pops the umbrella. Match them again to clear them!',
-    N: 6, C: 5, moves: 2, maxLen: 3, rounds: 9, seed: 'regnvaer',
+    N: 6, C: 5, moves: 2, maxLen: 3, rounds: 7, seed: 'regnvaer',
     layout: [
       '. . . . . .',
       '. . u . u .',
@@ -546,18 +547,18 @@ export const LEVELS = [
       '. u . u . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'paint', n: 'all' }], starRounds: [5, 4],
+    goals: [{ type: 'paint', n: 'all' }], starRounds: [6, 5],
   },
   {
     id: 34, chapter: 9, name: 'Piggy Bank', teach: 'bank',
     intro: 'Slides you don’t use go into the piggy bank (up to two) and come back next round. Save up for a big round of squares!',
     N: 6, C: 4, moves: 2, maxLen: 2, rounds: 8, seed: 'sparegris', bank: 2,
-    goals: [{ type: 'square', n: 8 }], starRounds: [5, 4],
+    goals: [{ type: 'square', n: 9 }], starRounds: [5, 4],
   },
   {
     id: 35, chapter: 9, name: 'Picnic', teach: 'mix',
     intro: 'Travellers are heading home through a rainy picnic. Help them along and keep the blankets coming!',
-    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 9, seed: 'piknik', bank: 2,
+    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 9, seed: 'piknik-v3', bank: 2,
     layout: [
       '. . h . . . .',
       '. . . . . h .',
@@ -568,12 +569,12 @@ export const LEVELS = [
       '. . . . . . .',
     ],
     travellers: { max: 2, total: 4 },
-    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 26 }], starRounds: [6, 4],
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 26 }], starRounds: [5, 3],
   },
   {
     id: 36, chapter: 9, name: 'Parade Route', hard: true, teach: 'mix',
     intro: 'Chalk the whole parade route while the travellers march home. Save slides for the big moments!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'paraderuta', bank: 2,
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'paraderuta', bank: 2,
     layout: [
       '. h . . . h .',
       '. . . . . . .',
@@ -584,14 +585,14 @@ export const LEVELS = [
       '. . . . . . .',
     ],
     travellers: { max: 2, total: 4 },
-    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [8, 6],
   },
 
   // ------------------------------------------------------------------ 10 Rare former (void, guard, mix)
   {
     id: 37, chapter: 10, name: 'The Ring', teach: 'void',
     intro: 'A hole in the middle! Rows and columns jump right over it when you slide. Matches can’t cross the gap.',
-    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'ringen',
+    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'ringen',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -601,7 +602,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'paint', n: 'all' }], starRounds: [5, 4],
+    goals: [{ type: 'paint', n: 'all' }], starRounds: [3, 2],
   },
   {
     id: 38, chapter: 10, name: 'Plus Sign', teach: 'void',
@@ -636,8 +637,8 @@ export const LEVELS = [
   },
   {
     id: 40, chapter: 10, name: 'Hourglass', teach: 'void',
-    intro: 'A narrow waist and a guard on duty. Decorate the hourglass from top to bottom!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'timeglass',
+    intro: 'A narrow waist and a guard on duty. Chalk the hourglass from top to bottom!',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'timeglass-v3',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -647,12 +648,12 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'guard', n: 1 }, { type: 'paint', n: 'all' }], starRounds: [6, 5],
+    goals: [{ type: 'guard', n: 1 }, { type: 'paint', n: 'all' }], starRounds: [5, 4],
   },
   {
     id: 41, chapter: 10, name: 'Crossroads', teach: 'mix',
     intro: 'Guards at the crossroads, umbrellas in the rain and travellers who want to get home.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'veikrysset', bank: 2,
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'veikrysset-v5', bank: 2,
     layout: [
       '# . . h . . #',
       '. . u . u . .',
@@ -667,8 +668,8 @@ export const LEVELS = [
   },
   {
     id: 42, chapter: 10, name: 'Grand Tour', hard: true, teach: 'mix',
-    intro: 'The odd-shaped town in all its glory. Guards, umbrellas, travellers – decorate it all!',
-    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 10, seed: 'storturen', bank: 2,
+    intro: 'The odd-shaped town in all its glory. Guards, umbrellas, travellers – chalk it all!',
+    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 10, seed: 'storturen-v4', bank: 2,
     layout: [
       '# . . h . . . #',
       '. . . . . . . .',
@@ -687,7 +688,7 @@ export const LEVELS = [
   {
     id: 43, chapter: 11, name: 'First Snow', teach: 'snow', winter: true,
     intro: 'Snow fell overnight! A match on a snowy square clears the snow there. Sweep every snowy square.',
-    N: 7, C: 5, moves: 2, maxLen: 2, rounds: 6, seed: 'forste-sno',
+    N: 7, C: 5, moves: 2, maxLen: 2, rounds: 5, seed: 'forste-sno-v3',
     layout: [
       '. . . . . . .',
       '. .* .* .* .* .* .',
@@ -697,7 +698,7 @@ export const LEVELS = [
       '. .* .* .* .* .* .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'snow', n: 'all' }], starRounds: [4, 3],
+    goals: [{ type: 'snow', n: 'all' }], starRounds: [3, 2],
   },
   {
     id: 44, chapter: 11, name: 'Snowmen', teach: 'snowman', winter: true,
@@ -712,12 +713,12 @@ export const LEVELS = [
       '. . . . . m .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'snowman', n: 4 }, { type: 'rescue', color: 1, n: 20 }], starRounds: [5, 4],
+    goals: [{ type: 'snowman', n: 4 }, { type: 'rescue', color: 1, n: 23 }], starRounds: [5, 4],
   },
   {
     id: 45, chapter: 11, name: 'Deep Drifts', teach: 'snow', winter: true,
     intro: 'Some drifts are deep: two snowflakes means two matches on that square. Dig them all out!',
-    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 8, seed: 'dype-fonner',
+    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 7, seed: 'dype-fonner',
     layout: [
       '.* .* . . . .* .*',
       '.* .** . . . .** .*',
@@ -742,12 +743,12 @@ export const LEVELS = [
       '. .* .* .* .* .* .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 2 }], starRounds: [5, 4],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 2 }], starRounds: [4, 3],
   },
   {
     id: 47, chapter: 11, name: 'Snowball Fight', teach: 'mix', winter: true,
     intro: 'Snowmen guard the forts and a few kids fell asleep in the snow. Wake them, melt the forts!',
-    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 7, seed: 'snoballkrig',
+    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 6, seed: 'snoballkrig-v6',
     layout: [
       '. . . . . . .',
       '. m . . . m .',
@@ -757,12 +758,12 @@ export const LEVELS = [
       '. m . . . m .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'snowman', n: 4 }, { type: 'wake', n: 4 }, { type: 'snow', n: 'all' }], starRounds: [5, 4],
+    goals: [{ type: 'snowman', n: 4 }, { type: 'wake', n: 4 }, { type: 'snow', n: 'all' }], starRounds: [4, 3],
   },
   {
     id: 48, chapter: 11, name: 'The Big Freeze', hard: true, teach: 'mix', winter: true,
     intro: 'Deep snow from wall to wall, snowmen everywhere and guards stamping their feet. The whole town is watching!',
-    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 6, seed: 'storfrosten', bank: 1,
+    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 5, seed: 'storfrosten-v2', bank: 1,
     layout: [
       '. . . . . . . .',
       '. m .* .* .* .* m .',
@@ -773,7 +774,7 @@ export const LEVELS = [
       '. m .* .* .* .* m .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [5, 4],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [4, 3],
   },
 ];
 
@@ -840,7 +841,7 @@ export function masteryText(t) {
     case 'noBoosters': return 'Win with no boosters';
     case 'fastWin': return `Win with ${t.n} rounds to spare`;
     case 'superCombo': return 'Make a super combo';
-    case 'perfectRound': return 'Play a perfect round';
+    case 'perfectRound': return t.n > 1 ? `Play ${t.n} perfect rounds` : 'Play a perfect round';
     case 'chain3': return `Make ${t.n} chains`;
     case 'bigRound': return `Rescue ${t.n} in one round`;
     case 'squares3': return `Make ${t.n} squares in one round`;
@@ -895,7 +896,7 @@ export function masteryFor(level) {
   if (sp && !goals.has('special') && !goals.has('square')) feats.push('specials');   // ruter lager akrobater av seg selv
   if (sp && moves >= 2 && rounds >= 6 && !level.hard) feats.push('parade');            // toppbaner vinnes sjelden tidlig
   if (moves >= 4) feats.push('perfectRound');
-  if (!goals.has('chain') && level.N >= 6 && moves >= 2 && (level.maxLen | 0) >= 2 && rounds >= 6 && (level.C | 0) <= 5) feats.push('chain3');
+  if (!goals.has('chain') && !goals.has('link') && level.N >= 6 && moves >= 2 && (level.maxLen | 0) >= 2 && rounds >= 6 && (level.C | 0) <= 5) feats.push('chain3');
   feats.push('bigRound');
   if (level.N >= 6 && (goals.has('square') || (level.C | 0) <= 4)) feats.push('squares3');
   if (!level.doors && !level.hard && !goals.has('home') && !goals.has('square') && !level.layout?.some(r => /[kg#]/.test(r))) feats.push(hashStr(`axis:${level.id}`) % 2 ? 'onlyRows' : 'onlyCols');
@@ -903,6 +904,8 @@ export function masteryFor(level) {
   const take = (list, n) => { const a = list.slice(), out = []; while (a.length && out.length < n) out.push(a.splice(r.int(a.length), 1)[0]); return out; };
   const ids = [...take(style, 1), ...take(fit, 1)];
   ids.push(...take(feats.filter(id => !ids.includes(id)), 3 - ids.length));
+  // pass 6: omkalibreringen endret runder/frø på noen baner; oppgavene der er låst til de gamle, så ingen mister medaljer
+  if (MASTERY_PIN[level.id]) ids.splice(0, ids.length, ...MASTERY_PIN[level.id]);
   // reservefyll (skal ikke trengs): alltid nøyaktig tre
   for (const id of ['noUndo', 'bigRound', 'fastWin']) if (ids.length < 3 && !ids.includes(id)) ids.push(id);
   const order = id => MASTERY_IDS.indexOf(id);
@@ -921,11 +924,34 @@ export function masteryFor(level) {
     if (id === 'combo2') t.n = 3;
     if (id === 'doorOut') t.n = Math.max(3, Math.min(20, Math.round(doorLines * rounds * 0.3)));
     if (id === 'parade') t.n = Math.min(10, moves * 2);
+    if (MASTERY_N[level.id]?.[id] != null) t.n = MASTERY_N[level.id][id];   // pass 6: finjustert på det ekte brettet
     t.text = masteryText(t);
     return t;
   });
 }
 export const BIG_ROUND_FACTOR = 0.5;
+// Pass 6: terskler per bane der formelen ble gratis (> 95 % av bot-seirene) eller nesten umulig (< 4 %) etter
+// omkalibreringen på det ekte brettet. Bare tallet endres – oppgavene (id-ene) er de samme, så ingen mister medaljer.
+export const MASTERY_PIN = { 9: ['noUndo', 'chain3', 'conductor'], 37: ['fastWin', 'squares3', 'specials'], 43: ['noUndo', 'conductor', 'parade'],
+  48: ['noUndo', 'chain3', 'meltRound'], 'tour-2': ['noUndo', 'superCombo', 'specials'], 'tour-28': ['noUndo', 'conductor', 'guardRound'],
+  'tour-36': ['noUndo', 'superCombo', 'perfectRound'] };
+export const MASTERY_N = { 7: { bigRound: 30 }, 18: { specials: 13 }, 21: { crateRound: 6 }, 23: { crateRound: 8 }, 27: { wakeRound: 2 },
+  29: { bigRound: 42 }, 35: { perfectRound: 3 }, 37: { squares3: 2 }, 40: { bigRound: 28 } };
+
+// ------------------------------------------------------------------ pass 6: Rollos rekord (par)
+// parFor(level) -> 3★-runden (starRounds[1]) eller null (dagens brett / uten starRounds). isRolloLevel: kronebaner og
+// Tour-stopp, der Ringmaster Rollo «har gjort det» på par. rolloLine(level) -> kort tekst for intro/kart.
+export const ROLLO = 'Ringmaster Rollo';
+export function parFor(level) {
+  const sr = level?.starRounds;
+  return !level || level.daily || !Array.isArray(sr) ? null : sr[1] | 0 || null;
+}
+export const isRolloLevel = level => !!(level && !level.daily && (level.hard || level.tour) && parFor(level));
+export function rolloLine(level, best = null) {
+  const p = parFor(level); if (!p) return '';
+  const mine = best > 0 ? ` Your best: round ${best}.` : '';
+  return best > 0 && best <= p ? `You beat Rollo’s round ${p} – in round ${best}!` : `Ringmaster Rollo did this in round ${p}. Bet you can’t!${mine}`;
+}
 
 // ------------------------------------------------------------------ pass 3: The Tour (endeløse stopp etter bane 42)
 // tourLevel(n) er deterministisk fra n. Målene roterer (TOUR_GOALS, forskjøvet per blokk på 5), brettformer (void) og
@@ -981,7 +1007,7 @@ function tourStopName(n) {
 }
 const TOUR_INTRO = {
   rescue: c => `The ${COLOR_WORDS[c]} crew is waiting. Rescue them!`,
-  paint: () => 'Chalk every tile of this stop for the welcome party.',
+  paint: () => 'Chalk every square of this stop for the welcome party.',
   wake: () => 'The whole stop overslept. Match next to the sleepers to wake them.',
   score: () => 'The locals want a show. Score big!',
   crate: () => 'Crates everywhere! Match next to them to smash them open.',
@@ -1013,16 +1039,21 @@ const TOUR_SHAPES = {
 // RATIO = God spiller (median) / Menneske (20-pst.), brukes til stjernerundene.
 export const TOUR_RATES = { rescue: 3.4, score: 470, square: 1.7, special: 2.0, chain: 0.33, paint: 5.5, home: 0.42 };
 const TOUR_RATIO = { rescue: 1.45, score: 1.45, square: 1.6, special: 1.45, chain: 3.4, paint: 1.7, home: 1.35 };
-// Finjustering per stopp for 1–40 (kalibrert med botene: [mål-faktor, stjerne-forskyvning, [r2, r3]?, runder?]); senere stopp bruker
-// modellen alene (samme fordeling). Laget med scratch-skriptet tourcal.mjs, sjekket av levels.verify.mjs --tour.
-export const TOUR_TUNE = { 1: [1, 1], 2: [1.27, 0], 3: [1.158, 1], 4: [0.9, 0], 5: [1.05, 1], 6: [1.06, 0], 7: [0.895, -1], 8: [0.94, -1], 9: [1.071, 1], 10: [1.23, 0], 11: [1.07, 0, [6, 5], 7], 12: [0.995, 0, [4, 3]], 13: [1.099, 0, [6, 5]], 14: [0.995, 0, [3, 2]], 15: [0.901, 0, [7, 6]], 16: [1.48, 0, [3, 2]], 17: [0.995, 0, [5, 4]], 18: [1.046, 0, [4, 3]], 19: [0.901, 0, [6, 5]], 20: [0.947, 0, [8, 7], 10], 21: [1.213, 0, [5, 4]], 22: [0.95, 0, [6, 5], 7], 23: [0.92, 0, [5, 4], 7], 24: [1.307, 0, [5, 4]], 25: [0.995, 0, [8, 7]], 26: [1.555, 0, [5, 4]], 27: [0.995, 0, [6, 5]], 28: [0.941, 0, [4, 3], 5], 29: [1.095, 0, [7, 6], 8], 30: [1.275, 0, [7, 6]], 31: [0.813, 0, [4, 3], 8], 32: [1.3, 0, [3, 2], 7], 33: [0.669, 0, [5, 4], 8], 34: [0.776, 0, [4, 3]], 35: [1.213, 0, [8, 7]], 36: [0.86, 0, [3, 2], 5], 37: [0.816, 0, [5, 4]], 38: [0.816, 0, [5, 4], 8], 39: [0.901, 0, [6, 5]], 40: [1.213, 0, [8, 7]] };
+// Finjustering per stopp for 1–40 (kalibrert med botene: [mål-faktor, stjerne-forskyvning, [r2, r3]?, runder?, brett-variant?]);
+// senere stopp bruker modellen alene (samme fordeling). Pass 6: kalibrert på det EKTE brettet (stoppets eget frø, nytt påfyll
+// per forsøk) med scratch-skriptet tourtune.mjs; brett-variant v gir frøet `tour-n-v<v>`. Sjekket av levels.verify.mjs --tour.
+export const TOUR_TUNE = { 1: [1.12, 1, [5, 4]], 2: [1.27, 0, [4, 3]], 3: [1.216, 1, [6, 5]], 4: [0.9, 0, [4, 3]], 5: [1.158, 1, [8, 7]], 6: [1.06, 0, [5, 4]], 7: [1.002, -1, [4, 3]], 8: [0.94, -1, [5, 4], 7, 2], 9: [1.071, 1, [5, 4]], 10: [1.304, 0, [6, 4], 6, 1], 11: [0.954, 0, [5, 4], 7], 12: [1.114, 0, [4, 3]], 13: [1.099, 0, [5, 4]], 14: [0.995, 0, [3, 2]], 15: [0.946, 0, [7, 6]], 16: [1.48, 0, [3, 2], 8], 17: [1.17, 0, [6, 4]], 18: [1.172, 0, [4, 3]], 19: [0.993, 0, [5, 4]], 20: [0.947, 0, [9, 7], 10], 21: [1.522, 0, [4, 3]], 22: [0.997, 0, [7, 5], 7], 23: [0.92, 0, [5, 4], 6], 24: [1.307, 0, [6, 5]], 25: [0.995, 0, [8, 7]], 26: [1.555, 0, [6, 5]], 27: [0.995, 0, [7, 5]], 28: [1.223, 0, [4, 3], 6], 29: [1.226, 0, [7, 6], 9], 30: [1.275, 0, [7, 6]], 31: [0.74, 0, [4, 3], 8], 32: [1.3, 0, [4, 2], 7], 33: [0.94, 0, [7, 5], 8], 34: [0.815, 0, [3, 2]], 35: [1.274, 0, [7, 6]], 36: [1.118, 0, [4, 3], 6], 37: [0.816, 0, [6, 4]], 38: [0.93, 0, [5, 4], 8], 39: [0.901, 0, [6, 5]], 40: [1.057, 0, [8, 6]] };
+// Pass 6: mål-faktor for stopp uten finjustering (fra stopp 41), per hovedmål / festival. Motoren ble rausere i pass 6
+// («de siste få» skvettes rene, superkombinasjoner teller, L/T-Circus), så modellen alene ga ~95–100 % på snø/maling.
+// Kalibrert på det ekte brettet for stopp 41–100 (snitt Menneske: vanlige ~80 %, festivaler ~60 %).
+export const TOUR_MODEL_KM = { snow: 0.92, snowFestival: 0.92, festival: 1.08, guard: 1.15, special: 1.15, wake: 1.25, chain: 1.1 };
 const OBSTACLE_PARTNER = { wake: 'rescue', crate: 'rescue', guard: 'paint', home: 'rescue' };
 // Pass 4: snø-stopp fra stopp 41 (stopp 1–40 er urørt). Ett vanlig stopp per blokk på 5 (plassen roterer) og festivalen
 // «Snow Carnival» (hver 10. blokk) blir snødekte: mål `snow` (alle snødekte celler), noen snømenn, `winter: true`.
 export const TOUR_SNOW_FROM = 41;
 // Andel snødekte celler (vanlige stopp / festival) og runder – kalibrert med botene (scratch-skriptet tourcal), samme
 // mål som de andre stoppene: Menneske ~70–90 %, festival ~50–70 %.
-export const TOUR_SNOW = { frac: { 6: 0.54, 7: 0.5, 8: 0.68 }, fracDiff: 0.04, deep: 0.15, deepDiff: 0.3, men: [1, 3], slack: 0.1, R: 5 };
+export const TOUR_SNOW = { frac: { 6: 0.54, 7: 0.5, 8: 0.68 }, fracDiff: 0.04, deep: 0.15, deepDiff: 0.3, men: [1, 3], slack: 0, R: 5 };   // pass 6: slack 0.1 → 0 («de siste få» skvettes rene nå)
 // Pass 5: i Frosty Hills (twist 'snow', stopp 41–50, 101–110 …) er alle stopp snødekte, festivalene også. Ellers fra
 // stopp 41: ett vanlig stopp per blokk på 5 (plassen roterer). Festivaler utenfor Frosty Hills har aldri snø, så
 // «Snow Carnival» er alltid snødekt.
@@ -1046,7 +1077,8 @@ export function tourLevel(n) {
   const snowy = isTourSnowStop(n);
   const main = snowy ? 'snow' : TOUR_GOALS[(block * 3 + pos) % TOUR_GOALS.length];
   const N = festival ? 8 : main === 'chain' || main === 'home' ? 7 : (block === 0 && pos < 2) ? 6 : r.next() < 0.3 ? 6 : 7;
-  const C = main === 'square' || (block === 0 && !festival && main !== 'special') ? 4 : 5;
+  // pass 6: malestoppet i første blokk (stopp 2) får 5 farger – med 4 farger og «de siste få» ble det vunnet i runde 1
+  const C = main === 'square' || (block === 0 && !festival && main !== 'special' && main !== 'paint') ? 4 : 5;
   let [moves, maxLen] = r.next() < 0.25 && main !== 'chain' ? [2, 3] : [3, 2];
   // regionens vri (egen RNG-strøm, så resten av stoppet trekkes som før): skyv-ressurs, sparegris eller dører
   const region = tourRegion(n), tw = rngOf(`tourtwist:${n}`), twist = n >= 11 ? region.twist : null;
@@ -1059,14 +1091,14 @@ export function tourLevel(n) {
   const level = {
     id: `tour-${n}`, tour: n, chapter: 'tour', festival, hard: festival || undefined,
     name: stop.name, region: region.id, twist: twist || undefined,
-    N, C, moves, maxLen, seed: `tour-${n}`, goals: [],
+    N, C, moves, maxLen, seed: TOUR_TUNE[n]?.[4] ? `tour-${n}-v${TOUR_TUNE[n][4]}` : `tour-${n}`, goals: [],
   };
   if (bank) level.bank = bank;
   if (festival && stop.festival) level.souvenir = { id: stop.festival.souvenir, item: stop.festival.item };
   if (snowy) level.winter = true;
   // ---- brettform
   const grid = Array.from({ length: N }, () => Array(N).fill('.'));
-  const [km, ks, srFix, rFix] = TOUR_TUNE[n] ?? [1, 0];
+  const [km, ks, srFix, rFix] = TOUR_TUNE[n] ?? [TOUR_MODEL_KM[festival ? (main === 'snow' ? 'snowFestival' : 'festival') : main] ?? 1, 0];
   let shapeF = 1;
   if (N >= 7 && !['square', 'chain', 'score', 'special', 'snow'].includes(main) && r.next() < (festival ? 0.6 : 0.45)) {
     const si = r.int(TOUR_SHAPES[N].length), sh = TOUR_SHAPES[N][si];

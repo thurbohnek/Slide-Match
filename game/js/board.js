@@ -39,7 +39,7 @@ const NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', ci
 const fmtN = n => String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const escapeHtml = t => String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const QUIPS = [
-  ['Finally!', 'That’s how it’s done!', 'Yes, please!'],
+  ['Woo-hoo!', 'That’s how it’s done!', 'Yes, please!'],
   ['Yippee!', 'Hooray!', 'Again, again!'],
   ['Nice.', 'Fine by me.', 'Nice and calm.'],
   ['See that?', 'What just happened?', 'Look there!'],
@@ -114,8 +114,8 @@ function twKeyframes() {
 const BK_GROUPS = 12;
 function blinkCss() {
   const a = [];
-  for (let i = 0; i < BK_GROUPS; i++) a.push(`.sb-tiles[data-bk="${i}"]>.bk${i} .ey`);
-  return a.join(',') + '{transform:scaleY(.14)}';
+  // én klasse på figurene som blunker (ikke et attributt på hele laget: det tvang stilen for alle øyne å regnes om)
+  return '.sb-tile.sb-bl .ey{transform:scaleY(.14)}';
 }
 // lag-buffer: svg[data-on=i] viser <g data-s=i> (se setLayer)
 function slotCss() {
@@ -123,7 +123,21 @@ function slotCss() {
   for (let i = 0; i < 48; i++) a.push(`.sb-lo[data-on="${i}"]>g[data-s="${i}"],.sb-hi[data-on="${i}"]>g[data-s="${i}"]`);
   return a.join(',') + '{display:inline}';
 }
+// stemningslag: tre myke lys, sju støvkorn, tolv snøfnugg. Nøkkelbildene skrives ut med faste tall per element
+// (ingen var() i nøkkelbildene), så de går på kompositoren og ikke koster stilberegning hvert bilde.
+const AMB_B = [['#f4a72c', '-20%', '-25%', '25%', '5%', 46, 0], ['#a46cf0', '45%', '40%', '0%', '55%', 58, -20], ['#3fa7f5', '50%', '-20%', '10%', '20%', 71, -35]];
+const AMB_I = [[8, 17, -6, 300, .35], [23, 23, -14, -250, .28], [41, 19, -3, 220, .32], [58, 26, -19, -300, .25], [72, 21, -9, 260, .3], [88, 24, -16, -220, .28], [33, 29, -24, 240, .22]];
+const AMB_S = [[4, 13, -2, 140, .55, 1], [13, 17, -9, -180, .4, .7], [21, 14, -5, 160, .6, 1.2], [30, 19, -13, -120, .35, .8], [38, 15, -1, 200, .5, 1], [47, 18, -11, -160, .45, .7],
+  [55, 13, -6, 120, .6, 1.3], [63, 16, -15, -200, .4, .9], [71, 14, -3, 170, .55, 1.1], [79, 18, -8, -140, .35, .7], [87, 15, -12, 150, .5, 1], [95, 17, -4, -170, .45, .8]];
+function ambKeyframes() {
+  let s = '';
+  AMB_B.forEach(([, x0, y0, x1, y1], i) => { s += `@keyframes sb-drift${i}{from{transform:translate(${x0},${y0}) scale(1)}to{transform:translate(${x1},${y1}) scale(1.12)}}`; });
+  AMB_I.forEach(([, , , sx, o], i) => { s += `@keyframes sb-mote${i}{0%{transform:translate(0,0);opacity:0}15%{opacity:${o}}50%{transform:translate(${sx}%,-4150%)}85%{opacity:${o}}100%{transform:translate(0,-8300%);opacity:0}}`; });
+  AMB_S.forEach(([, , , sx, , k], i) => { s += `@keyframes sb-flake${i}{0%{transform:translate(0,0) scale(${k})}25%{transform:translate(${sx}%,1550%) scale(${k})}50%{transform:translate(0,3100%) scale(${k})}75%{transform:translate(${-sx}%,4650%) scale(${k})}100%{transform:translate(0,6200%) scale(${k})}}`; });
+  return s;
+}
 const RARE_GLIT = [[18, 6], [76, 18], [80, 52]];
+const BDAY_GLIT = [[20, 12], [82, 30], [16, 48]];
 const GLIT = [[-27, -14], [26, -22], [29, 14], [-30, 20], [0, -38]];
 
 const CSS = `
@@ -131,9 +145,9 @@ const CSS = `
 .sb-board{position:relative;width:100%;aspect-ratio:1;overflow:hidden;border-radius:10px;background:var(--well,#2b1b31);
   touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;-webkit-tap-highlight-color:transparent;
   font-family:inherit}
-.sb-board.sb-still .sb-hi{animation:none!important}
+.sb-board.sb-still .sb-hw{animation:none!important}
 /* dra-regler peker bare på elementene de gjelder (ingen «.sb-dragging …*»): ellers regnes hele brettets stil om ved start og slutt */
-.sb-amb.sb-p>*,.sb-tile.sb-dr .sb-df *{animation-play-state:paused}
+.sb-amb.sb-p>*,.sb-tile.sb-dr .sb-df *{animation-play-state:paused!important}
 .sb-board.sb-busy{cursor:default}.sb-board.sb-dragging{cursor:grabbing}.sb-board.sb-off{cursor:default}
 /* markøren arves: lagene (alle uten pekerhendelser) får sin egen, så bytte grab/grabbing ikke regner om stilen til tusenvis av figurdeler */
 .sb-stage>*{cursor:default}
@@ -176,10 +190,13 @@ const CSS = `
 .sb-tile svg{overflow:visible}
 .sb-lo>g,.sb-hi>g{display:none}
 ${slotCss()}
-/* pust: bare overkroppen (hi-laget) løftes og utvides litt rundt hofta – på kompositoren, ingen ny SVG */
-.sb-hi{transform-origin:50% 72%}
-.sb-br>.sb-hi{animation:sb-breath var(--bd,3.6s) ease-in-out var(--bdl,0s) infinite alternate}
-.sb-br.sb-deep>.sb-hi{animation-name:sb-breath2}
+/* pust: bare overkroppen (hi-laget) løftes og utvides litt rundt hofta – på kompositoren, ingen ny SVG.
+   Animasjonen ligger på en <div> rundt svg-en: Chrome kjører aldri animasjoner på SVG-elementer på kompositoren
+   (25 pustende svg-er kostet ~20 % CPU i tomgang på en svak telefon) */
+.sb-hw{position:absolute;inset:0;transform-origin:50% 72%;pointer-events:none}
+.sb-hw>svg{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
+.sb-br>.sb-hw{animation:sb-breath var(--bd,3.6s) ease-in-out var(--bdl,0s) infinite alternate}
+.sb-br.sb-deep>.sb-hw{animation-name:sb-breath2}
 /* blunk: åpne øyne (figures: <g class=ey>) lukkes et øyeblikk. Figurene er delt i blunkegrupper; ett attributt på
    figurlaget lukker øynene til én gruppe (spredt over brettet) – ingen ny tegning og ingen animasjon som går hele tiden */
 .sb-hi .ey{transform-box:fill-box;transform-origin:50% 55%}
@@ -213,15 +230,11 @@ ${twKeyframes()}
 @keyframes sb-spin{to{transform:rotate(-360deg)}}
 /* stemning: myke lys og noen få støvkorn som driver sakte bak figurene */
 .sb-amb{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
-.sb-amb b{position:absolute;width:75%;height:75%;border-radius:50%;opacity:.11;will-change:transform;animation:sb-drift var(--d) ease-in-out var(--dl) infinite alternate}
-@keyframes sb-drift{from{transform:translate(var(--x0),var(--y0)) scale(1)}to{transform:translate(var(--x1),var(--y1)) scale(1.12)}}
-.sb-amb i{position:absolute;left:var(--x);bottom:-2%;width:1.2%;height:1.2%;border-radius:50%;background:radial-gradient(circle,#fff6d8 0%,#ffe9b066 45%,#ffe9b000 70%);opacity:0;
-  animation:sb-mote var(--d) linear var(--dl) infinite}
-.sb-amb s{position:absolute;left:var(--x);top:-2%;width:1.7%;height:1.7%;border-radius:50%;background:radial-gradient(circle,#fff 0%,#ffffffd0 38%,#fff0 70%);opacity:var(--o);
-  will-change:transform;animation:sb-flake var(--d) ease-in-out var(--dl) infinite;display:none}
+.sb-amb b{position:absolute;width:75%;height:75%;border-radius:50%;opacity:.11;will-change:transform}
+.sb-amb i{position:absolute;bottom:-2%;width:1.2%;height:1.2%;border-radius:50%;background:radial-gradient(circle,#fff6d8 0%,#ffe9b066 45%,#ffe9b000 70%);opacity:0}
+.sb-amb s{position:absolute;top:-2%;width:1.7%;height:1.7%;border-radius:50%;background:radial-gradient(circle,#fff 0%,#ffffffd0 38%,#fff0 70%);will-change:transform;display:none}
 .sb-amb.sb-winter s{display:block}.sb-amb.sb-winter i{display:none}
-@keyframes sb-flake{0%{transform:translate(0,0) scale(var(--k))}25%{transform:translate(var(--sx),1550%) scale(var(--k))}50%{transform:translate(0,3100%) scale(var(--k))}75%{transform:translate(calc(var(--sx) * -1),4650%) scale(var(--k))}100%{transform:translate(0,6200%) scale(var(--k))}}
-@keyframes sb-mote{0%{transform:translate(0,0);opacity:0}15%{opacity:var(--o)}50%{transform:translate(var(--sx),-4150%)}85%{opacity:var(--o)}100%{transform:translate(0,-8300%);opacity:0}}
+${ambKeyframes()}
 .sb-rope{position:absolute;top:0;border-radius:99px;background:repeating-linear-gradient(160deg,#d7a565 0 3px,#9a6a37 3px 6px);
   box-shadow:1px 0 0 #00000040;display:none}
 /* pause: alt som går på kompositoren står stille der det er, og fortsetter derfra */
@@ -282,11 +295,39 @@ ${twKeyframes()}
 .sb-banner b{color:#b25d00}
 .sb-bal{position:absolute;width:30%;height:62%;left:calc(var(--bx) * 1% - 15%);top:calc(var(--by) * 1% - 60%);transform-origin:50% 96.8%;
   animation:sb-bal 2.9s ease-in-out infinite alternate}
-.sb-bal>svg{display:block;width:100%;height:100%;overflow:visible;animation:sb-bob 1.7s ease-in-out infinite alternate}
+.sb-bal>i{display:block;width:100%;height:100%;animation:sb-bob 1.7s ease-in-out infinite alternate}
+.sb-bal>i>svg{display:block;width:100%;height:100%;overflow:visible}
 @keyframes sb-bal{from{transform:rotate(-6deg)}to{transform:rotate(5deg)}}
-.sb-bal.sb-bdb{scale:.8;rotate:-30deg}
+.sb-bal.sb-bdb{scale:1.4;rotate:-12deg;z-index:2}
+/* venn som kommer tilbake: lite navneskilt over hodet (øverste rad: under føttene, så det ikke klippes) */
+.sb-ftag{position:absolute;left:50%;top:-13%;transform:translateX(-50%);z-index:3;white-space:nowrap;pointer-events:none;
+  font-weight:800;font-size:clamp(9px,calc(100cqw / var(--sb-n) * .2),13px);line-height:1;color:#3a2542;background:#fffaf0;
+  border:1.5px solid #f4a72c;border-radius:99px;padding:.16em .5em .2em;box-shadow:0 2px 0 #0005}
+.sb-tile.sb-ftb .sb-ftag{top:auto;bottom:-9%}
+.sb-bal.sb-bdb>i{filter:drop-shadow(0 1px 1.5px #0008)}
 .sb-bal{transition:rotate .45s ease-out}.sb-tile.sb-btop .sb-bal{rotate:38deg}.sb-tile.sb-btopl .sb-bal{rotate:-24deg}
 @keyframes sb-bob{from{transform:translateY(0)}to{transform:translateY(-3.5%)}}
+/* «de siste få» (state.lastFew): rutene som mangler glitrer (ring + to glimt), reisende får en pil under kolonnen.
+   Bare opacity/transform-animasjoner (kompositoren); skjules mens en runde spilles */
+.sb-holes{position:absolute;inset:0;pointer-events:none}
+.sb-hole{position:absolute;width:calc(100% / var(--sb-n));height:calc(100% / var(--sb-n))}
+.sb-hole>svg{display:block;width:100%;height:100%}
+.sb-fewl{position:absolute;inset:0;pointer-events:none;z-index:3;transition:opacity .25s}
+.sb-board.sb-busy .sb-fewl{opacity:0;transition:opacity .12s}
+.sb-few{position:absolute;width:calc(100% / var(--sb-n));height:calc(100% / var(--sb-n))}
+.sb-few>u{position:absolute;inset:7%;border-radius:22%;box-shadow:inset 0 0 0 2.5px #fff6c2,0 0 10px 2px #ffd36e99;opacity:.25;animation:sb-fewr 1.3s ease-in-out infinite alternate}
+.sb-few.sb-fs>u{box-shadow:inset 0 0 0 2.5px #e9f4ff,0 0 10px 2px #9fd0ffaa}
+.sb-few>i{position:absolute;width:24%;height:24%;opacity:0;animation:sb-tw 1.9s linear infinite}
+.sb-few>i svg{display:block;width:100%;height:100%}
+@keyframes sb-fewr{to{opacity:.95}}
+.sb-fewh{position:absolute;width:calc(100% / var(--sb-n));height:calc(36% / var(--sb-n));bottom:0;display:grid;place-items:center}
+.sb-fewh>b{display:block;width:44%;height:100%;animation:sb-fewa .7s ease-in-out infinite alternate}
+.sb-fewh svg{display:block;width:100%;height:100%;overflow:visible}
+@keyframes sb-fewa{from{transform:translateY(-12%)}to{transform:translateY(14%)}}
+.sb-splat{position:absolute;width:calc(100% / var(--sb-n));height:calc(100% / var(--sb-n));pointer-events:none;z-index:4}
+.sb-splat>i{position:absolute;inset:18%;border-radius:50%;border:3px solid var(--c,#fff6c2);opacity:0;animation:sb-splat .55s ease-out both}
+@keyframes sb-splat{0%{transform:scale(.3);opacity:.95}100%{transform:scale(1.25);opacity:0}}
+@media(prefers-reduced-motion:reduce){.sb-few>u,.sb-few>i,.sb-fewh>b,.sb-splat>i{animation:none}.sb-few>u{opacity:.8}.sb-few>i{opacity:.9}}
 /* tomme ruter (#): brettets bunn og lys er skåret bort, rammen synes gjennom */
 .sb-board.sb-voids{background:transparent}
 .sb-voids .sb-bg{background:var(--well,#2b1b31)}
@@ -328,8 +369,8 @@ ${twKeyframes()}
 .sb-pc.sb-pnew .sb-ch2{stroke-dasharray:1 1;animation:sb-chalk .5s .22s ease-out both}
 @keyframes sb-pin{from{transform:scale(.55) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}
 @keyframes sb-chalk{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-@media(prefers-reduced-motion:reduce){.sb-amb s{display:none!important}.sb-halo{animation:none;opacity:.65}.sb-bal,.sb-bal>svg,.sb-pc.sb-pnew>svg,.sb-sn>svg,.sb-pc.sb-pnew .sb-ch,.sb-pc.sb-pnew .sb-ch2{animation:none}.sb-banner,.sb-chain,.sb-cbadge,.sb-padlock{transition:opacity .15s}.sb-marks.sb-play .sb-link,.sb-marks.sb-play .sb-spark{animation:none}.sb-hammer{animation:none!important}.sb-casc.sb-bump b,.sb-win::before{animation:none}.sb-win b{animation:sb-wfade 1.3s both}@keyframes sb-wfade{0%,100%{opacity:0}15%,80%{opacity:1}}.sb-bonk,.sb-dent{animation:none;display:none}
-  .sb-br>.sb-hi{animation:none}.sb-amb{display:none}
+@media(prefers-reduced-motion:reduce){.sb-amb s{display:none!important}.sb-halo{animation:none;opacity:.65}.sb-bal,.sb-bal>i,.sb-pc.sb-pnew>svg,.sb-sn>svg,.sb-pc.sb-pnew .sb-ch,.sb-pc.sb-pnew .sb-ch2{animation:none}.sb-banner,.sb-chain,.sb-cbadge,.sb-padlock{transition:opacity .15s}.sb-marks.sb-play .sb-link,.sb-marks.sb-play .sb-spark{animation:none}.sb-hammer{animation:none!important}.sb-casc.sb-bump b,.sb-win::before{animation:none}.sb-win b{animation:sb-wfade 1.3s both}@keyframes sb-wfade{0%,100%{opacity:0}15%,80%{opacity:1}}.sb-bonk,.sb-dent{animation:none;display:none}
+  .sb-br>.sb-hw{animation:none}.sb-amb{display:none}
   .sb-z,.sb-tw,.sb-rain,.sb-cl,.sb-cl>i,.sb-ring,.sb-spg{animation-play-state:paused}}
 `;
 
@@ -363,21 +404,19 @@ export function createBoard(rootEl, opts = {}) {
   const pickHl = document.createElement('div'); pickHl.className = 'sb-pickhl';
   // stemning: myke lys og støvkorn som driver sakte (CSS på kompositoren; av ved redusert bevegelse)
   const amb = document.createElement('div'); amb.className = 'sb-amb'; amb.setAttribute('aria-hidden', 'true');
-  amb.innerHTML = [['#f4a72c', '-20%', '-25%', '25%', '5%', 46, 0], ['#a46cf0', '45%', '40%', '0%', '55%', 58, -20], ['#3fa7f5', '50%', '-20%', '10%', '20%', 71, -35]]
-    .map(([c, x0, y0, x1, y1, d, dl]) => `<b style="background:radial-gradient(circle,${c} 0%,${c}00 68%);--x0:${x0};--y0:${y0};--x1:${x1};--y1:${y1};--d:${d}s;--dl:${dl}s"></b>`).join('') +
-    [[8, 17, -6, 300, .35], [23, 23, -14, -250, .28], [41, 19, -3, 220, .32], [58, 26, -19, -300, .25], [72, 21, -9, 260, .3], [88, 24, -16, -220, .28], [33, 29, -24, 240, .22]]
-      .map(([x, d, dl, sx, o]) => `<i style="--x:${x}%;--d:${d}s;--dl:${dl}s;--sx:${sx}%;--o:${o}"></i>`).join('') +
+  amb.innerHTML = AMB_B.map(([c, , , , , d, dl], i) => `<b style="background:radial-gradient(circle,${c} 0%,${c}00 68%);animation:sb-drift${i} ${d}s ease-in-out ${dl}s infinite alternate"></b>`).join('') +
+    AMB_I.map(([x, d, dl], i) => `<i style="left:${x}%;animation:sb-mote${i} ${d}s linear ${dl}s infinite"></i>`).join('') +
     // vinter (setWinter): lett snøfall bak figurene – rene CSS-transformer, ingen DOM-endringer
-    [[4, 13, -2, 140, .55, 1], [13, 17, -9, -180, .4, .7], [21, 14, -5, 160, .6, 1.2], [30, 19, -13, -120, .35, .8], [38, 15, -1, 200, .5, 1], [47, 18, -11, -160, .45, .7],
-      [55, 13, -6, 120, .6, 1.3], [63, 16, -15, -200, .4, .9], [71, 14, -3, 170, .55, 1.1], [79, 18, -8, -140, .35, .7], [87, 15, -12, 150, .5, 1], [95, 17, -4, -170, .45, .8]]
-      .map(([x, d, dl, sx, o, k]) => `<s style="--x:${x}%;--d:${d}s;--dl:${dl}s;--sx:${sx}%;--o:${o};--k:${k}"></s>`).join('');
+    AMB_S.map(([x, d, dl, , o], i) => `<s style="left:${x}%;opacity:${o};animation:sb-flake${i} ${d}s ease-in-out ${dl}s infinite"></s>`).join('');
   const chainL = document.createElement('div'); chainL.className = 'sb-chainl';
   const lockOv = document.createElement('div'); lockOv.className = 'sb-lockov';
   const coachL = document.createElement('div'); coachL.className = 'sb-coachl';
   const paintL = document.createElement('div'); paintL.className = 'sb-paint';
   const snowL = document.createElement('div'); snowL.className = 'sb-snowl';
   const fcL = document.createElement('div'); fcL.className = 'sb-fcl'; fcL.setAttribute('aria-hidden', 'true');
-  stage.append(bg, amb, snowL, paintL, hl, hints, ropes, glowL, chainL, pickHl, tilesL, marks, fcL, lockOv, coachL);
+  const fewL = document.createElement('div'); fewL.className = 'sb-fewl'; fewL.setAttribute('aria-hidden', 'true');
+  const holeL = document.createElement('div'); holeL.className = 'sb-holes'; holeL.setAttribute('aria-hidden', 'true');
+  stage.append(bg, holeL, amb, snowL, paintL, hl, hints, ropes, glowL, chainL, pickHl, tilesL, fewL, marks, fcL, lockOv, coachL);
   boardEl.appendChild(stage); wrap.appendChild(boardEl); rootEl.appendChild(wrap);
   const banner = document.createElement('div'); banner.className = 'sb-banner sb-top'; banner.setAttribute('aria-live', 'polite');
   wrap.appendChild(banner);
@@ -413,12 +452,15 @@ export function createBoard(rootEl, opts = {}) {
   });
   // bursdag: {id, name} – festhatt og liten ballong på den figuren
   let bday = null, bdayLook = null, bdayBase = null;
+  // en venn som kommer tilbake (store.returningFriend): navneskilt over figuren til den reddes igjen
+  let friend = null;
   function lookOf(tile) {
     if (!bday || !tile || tile.id !== bday.id) return look;
     if (bdayBase !== look) {
       bdayBase = look;
       const of = look.outfit;
-      const outfit = !of ? ['partyhat'] : typeof of === 'string' ? [of, 'partyhat'] : Array.isArray(of) ? [...of, 'partyhat'] : { ...of, bday: 'partyhat' };
+      // bursdagskrone (med lys) – ikke festhatten, så barnet skiller seg ut også når alle har på seg Party Hat
+      const outfit = !of ? ['bdcrown'] : typeof of === 'string' ? [of, 'bdcrown'] : Array.isArray(of) ? [...of, 'bdcrown'] : { ...of, bday: 'bdcrown' };
       bdayLook = { ...look, outfit };
     }
     return bdayLook;
@@ -434,7 +476,7 @@ export function createBoard(rootEl, opts = {}) {
     if (!fx || !fx.bubble || busy || reduced) return null;
     const sp = sprites.get(id), rc = cellOf.get(id); if (!sp || !rc) return null;
     const [x, y] = fxPt(rc[1] + .5 + (sp.ox || 0), rc[0] + .1 + (sp.oy || 0)), [, y2] = fxPt(0, rc[0] + .5 + (sp.oy || 0));
-    return fx.bubble(x, y, text, ms, { below: y2 }) || null;
+    return fx.bubble(x, y, text, ms, { below: y2, queue: false }) || null;     // gagens replikker er en samtale: ikke i køen
   }
   // spilleren gjør noe / brettet endres: pågående gag glir mykt tilbake (~150 ms), og ingen ny med en gang
   function hushGags(ms = 3000) { life.gagAbort(T); life.defer(T, ms); }
@@ -536,9 +578,11 @@ export function createBoard(rootEl, opts = {}) {
       const x = 14 + ((h >>> (i * 5)) % 72), y = (deep ? 40 : 50) + ((h >>> (i * 5 + 3)) % (deep ? 44 : 34)), rr = (1.1 + ((h >>> i) % 3) * .35).toFixed(1);
       s += `<circle cx="${x}" cy="${y}" r="${rr}" fill="#c4dcf7"/>`;
     }
-    // dybdemerke i hjørnet: ❄ = ett treff igjen, ❄❄ = dyp fonn (to treff)
-    const flake = (x, y) => `<g transform="translate(${x},${y})"><path d="M0,-6.4V6.4M-5.5,-3.2L5.5,3.2M-5.5,3.2L5.5,-3.2" stroke="#2c4f86" stroke-width="4.6" stroke-linecap="round"/><path d="M0,-6.4V6.4M-5.5,-3.2L5.5,3.2M-5.5,3.2L5.5,-3.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></g>`;
-    s += deep ? `<rect x="3" y="3" width="31" height="17" rx="8.5" fill="#2c4f86" fill-opacity=".85"/>${flake(11.5, 11.5)}${flake(25.5, 11.5)}` : `<circle cx="11.5" cy="11.5" r="8.6" fill="#2c4f86" fill-opacity=".6"/>${flake(11.5, 11.5)}`;
+    // dybdemerke nede til høyre (ikke under snøkanten øverst, ikke bak hodet): ❄ = ett treff igjen, ❄❄ = dyp fonn.
+    // Større snøfnugg med mørk kant og små greiner, så de leses som ❄ og ikke som stjerner.
+    const arm = 'M0,-8.4V8.4M-7.3,-4.2L7.3,4.2M-7.3,4.2L7.3,-4.2M-2.6,-6.6L0,-4.4L2.6,-6.6M-2.6,6.6L0,4.4L2.6,6.6';
+    const flake = (x, y) => `<g transform="translate(${x},${y})"><path d="${arm}" stroke="#1c3561" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="${arm}" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>`;
+    s += deep ? `<rect x="54" y="73" width="44" height="24" rx="12" fill="#1c3561" fill-opacity=".88" stroke="#fff" stroke-opacity=".5" stroke-width="1.4"/>${flake(65.5, 85)}${flake(86.5, 85)}` : `<circle cx="85" cy="85" r="12" fill="#1c3561" fill-opacity=".75" stroke="#fff" stroke-opacity=".45" stroke-width="1.4"/>${flake(85, 85)}`;
     return s + '</svg>';
   }
   function setSnow(r, c, n, how) {
@@ -561,6 +605,46 @@ export function createBoard(rootEl, opts = {}) {
     const Sn = S && S.snow;
     for (const [k] of snowEls) { const r = Math.floor(k / N), c = k % N; if (!Sn || !Sn[r] || !(Sn[r][c] > 0)) setSnow(r, c, 0); }
     if (Sn) for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (Sn[r] && Sn[r][c] > 0) setSnow(r, c, Math.min(2, Sn[r][c]));
+  }
+  // «de siste få»: glitter på rutene som mangler (maling/snø) og en pil under kolonnen til de siste reisende
+  let fewKey = '';
+  function syncFew() {
+    let L = [];
+    try { L = typeof ENG.lastFewCells === 'function' && S ? ENG.lastFewCells(S) : S && Array.isArray(S.lastFew) ? S.lastFew : []; } catch (e) { L = []; }
+    const key = N + ':' + L.map(x => x.join(',')).join(';');
+    if (key === fewKey) return;
+    fewKey = key;
+    const pc = v => (v / N * 100).toFixed(4) + '%';
+    const tw = c => `<svg viewBox="-6 -6 12 12" aria-hidden="true"><path d="M0,-6Q.9,-.9 6,0Q.9,.9 0,6Q-.9,.9 -6,0Q-.9,-.9 0,-6Z" fill="${c}"/></svg>`;
+    let h = '';
+    const homeCols = new Set();
+    L.forEach(([r, c, kind], i) => {
+      if (kind === 'home') { homeCols.add(c); return; }
+      if (!(r >= 0 && c >= 0 && r < N && c < N)) return;
+      const d = (-(i * .53) % 1.9).toFixed(2), col = kind === 'snow' ? '#ffffff' : '#fff6c2';
+      h += `<div class="sb-few${kind === 'snow' ? ' sb-fs' : ''}" style="left:${pc(c)};top:${pc(r)}"><u style="animation-delay:${(-(i * .37) % 1.3).toFixed(2)}s"></u>` +
+        `<i style="left:8%;top:6%;animation-delay:${d}s">${tw(col)}</i><i style="right:6%;bottom:10%;animation-delay:${(d - .95).toFixed(2)}s">${tw(kind === 'snow' ? '#cfe6ff' : '#ffd36e')}</i></div>`;
+    });
+    for (const c of homeCols) h += `<div class="sb-fewh" style="left:${pc(c)}"><b><svg viewBox="0 0 20 14" aria-hidden="true"><path d="M2,2L10,11L18,2" fill="none" stroke="#2a1d2e" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M2,2L10,11L18,2" fill="none" stroke="#ffd36e" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></b></div>`;
+    fewL.innerHTML = h;
+  }
+  // skvett (engine 'splash'): en dråpebue fra ruta som ble tømt til naboruta som blir ren / malt
+  async function playSplash(ev) {
+    const cells = ev.cells || [], from = ev.from || [], snow = ev.goal === 'snow';
+    cells.forEach(([r, c], i) => {
+      const f = from[i] || [r, c];
+      later(DUR(i * 50), () => {
+        const col = snow ? '#e9f4ff' : PAINT_COLS[(r * 7 + c * 3) % PAINT_COLS.length];
+        if (snow) FX.snow((f[1] + c + 1) / 2, (f[0] + r + 1) / 2, 8, { power: .8 }); else FX.burst((f[1] + c + 1) / 2, (f[0] + r + 1) / 2, col, { n: 8, radius: 22, power: .8 });
+        if (!reduced) {
+          const el = document.createElement('div'); el.className = 'sb-splat'; el.style.left = (c / N * 100).toFixed(4) + '%'; el.style.top = (r / N * 100).toFixed(4) + '%';
+          el.style.setProperty('--c', col); el.innerHTML = '<i></i>'; marks.appendChild(el); marks.classList.remove('sb-hide');
+          later(700, () => el.remove(), true);
+        }
+      }, true);
+    });
+    if (cells.length) { (A_().splash || A_().pop || (() => {}))(cells.length); }
+    await wait(cells.length ? 120 + cells.length * 50 : 0);
   }
   async function playSnow(ev) {
     const cells = ev.cells || [];
@@ -620,19 +704,34 @@ export function createBoard(rootEl, opts = {}) {
   let userTempo = 1;                       // spilleren trykker under avspillingen: ×2
   let fastTempo = opts.fast ? 1.6 : 1;     // innstillingen «Fast playback»: ×1,6 på all avspilling
   let paused = false, pausedAt = 0;        // pausemenyen: klokka, lagene og CSS-animasjonene står stille
+  // Rask avspilling: spillerens eget treff (første steg) i vanlig fart; påfyll og kaskader etter det ×1,6 (hiTempo).
+  // En effekt spilleren har sett mange ganger (≥ 10, se famSeen) får en kortere utgave (famTempo, uten sakte film).
+  const HI_TEMPO = 1.6, FAM_TEMPO = 1.3, FAM_AFTER = 10;
+  let hiTempo = 1, famTempo = 1;
   function speed() {
-    const tp = Math.max(tempo, longBoost()) * userTempo * (busy ? fastTempo : 1);
+    const tp = Math.max(tempo, longBoost(), hiTempo) * famTempo * userTempo * (busy ? fastTempo : 1);
     if (reduced) return tp;
     if (fx && typeof fx.timeScale === 'function') { const s = +fx.timeScale(); if (s > 0) return s * tp; }
     return ownSlow * tp;
   }
   let skipping = false;
+  // hvor mange ganger spilleren har sett en effekt (før denne). opts.seenCount(key) kan gi tallet fra lagringen;
+  // ellers en egen liten teller i localStorage ('skyv-fxseen' – ikke en del av lagringen, ingenting går tapt).
+  let seenMap = null, seenDirty = false;
+  function famSeen(key) {
+    try { if (typeof opts.seenCount === 'function') { const n = opts.seenCount(key); if (n != null && isFinite(n)) return n | 0; } } catch (e) {}
+    if (!seenMap) { try { seenMap = JSON.parse(localStorage.getItem('skyv-fxseen') || '{}') || {}; } catch (e) { seenMap = {}; } }
+    const n = seenMap[key] | 0; seenMap[key] = Math.min(999, n + 1); seenDirty = true;
+    return n;
+  }
+  function saveSeen() { if (!seenDirty || !seenMap) return; seenDirty = false; try { localStorage.setItem('skyv-fxseen', JSON.stringify(seenMap)); } catch (e) {} }
   // tidtakere på brettets klokke (følger sakte film, tempo og pause). must: kjøres også ved hopp over (opprydding)
   const btimers = [];
-  function later(ms, fn, must = false) { btimers.push({ at: T + Math.max(0, ms), fn, must }); }
+  function later(ms, fn, must = false) { btimers.push({ at: T + Math.max(0, ms), fn, must }); if (idleTimer) kick(); }
   function wait(ms) {
     ms = DUR(ms);
     if (ms <= 0 || skipping) return Promise.resolve();
+    if (idleTimer) kick();
     return new Promise(res => waiters.push({ at: T + ms, res }));
   }
   function setSlow(on, factor = 0.6) {
@@ -654,6 +753,7 @@ export function createBoard(rootEl, opts = {}) {
   function clearGlow() { if (glow) { glow.el.remove(); glow = null; } }
   function setZoom(s, x, y) {        // x,y i celle-enheter (senter)
     if (reduced) s = 1;
+    if (idleTimer) kick();
     zoom.ts = s; if (x != null) { zoom.tx = clamp(x / N, .2, .8); zoom.ty = clamp(y / N, .2, .8); }
   }
 
@@ -661,24 +761,24 @@ export function createBoard(rootEl, opts = {}) {
   // Hver figur: div.sb-tile med lagene  .sb-db (pynt bak) · svg.sb-lo (skygge+bein) · svg.sb-hi (kropp+hode, puster med
   // CSS) · svg.sb-ov (kasse o.l.) · .sb-df (CSS-animert pynt foran: z z z, sky, glitter). SVG-ene bygges bare på nytt
   // når posen faktisk endres; pust, z-er, sky og glitter går på kompositoren.
-  const SPRITE_HTML = '<div class="sb-db"></div><svg class="sb-lo" viewBox="0 0 100 100" aria-hidden="true"></svg><svg class="sb-hi" viewBox="0 0 100 100" aria-hidden="true"></svg><svg class="sb-ov" viewBox="0 0 100 100" aria-hidden="true"></svg><div class="sb-df"></div>';
+  const SPRITE_HTML = '<div class="sb-db"></div><svg class="sb-lo" viewBox="0 0 100 100" aria-hidden="true"></svg><div class="sb-hw"><svg class="sb-hi" viewBox="0 0 100 100" aria-hidden="true"></svg></div><svg class="sb-ov" viewBox="0 0 100 100" aria-hidden="true"></svg><div class="sb-df"></div>';
   function holder(el) {
     const c = el.children;
-    return { el, db: c[0], loEl: c[1], hiEl: c[2], ovEl: c[3], df: c[4], lo: null, hi: null, ov: null, dk: '' };
+    return { el, db: c[0], loEl: c[1], hiEl: c[2].firstChild, ovEl: c[3], df: c[4], lo: null, hi: null, ov: null, dk: '' };
   }
   function makeSprite(tile) {
     const el = document.createElement('div'); el.className = 'sb-tile';
     el.style.width = el.style.height = (100 / N) + '%';
     el.innerHTML = SPRITE_HTML;
     tilesL.appendChild(el);
-    const sp = { id: tile.id, tile, ...holder(el), x: 0, y: 0, rot: 0, sc: 1, op: 1, z: 0,
-      parts: null, tf: '', ops: '', zs: '', facing: 'F', turn: null, anim: null, dying: false, walk: 0, rope: -1, ghost: null,
-      key: '', lean: 0, qx: 1, qy: 1, ox: 0, oy: 0, br: '', place: true };
     // pust: egen takt per figur (3,2–4,4 s), tilfeldig fase
     const h = (tile.id * 2654435761) >>> 0;
     el.style.setProperty('--bd', (3.2 + (h % 1000) / 1000 * 1.2).toFixed(2) + 's');
     el.style.setProperty('--bdl', (-((h >>> 10) % 4000) / 1000).toFixed(2) + 's');
-    el.classList.add('bk' + ((h >>> 7) % BK_GROUPS));     // blunkegruppe (se blinkTick)
+    const bk = (h >>> 7) % BK_GROUPS;                     // blunkegruppe (se blinkTick)
+    const sp = { id: tile.id, tile, ...holder(el), x: 0, y: 0, rot: 0, sc: 1, op: 1, z: 0,
+      parts: null, tf: '', ops: '', zs: '', facing: 'F', turn: null, anim: null, dying: false, walk: 0, rope: -1, ghost: null,
+      key: '', lean: 0, qx: 1, qy: 1, ox: 0, oy: 0, br: '', place: true, bk };
     sprites.set(tile.id, sp);
     return sp;
   }
@@ -691,14 +791,17 @@ export function createBoard(rootEl, opts = {}) {
   let lastCall = null;
   function svgOf(tile, pose, side, dir, raw) {
     lastCall = { tile, pose, side: !!side, raw: !!raw };
-    const p = tileSvg(tile, pose, T / 1000, { look: lookOf(tile), side: !!side, dir: dir || 1, raw: !!raw, parts: true });
-    return bday ? withBday(tile, pose, side, dir, p) : p;
+    let p = tileSvg(tile, pose, T / 1000, { look: lookOf(tile), side: !!side, dir: dir || 1, raw: !!raw, parts: true });
+    if (bday) p = withBday(tile, pose, side, dir, p);
+    if (friend && tile && tile.id === friend.id && p) p = { ...p, deco: { ...(p.deco || {}), friend: friend.name } };
+    return p;
   }
   const withOv = (p, extra) => (extra ? { ...p, ov: p.ov + extra } : p);
   // pynt (z z z, sky, glitter, sirkusring) som HTML-elementer med CSS-animasjon; bygges bare når settet endres
   function setDeco(h, deco, seedId) {
     const z = deco && deco.zzz, cl = deco && deco.cloud, gl = deco && deco.glitter, rg = deco && deco.ring, bd = deco && !deco.balloon && deco.bday, bl = deco && (deco.balloon || bd), ra = deco && deco.rare, spk = deco && deco.sp;
-    const key = (z ? 'z' : '') + (cl ? 'c' : '') + (gl ? 'g' : '') + (rg ? 'r' : '') + (bd ? 'B' : bl ? 'b' + bl[2] : '') + (ra ? 'R' : '') + (spk ? 's' + spk : '');
+    const fr = deco && deco.friend;
+    const key = (z ? 'z' : '') + (cl ? 'c' : '') + (gl ? 'g' : '') + (rg ? 'r' : '') + (bd ? 'B' : bl ? 'b' + bl[2] : '') + (ra ? 'R' : '') + (spk ? 's' + spk : '') + (fr ? 'F' + fr : '');
     if (key !== h.dk) {
       h.dk = key;
       const ph = ((seedId * 7919) % 1000) / 1000;
@@ -708,8 +811,12 @@ export function createBoard(rootEl, opts = {}) {
       if (gl) GLIT.forEach(([dx, dy], i) => { f += `<div class="sb-tw" style="--x:${50 + dx};--y:${50 + dy};animation-delay:${(-(i * 2.3 + seedId % 7) / 3.1).toFixed(2)}s">${DECO.twinkle(i % 2 ? '#fff3b0' : '#ffffff')}</div>`; });
       // sjelden figur: tre små gullglimt rundt hodet (rolig takt), så spilleren legger merke til den
       if (ra) RARE_GLIT.forEach(([x, y], i) => { f += `<div class="sb-tw sb-rt" style="--x:${x};--y:${y};animation-delay:${(-(i * 1.13 + ph * 3.4)).toFixed(2)}s">${DECO.twinkle(i % 2 ? '#ffe27a' : '#fff6c2')}</div>`; });
-      if (bd) f += `<div class="sb-bal sb-bdb">${BDAY_BALLOON}</div>`;
-      else if (bl && DECO.balloon) f += `<div class="sb-bal" style="animation-delay:${(-ph * 2.9).toFixed(2)}s">${DECO.balloon(bl[2])}</div>`;
+      if (bd) {
+        f += `<div class="sb-bal sb-bdb"><i>${BDAY_BALLOON}</i></div>`;
+        // bursdagsbarnet: rosa og gylne glimt rundt hodet (ingen konfetti)
+        BDAY_GLIT.forEach(([x, y], i) => { f += `<div class="sb-tw sb-rt" style="--x:${x};--y:${y};animation-delay:${(-(i * .9 + ph * 2.4)).toFixed(2)}s">${DECO.twinkle(i % 2 ? '#ffd36e' : '#ff8fc8')}</div>`; });
+      } else if (bl && DECO.balloon) f += `<div class="sb-bal" style="animation-delay:${(-ph * 2.9).toFixed(2)}s"><i>${DECO.balloon(bl[2])}</i></div>`;
+      if (fr) f += `<div class="sb-ftag">${escapeHtml(fr)}</div>`;
       h.df.innerHTML = f;
       h.db.innerHTML = (spk ? `<div class="sb-spg sb-k-${spk}" style="animation-delay:${(-ph * 2.6).toFixed(2)}s"></div>` : '') + (rg ? `<div class="sb-ring">${DECO.ring}</div>` : '');
       h.zx = h.zy = h.gy = h.rx = h.ry = h.bx = h.by = null;
@@ -735,18 +842,28 @@ export function createBoard(rootEl, opts = {}) {
       g = g0; g.innerHTML = str; spend(1);
     } else {
       g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      g.setAttribute('data-s', svg.__n++);
+      g.setAttribute('data-s', svg.__free && svg.__free.length ? svg.__free.pop() : svg.__n++);   // ledige plassnumre gjenbrukes (CSS har 48)
       g.innerHTML = str;
       svg.appendChild(g); spend(1);
     }
     m.set(str, g);
     if (svg.__on !== g) { svg.__on = g; svg.setAttribute('data-on', g.getAttribute('data-s')); spend(1); }
+    // færre tegninger skal holdes (gangen er over): de eldste fjernes litt om gangen – et lite brett-DOM gjør
+    // stilberegningen billig (før: opptil 42 + 42 skjulte <g> per figur, 12 000 elementer på et 5×5-brett)
+    trimLayer(svg, keep);
+  }
+  function trimLayer(svg, keep) {
+    const m = svg.__c; if (!m) return;
+    for (let i = 0; i < 6 && m.size > keep; i++) {
+      const [k0, g0] = m.entries().next().value; if (g0 === svg.__on) break;
+      m.delete(k0); g0.remove(); (svg.__free || (svg.__free = [])).push(g0.getAttribute('data-s'));
+    }
   }
   function setParts(h, p, seedId) {
     if (!p) return;
-    const keep = h.walkKeep ? 42 : 6;
-    if (p.lo !== h.lo) { h.lo = p.lo; setLayer(h.loEl, p.lo, keep); }
-    if (p.hi !== h.hi) { h.hi = p.hi; setLayer(h.hiEl, p.hi, keep); }
+    const keep = h.walkKeep ? 22 : 6;
+    if (p.lo !== h.lo) { h.lo = p.lo; setLayer(h.loEl, p.lo, keep); } else if (h.loEl.__c && h.loEl.__c.size > keep) trimLayer(h.loEl, keep);
+    if (p.hi !== h.hi) { h.hi = p.hi; setLayer(h.hiEl, p.hi, keep); } else if (h.hiEl.__c && h.hiEl.__c.size > keep) trimLayer(h.hiEl, keep);
     if (p.ov !== h.ov) { h.ov = p.ov; h.ovEl.innerHTML = p.ov; }
     setDeco(h, p.deco, seedId);
   }
@@ -819,6 +936,8 @@ export function createBoard(rootEl, opts = {}) {
     if (ease !== (sp.ease | 0)) { sp.ease = ease; sp.el.classList.toggle('sb-ease', ease === 1); sp.el.classList.toggle('sb-soft', ease === 2); spend(2); }
     if (tf !== sp.tf) { sp.tf = tf; sp.el.style.transform = tf; spend(1); }
     // reisende i øverste rad: ballongen vippes ut til siden, så den ikke klippes av brettkanten
+    const ftb = !!(friend && sp.id === friend.id && sp.y + sp.oy < .55);
+    if (ftb !== !!sp.ftb) { sp.ftb = ftb; sp.el.classList.toggle('sb-ftb', ftb); }
     const btop = sp.tile.home && sp.y + sp.oy < .55 ? (sp.x + sp.ox > N - 1.5 ? 'l' : 'r') : '';
     if (btop !== (sp.btop || '')) { sp.btop = btop; sp.el.classList.toggle('sb-btop', btop === 'r'); sp.el.classList.toggle('sb-btopl', btop === 'l'); spend(1); }
     const op0 = sp.op * (sp.dim ?? 1), op = op0 >= 0.999 ? '' : Math.max(0, op0).toFixed(3);
@@ -838,7 +957,7 @@ export function createBoard(rootEl, opts = {}) {
     const tf = `translate(${(g.x * 100).toFixed(2)}%,${(g.y * 100).toFixed(2)}%)` + (sp.tf.includes(' scale') ? sp.tf.slice(sp.tf.lastIndexOf(' scale')) : '');
     if (tf !== g.tf) { g.tf = tf; g.el.style.transform = tf; }
     if (g.zs !== sp.zs) { g.zs = sp.zs; g.el.style.zIndex = sp.zs; }
-    if (g.br !== sp.br) { g.br = sp.br; g.el.className = sp.el.className; g.el.style.cssText += `;--bd:${sp.el.style.getPropertyValue('--bd')};--bdl:${sp.el.style.getPropertyValue('--bdl')}`; }
+    if (g.br !== sp.br) { g.br = sp.br; g.el.className = sp.el.className; g.el.classList.remove('sb-bl', 'sb-ease', 'sb-soft'); /* ingen CSS-glid på wrap-kopien: den hopper fra kant til kant */ g.el.style.cssText += `;--bd:${sp.el.style.getPropertyValue('--bd')};--bdl:${sp.el.style.getPropertyValue('--bdl')}`; }
   }
   function addGhost(sp) {
     if (sp.ghost) { sp.ghost.el.remove(); sp.ghost = null; }
@@ -851,6 +970,7 @@ export function createBoard(rootEl, opts = {}) {
   function anim(sp, dur, fn, o = {}) {
     if (sp.anim && sp.anim.ownGhost && sp.ghost) { sp.ghost.el.remove(); sp.ghost = null; }   // avbrutt glid over kanten
     life.stop(sp.id);
+    if (idleTimer) kick();
     sp.anim = { ownGhost: !!o.ownGhost, t0: T + DUR(o.delay || 0), dur: DUR(dur), fn, kill: !!o.kill, cues: (o.cues || []).map(c => ({ at: DUR(c.at), fn: c.fn, done: false })), then: o.then };
   }
 
@@ -859,6 +979,47 @@ export function createBoard(rootEl, opts = {}) {
     cellOf = new Map();
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = view[r][c]; if (t) cellOf.set(t.id, [r, c]); }
     viewVer++; poseDirty = true;
+  }
+  // tomme ruter er ikke bare hull: en dam med vannlilje eller et lite blomsterbed (vinter: islagt dam / snødekt bed)
+  function holeSvg(r, c) {
+    const h = ((r * 73 + c * 37 + 11) * 2654435761) >>> 0, pond = (r + c + (h >>> 9)) % 3 !== 0, k = (h >>> 3) % 2 ? 1 : -1;
+    const rim = (fill, op = 1) => { let t = ''; for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + (h % 7) * .1, x = 50 + Math.cos(a) * 39, y = 52 + Math.sin(a) * 35; t += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(8 + (h >>> i) % 4).toFixed(1)}" ry="6.4" fill="${fill}" fill-opacity="${op}"/>`; } return t; };
+    let s = '<svg viewBox="0 0 100 100" aria-hidden="true">';
+    s += `<ellipse cx="50" cy="55" rx="43" ry="38" fill="#000" fill-opacity=".28"/>`;            // myk skygge rundt
+    if (pond) {
+      if (winter) {
+        s += rim('#e9f1fb') + `<ellipse cx="50" cy="52" rx="35" ry="30" fill="#bfdcf2"/><ellipse cx="50" cy="49" rx="35" ry="27" fill="#dbeefb"/>` +
+          `<path d="M${30 + 6 * k},44l12,6l-4,10M${54 - 4 * k},38l8,10l12,-2M44,62l10,-4" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/><ellipse cx="38" cy="41" rx="9" ry="3" fill="#fff" fill-opacity=".8"/>` +
+          `<path d="M14,52q8,-10 18,-6q6,-8 14,-3" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round"/>`;
+      } else {
+        s += rim('#8d8597') + rim('#b7aec2', .9).replace(/cy="([\d.]+)"/g, (m0, y) => `cy="${(+y - 1.6).toFixed(1)}"`) +
+          `<ellipse cx="50" cy="53" rx="35" ry="30" fill="#1f4f86"/><ellipse cx="50" cy="55" rx="33" ry="27" fill="#2f78c4"/><ellipse cx="50" cy="58" rx="27" ry="20" fill="#3f93de"/>` +
+          `<ellipse cx="50" cy="43" rx="30" ry="9" fill="#0b2a52" fill-opacity=".35"/>` +                 // indre skygge under kanten
+          `<ellipse cx="${50 - 12 * k}" cy="64" rx="9" ry="3.2" fill="none" stroke="#bfe3ff" stroke-opacity=".55" stroke-width="1.4"/><ellipse cx="${50 - 12 * k}" cy="64" rx="15" ry="5.4" fill="none" stroke="#bfe3ff" stroke-opacity=".25" stroke-width="1.2"/>` +
+          `<g transform="translate(${50 + 12 * k},55)"><path d="M0,0L9,-3A10,8 0 1 1 9,3Z" fill="#3fae5a" transform="rotate(${k * 30})"/><circle cx="-2" cy="-3" r="3.6" fill="#ff8fc8"/><circle cx="-2" cy="-3" r="1.5" fill="#fff3b0"/></g>`;
+      }
+    } else {
+      s += `<ellipse cx="50" cy="53" rx="37" ry="32" fill="#5b3a26"/><ellipse cx="50" cy="51" rx="35" ry="29" fill="#7a5034"/>` +
+        `<path d="M24,60q6,-3 12,0M44,68q6,-3 12,0M60,50q6,-3 12,0" stroke="#5b3a26" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+      if (winter) s += `<path d="M14,50q6,-14 20,-8q8,-10 18,-4q10,-8 20,0q10,-4 14,8q4,16 -8,22q-14,8 -30,6q-20,0 -30,-8q-8,-6 -4,-16Z" fill="#f2f7ff"/><ellipse cx="38" cy="44" rx="10" ry="3" fill="#fff"/>` +
+        `<g transform="translate(${50 + 10 * k},40)"><path d="M0,10V2" stroke="#4d8a3d" stroke-width="2"/><circle r="3.4" fill="#e8456b"/><ellipse cx="0" cy="-2.6" rx="4.4" ry="2" fill="#fff"/></g>`;
+      else {
+        const fl = [[34, 46, '#ff6f91'], [52, 38, '#ffd23f'], [66, 54, '#a46cf0'], [44, 62, '#ff9f43'], [60, 66, '#ff6f91']];
+        for (const [x, y, col] of fl) s += `<path d="M${x},${y + 4}v7" stroke="#3f8f3a" stroke-width="2" stroke-linecap="round"/><ellipse cx="${x + 3}" cy="${y + 8}" rx="3" ry="1.6" fill="#4fae4a"/>` +
+          [0, 1, 2, 3, 4].map(i => { const a = i / 5 * TAU; return `<circle cx="${(x + Math.cos(a) * 3.2).toFixed(1)}" cy="${(y + Math.sin(a) * 3.2).toFixed(1)}" r="2.6" fill="${col}"/>`; }).join('') + `<circle cx="${x}" cy="${y}" r="1.9" fill="#fff3b0"/>`;
+      }
+    }
+    return s + '</svg>';
+  }
+  let holeKey = '';
+  function buildHoles() {
+    let key = N + (winter ? 'w' : '') + ':';
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isVoid(r, c)) key += r * N + c + ',';
+    if (key === holeKey) return;
+    holeKey = key;
+    let h = '';
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isVoid(r, c)) h += `<div class="sb-hole" style="left:${(c / N * 100).toFixed(4)}%;top:${(r / N * 100).toFixed(4)}%">${holeSvg(r, c)}</div>`;
+    holeL.innerHTML = h;
   }
   function buildBg() {
     wrap.style.setProperty('--sb-n', N);
@@ -900,6 +1061,7 @@ export function createBoard(rootEl, opts = {}) {
       m += '</g></svg>';
       boardEl.style.setProperty('--sb-mask', `url("data:image/svg+xml,${encodeURIComponent(m)}")`);
     } else boardEl.style.removeProperty('--sb-mask');
+    buildHoles();
     s += '</svg>';
     bg.innerHTML = s;
   }
@@ -934,7 +1096,7 @@ export function createBoard(rootEl, opts = {}) {
       if (!sameN || o.fresh) life.reset(T);
     }
     buildBg();
-    syncPaint(); syncSnow();
+    syncPaint(); syncSnow(); syncFew();
     if (coach && coach.hint) setCoach(null);
     updateHints();
     redrawAll();
@@ -1240,27 +1402,46 @@ export function createBoard(rootEl, opts = {}) {
   }
 
   // ─────────── hovedløkka ───────────
-  function kick() { if (!raf && !destroyed && !paused) { lastReal = performance.now(); raf = requestAnimationFrame(frame); } }
+  // Løkka går i full takt bare når noe beveger seg. I rolig tomgang (figurene tegnes uansett bare ~12 ganger i sekundet)
+  // venter den med en tidtaker mellom bildene – kick() vekker den straks (dra, avspilling, animasjon).
+  let idleTimer = 0;
+  function kick() {
+    if (destroyed || paused) return;
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; if (!raf) raf = requestAnimationFrame(frame); return; }   // ekte tid fortsetter (ingen nullstilling)
+    if (!raf) { lastReal = performance.now(); raf = requestAnimationFrame(frame); }
+  }
+  function idleWake() { idleTimer = 0; if (!raf && !destroyed && !paused) raf = requestAnimationFrame(frame); }
+  // trenger neste bilde full takt? (alt annet enn rolig tomgang)
+  function needsFrames() {
+    if (!calmNow || busy || drag || picking || glow || waiters.length || btimers.length) return true;
+    if (zoom.ts !== 1 || zoom.s !== 1) return true;
+    if (coach && (coach.target || (coach.axis && !coach.anims && coach.wait <= 0) || coach.gate)) return true;
+    for (const sp of sprites.values()) if (sp.anim || sp.turn || sp.dying) return true;
+    for (const r of ropeEls) if (r && r.b > -1.05) return true;
+    return false;
+  }
   let frameNo = 0, dtAvg = 16.7, strained = false;
   let hushNow = false, lifeVer = -1, rebBudget = 0;
   let hover = null;                        // musepekeren over brettet (ruter), figurene ser på den
   const IDLE_TICK = 1000 / 12;
   // blunk: en gruppe om gangen (~hver 0,45 s → hver figur blunker omtrent hvert 5. sekund), av og til dobbeltblunk
   let bkAt = 0, bkOff = 0, bkLast = -1, bkAgain = -1;
+  const bkEls = [];
   function blinkTick(now) {
-    if (bkOff) { if (now >= bkOff) { bkOff = 0; tilesL.removeAttribute('data-bk'); } return; }
+    if (bkOff) { if (now >= bkOff) { bkOff = 0; for (const e of bkEls) e.classList.remove('sb-bl'); bkEls.length = 0; } return; }
     if (now < bkAt) return;
     let g;
     if (bkAgain >= 0) { g = bkAgain; bkAgain = -1; }
     else { g = Math.floor(Math.random() * BK_GROUPS); if (g === bkLast) g = (g + 1) % BK_GROUPS; bkLast = g; if (Math.random() < .15) bkAgain = g; }
     const dur = g === 4 ? 200 : 125;
-    tilesL.setAttribute('data-bk', g);
+    for (const sp of sprites.values()) if (sp.bk === g && !sp.dying) { sp.el.classList.add('sb-bl'); bkEls.push(sp.el); }
     bkOff = now + dur;
     bkAt = bkAgain >= 0 ? now + dur + 110 : now + 350 + Math.random() * 350;
   }
   // DOM-budsjett i rolig tomgang: ~22 endringer/s på brettet (bøtte som fylles; handlinger kan låne litt)
   const BUDGET_RATE = 20, budget = { tok: 10, t: 0 };
-  function spend(n) { if (calmNow) budget.tok = Math.max(-6, budget.tok - n); }
+  let domOps = 0, idleTickNo = 0, quietTicks = 0;
+  function spend(n) { domOps += n; if (calmNow) budget.tok = Math.max(-6, budget.tok - n); }
   const budgetLow = () => calmNow && budget.tok < 2;
   let calmOn = opts.calm !== false, calmNow = false, calmDt = 0, lastTick = 0;
   // nær linja som dras (±1 rad/kolonne), eller med i et treff som er i ferd med å oppstå
@@ -1273,7 +1454,8 @@ export function createBoard(rootEl, opts = {}) {
   function frame(now) {
     raf = 0;
     if (destroyed || paused) return;
-    const rdt = Math.max(0, now - lastReal), dt = Math.min(50, rdt); lastReal = now;
+    // ekte tid (maks 100 ms per bilde): avspillingen strekkes ikke ut på trege telefoner; lengre hikk hoppes over
+    const rdt = Math.max(0, now - lastReal), dt = Math.min(100, rdt); lastReal = now;
     T += dt * speed();
     // belastning: glidende snitt av bildetiden; over ~20 ms regnes maskinen som presset (med hysterese)
     frameNo++; dtAvg += (Math.min(100, rdt) - dtAvg) * .08;
@@ -1325,6 +1507,8 @@ export function createBoard(rootEl, opts = {}) {
     budget.tok = Math.min(BUDGET_RATE, budget.tok + Math.min(100, Math.max(0, now - (budget.t || now))) / 1000 * BUDGET_RATE); budget.t = now;
     const idt = calmNow ? calmDt : bdt;
     if (idleNow) calmDt = 0;
+    const ops0 = domOps; let lifeBusy = false;
+    if (idleNow && calmNow) idleTickNo++;
     for (const sp of [...sprites.values()]) {
       if (sp.anim) { runAnim(sp, bdt); continue; }
       if (drag && drag.lineIds && drag.lineIds.has(sp.id)) continue;   // tegnes av stepDrag
@@ -1333,14 +1517,20 @@ export function createBoard(rootEl, opts = {}) {
       // under dra får fingeren maskinen: figurer som står i ro sjekkes bare innimellom, på omgang (naboene til linja,
       // ±1, ~15 ganger i sekundet; resten ~5) – men er en figur i bevegelse, fullføres den i full takt (glatt iver/blikk)
       if (dragOn && sp.rest && sp.parts && (frameNo + sp.id) % (nearLine(rc) ? 4 : 12)) { sp.napped = true; continue; }
-      idleFrame(sp, rc, idt);
+      // rolig tomgang: en figur som står helt i ro (ingen handling, ingen utjevning) sjekkes annenhver gang
+      if (calmNow && sp.rest && !sp.lbusy && sp.parts && ((idleTickNo + sp.id) & 1)) { sp.skipDt = (sp.skipDt || 0) + idt; continue; }
+      idleFrame(sp, rc, idt + (sp.skipDt || 0)); sp.skipDt = 0;
+      if (sp.lbusy || !sp.rest) lifeBusy = true;
     }
+    // ingenting endret seg i dette bildet og ingen er i gang med noe: neste tomgangsbilde kan vente litt lenger
+    if (idleNow && calmNow) quietTicks = domOps === ops0 && !lifeBusy ? quietTicks + 1 : 0;
     if (flinches.length && T - flinches[0].t0 > 2000) flinches.shift();
     if (cheerAll && T - cheerAll.t0 > 1800) cheerAll = null;
     if (watch && watch.t1 && T - watch.t1 > 500) watch = null;
     updateRopes(dt);
     try { pets.frame(T); } catch (e) { console.warn(e); }
-    raf = requestAnimationFrame(frame);
+    if (PETS_ON_BOARD || needsFrames()) raf = requestAnimationFrame(frame);
+    else idleTimer = setTimeout(idleWake, Math.max(10, IDLE_TICK * (quietTicks >= 3 ? 2 : 1) - (performance.now() - now) - 6));
   }
   // én figur som står på plassen sin: grunnpose + reaksjoner + liv, glatt (hopp-vakt), og ny SVG bare ved ny pose
   function idleFrame(sp, rc, dt) {
@@ -1448,7 +1638,7 @@ export function createBoard(rootEl, opts = {}) {
     o[key] = [p[0] + s * Math.sin(Math.PI * e) * arc, p[1]];
   }
   // jubel over hele brettet; startes ikke på nytt midt i en jubel (armene ville falt ned med et rykk)
-  function cheerBoard(x, y) { if (!reduced && !(cheerAll && T - cheerAll.t0 < 1300)) cheerAll = { t0: T, x, y }; }
+  function cheerBoard(x, y) { if (!reduced && !(cheerAll && T - cheerAll.t0 < 1300)) { cheerAll = { t0: T, x, y }; kick(); } }
   function reactCheer(sp, o, ex) {
     const t = sp.tile; if (t.sleep) return;
     const d = Math.hypot(sp.x + .5 - cheerAll.x, sp.y + .5 - cheerAll.y);
@@ -1463,7 +1653,7 @@ export function createBoard(rootEl, opts = {}) {
     if (e > .3) o.face = 'open';
     ex.qy *= 1 - .03 * e * Math.max(0, -Math.sin(u * TAU * 2));
   }
-  function flinch(x, y, R = 2.6, pw = 1) { if (!reduced) flinches.push({ x, y, t0: T, R, pw }); }
+  function flinch(x, y, R = 2.6, pw = 1) { if (!reduced) { flinches.push({ x, y, t0: T, R, pw }); kick(); } }
   function reactFlinch(sp, o, ex) {
     const t = sp.tile;
     for (const f of flinches) {
@@ -1540,6 +1730,7 @@ export function createBoard(rootEl, opts = {}) {
   }
   let picking = null;
   function onDown(e) {
+    kick();
     hushGags();
     if (picking && S && !busy) {
       const { r, c } = cellAt(e);
@@ -1563,7 +1754,7 @@ export function createBoard(rootEl, opts = {}) {
     e.preventDefault();
   }
   function onMove(e) {
-    if (!drag && e.pointerType === 'mouse') { const b = boardEl.getBoundingClientRect(), cs = b.width / (N || 1); hover = { x: (e.clientX - b.left) / cs, y: (e.clientY - b.top) / cs, t: T }; }
+    if (!drag && e.pointerType === 'mouse') { const b = boardEl.getBoundingClientRect(), cs = b.width / (N || 1); hover = { x: (e.clientX - b.left) / cs, y: (e.clientY - b.top) / cs, t: T }; kick(); }
     if (picking && !drag) {
       const { r, c } = cellAt(e);
       if (r >= 0 && c >= 0 && r < N && c < N) { pickHl.style.width = pickHl.style.height = (100 / N) + '%'; pickHl.style.transform = `translate(${c * 100}%,${r * 100}%)`; }
@@ -1600,7 +1791,7 @@ export function createBoard(rootEl, opts = {}) {
     frozen = [];
     for (const a of !reduced && document.getAnimations ? document.getAnimations() : []) {
       const el = a.effect && a.effect.target;
-      if (!el || !el.classList || !el.classList.contains('sb-hi')) continue;
+      if (!el || !el.classList || !el.classList.contains('sb-hw')) continue;
       const ct = a.effect.getComputedTiming(), p = ct.progress;
       if (p == null) continue;
       const deep = a.animationName === 'sb-breath2', e = breathEase(p);
@@ -1892,13 +2083,15 @@ export function createBoard(rootEl, opts = {}) {
     for (const sp of [...d.sprites, ...d.incoming]) {
       if (!live.has(sp.id)) { killSprite(sp); continue; }
       const rc = cellOf.get(sp.id); sp.tile = view[rc[0]][rc[1]]; sp.x = rc[1]; sp.y = rc[0]; sp.op = 1; sp.z = 0;
+      // ny plass uten CSS-overgang: figuren som gikk rundt kanten skal ikke gli tvers over raden (så ruta så tom ut)
+      sp.place = true;
       if (mw0 > .05) {                // armene senkes mykt etter at kolonnen har satt seg
         const [r1, c1] = rc;
         anim(sp, 170 * mw0, (k, s2) => { s2.x = c1; s2.y = r1; return [svgOf(s2.tile, blendPose(idlePose(s2), climbPose(ph0, up0), mw0 * (1 - smooth(k))))]; });
       }
     }
     for (const row of view) for (const t of row) if (t) { const sp = sprites.get(t.id); if (sp) sp.tile = t; }
-    updateHints();
+    updateHints(); syncFew();
     poseDirty = true;
     if (ok) { try { onChange && onChange(S); } catch (e) { console.warn(e); } }
   }
@@ -2044,17 +2237,30 @@ export function createBoard(rootEl, opts = {}) {
 
   // ─────────── avspilling ───────────
   // punkt i fx-koordinater (px relativt til fx.el) for celle-koordinater (x=kolonne, y=rad; brøk tillatt)
+  // Målinger holdes i minnet (ingen tvungen layout per kall): brettets bredde følges av en ResizeObserver, og
+  // forskyvningen mellom brettet og fx-laget måles høyst hvert 400. ms (og straks etter en størrelsesendring).
+  let bwCache = 0, fxOff = null;
+  function boardW() {
+    if (!bwCache) bwCache = boardEl.clientWidth || 0;
+    return bwCache || 300;
+  }
+  let sizeRO = null;
+  try { sizeRO = new ResizeObserver(() => { bwCache = 0; fxOff = null; if (coach && coach.target) { coach.rect = null; coach.rectT = -1e9; } }); sizeRO.observe(boardEl); } catch (e) {}
   function fxPt(x, y) {
-    const w = boardEl.clientWidth || 1, cs = w / N;
+    const w = sizeRO ? boardW() : (boardEl.clientWidth || 1), cs = w / N;
     let px = x * cs, py = y * cs;
     if (zoom.s !== 1) { const ox = zoom.x * w, oy = zoom.y * w; px = ox + (px - ox) * zoom.s; py = oy + (py - oy) * zoom.s; }
     const host = fx && fx.el;
     if (host && host !== boardEl) {
-      const a = boardEl.getBoundingClientRect(), b = host.getBoundingClientRect();
-      const tr = getComputedStyle(host).translate;                 // ristingen skal ikke forskyve punktet
-      let tx = 0, ty = 0; if (tr && tr !== 'none') { const m = tr.split(' ').map(parseFloat); tx = m[0] || 0; ty = m[1] || 0; }
-      px += a.left - b.left; py += a.top - b.top;
-      if (host.contains(boardEl)) { /* host flyttes sammen med brettet – ingen korreksjon */ } else { px -= tx; py -= ty; }
+      const now = performance.now();
+      if (!fxOff || fxOff.host !== host || now - fxOff.t > 400) {
+        const a = boardEl.getBoundingClientRect(), b = host.getBoundingClientRect();
+        const inside = host.contains(boardEl);
+        let tx = 0, ty = 0;
+        if (!inside) { const tr = host.style.translate || getComputedStyle(host).translate; if (tr && tr !== 'none') { const m = tr.split(' ').map(parseFloat); tx = m[0] || 0; ty = m[1] || 0; } }
+        fxOff = { host, t: now, dx: a.left - b.left - tx, dy: a.top - b.top - ty };   // ristingen skal ikke forskyve punktet
+      }
+      px += fxOff.dx; py += fxOff.dy;
     }
     return [px, py];
   }
@@ -2123,8 +2329,22 @@ export function createBoard(rootEl, opts = {}) {
       try { opts.onBirthday && opts.onBirthday({ id: b.id, name: b.name }); } catch (e) { console.warn(e); }
     });
   }
+  // vennen er reddet igjen: navneskilt med hvor mange ganger, glimt, og main får beskjed (opts.onFriend)
+  function friendMoment(r, c, delay = 0) {
+    const f = friend; if (!f || f.done) return;
+    f.done = true;
+    later(DUR(delay + 240), () => {
+      const n = (f.times | 0) + 1, sub = n >= 2 ? `Rescued ${n}×` : 'Back again!';
+      try { if (fx && fx.nameTag) { const [x, y] = fxPt(c + .5, r + .05); fx.nameTag(x, y, f.name + '!', sub, 2000); } else FX.float(c + .5, r + .2, escapeHtml(f.name + '!')); } catch (e) {}
+      FX.sparkle(c + .5, r + .4, ['#fff6c2', '#ffd36e', HONEY], 14, { power: .7 });
+      say(`${f.name} is safe again!`);
+      try { opts.onFriend && opts.onFriend({ id: f.id, name: f.name, rosterId: f.rosterId, times: n }); } catch (e) { console.warn(e); }
+    });
+  }
   function hopOut(sp, r, c, delay, dirx, o2 = {}) {
-    if (bday && sp.id === bday.id && !bday.done) birthdayMoment(r, c, delay);
+    // hammeren er ingen redning: bursdagsbarnet feires bare når det reddes av et treff / en spesial (Angre gir det tilbake)
+    if (bday && sp.id === bday.id && !bday.done && !o2.hammer) birthdayMoment(r, c, delay);
+    if (friend && sp.id === friend.id && !friend.done && !o2.hammer) friendMoment(r, c, delay);
     const D = o2.dur || 470, col = COLS[sp.tile.color];
     const L0 = sp.lastLH || [36, 14], R0 = sp.lastRH || [64, 14];
     sp.lastLH = sp.lastRH = null;
@@ -2181,7 +2401,7 @@ export function createBoard(rootEl, opts = {}) {
     ctx.cellGroup = new Map();
     for (const g of ctx.groups) for (const [r, c] of g.cells) ctx.cellGroup.set(r * N + c, g);
     if (ctx.slow) { const all = ev.groups.flatMap(g => g.cells); const [x, y] = centroid(all); setZoom(1.035, x, y); }
-    await wait(ctx.casc === 1 ? 150 : 260);         // de ser treffet og tar tak
+    await wait(ctx.casc === 1 ? 150 : 180);         // de ser treffet og tar tak
     const total = ev.groups.reduce((a, g) => a + g.cells.length, 0);
     A_().hei(ctx.casc);
     if (total >= 6 || ev.groups.length >= 3) A_().cheer(Math.min(12, total));
@@ -2214,7 +2434,7 @@ export function createBoard(rootEl, opts = {}) {
       const dx = c + .5 - ctr[0], dy = r + .5 - ctr[1], d = Math.hypot(dx, dy);
       const delay = Math.min(170, d * 48);
       maxDelay = Math.max(maxDelay, delay);
-      if (sp) { if (t.rare && !reduced) rareWave(sp, r, c, delay); else hopOut(sp, r, c, delay, d > .3 ? clamp(dx / d, -1, 1) : 0); any = true; }
+      if (sp) { if (t.rare && !reduced) rareWave(sp, r, c, delay); else hopOut(sp, r, c, delay, d > .3 ? clamp(dx / d, -1, 1) : 0, { hammer: ev.reason === 'hammer' }); any = true; }
       if (t.rare) (ctx.rareAt || (ctx.rareAt = new Map())).set(t.id, [r, c]);
       view[r][c] = null;
     }
@@ -2232,7 +2452,8 @@ export function createBoard(rootEl, opts = {}) {
     }
     if (any) A_().whoosh(.32);
     if (ev.reason === 'hammer') { await wait(maxDelay + 300); return; }
-    await wait(maxDelay + (ctx.nextType === 'activate' || ctx.nextType === 'combo' ? 120 : 220));
+    // påfyllet starter mens de siste fortsatt hopper ut (de er bleknet før de nye er framme)
+    await wait(maxDelay + (ctx.nextType === 'activate' || ctx.nextType === 'combo' ? 100 : 140));
   }
 
   // ── spesialene ──
@@ -2240,7 +2461,9 @@ export function createBoard(rootEl, opts = {}) {
     const sp = spriteAt(ev.r, ev.c);
     // sakte film for den første spesialen i et steg (tyngre for sirkus/dirigent); resten av kjedereaksjonen går i vanlig fart
     if (!ctx.finale) {
-      if (!ctx.actInStep) { setSlow(true, ev.kind === 'circus' || ev.kind === 'conductor' ? 0.6 : 0.8); ctx.slowSpecial = true; setZoom(1.05, ev.c + .5, ev.r + .5); }
+      const fam = famSeen('act:' + ev.kind) >= FAM_AFTER;
+      if (fam) { famTempo = FAM_TEMPO; if (slowOn && ctx.actInStep) setSlow(false); }
+      else if (!ctx.actInStep) { setSlow(true, ev.kind === 'circus' || ev.kind === 'conductor' ? 0.6 : 0.8); ctx.slowSpecial = true; setZoom(1.05, ev.c + .5, ev.r + .5); }
       else if (slowOn) setSlow(false);
       ctx.actInStep = (ctx.actInStep || 0) + 1;
     }
@@ -2426,7 +2649,9 @@ export function createBoard(rootEl, opts = {}) {
     setZoom(1.07, c + .5, r + .5);
     mood = { focus: [[c + .5, r + .5]], t0: T, t1: 0 };
     const dist = Math.hypot(pr - r, pc - c);
-    const MEET = clamp(240 + 130 * dist, 320, 820), GLOW = 680, SLOWPH = 300, BANG = MEET + GLOW + SLOWPH;
+    // kjent kombo (sett ≥ 10 ganger): kortere oppladning og kortere sakte film – første gangene får hele forestillingen
+    const fam = !ctx.finale && famSeen('combo:' + (ev.key || ev.name)) >= FAM_AFTER;
+    const MEET = clamp(240 + 130 * dist, 320, 820) * (fam ? .7 : 1), GLOW = fam ? 340 : 680, SLOWPH = fam ? 160 : 300, BANG = MEET + GLOW + SLOWPH;
     // møteplass: side om side i midtruta
     const bLeft = pc < c;
     const ax = c + (bLeft ? .21 : -.21), bx = c + (bLeft ? -.21 : .21);
@@ -2554,8 +2779,8 @@ export function createBoard(rootEl, opts = {}) {
     }
     await wait(MEET + GLOW);
     // sakte film: navnet på komboen
-    setSlow(true, .35);
-    if (fx && fx.title) fx.title(ev.name + '!', `+${fmtN(ev.points)}`, reduced ? 1100 : 1800);
+    setSlow(true, fam ? .6 : .35);
+    if (fx && fx.title) fx.title(ev.name + '!', `+${fmtN(ev.points)}`, reduced ? 1100 : fam ? 1200 : 1800);
     A_().hei(6);
     await wait(SLOWPH);
     setSlow(false);
@@ -2677,7 +2902,28 @@ export function createBoard(rootEl, opts = {}) {
     try { (A_().friend || A_().star || (() => {}))(isNew ? 2 : 1); } catch (e) {}
     await wait(isNew ? 620 : 380);
   }
-  async function playSpecialCreated(ev) {
+  // Spesialens navn i en boble: høyst én slik tekst per runde (tilbakemeldingskøen). Lages flere i samme steg, samles
+  // de i én boble («3 Acrobats!», «Lifter + Acrobat!»). main kan stenge (talkGate() -> false) og får vite når (onTalk).
+  const PLURAL = { bearer: 'Lifters', conductor: 'Conductors', acrobat: 'Acrobats', circus: 'Circuses' };
+  function specialLabel(events, i) {
+    const kinds = [];
+    for (let j = i; j < events.length; j++) {
+      const e = events[j]; if (!e) break;
+      if (e.type === 'specialCreated') kinds.push(e.kind);
+      else if (e.type === 'cascade' || e.type === 'fillStep' || e.type === 'match' || e.type === 'roundEnd') break;
+    }
+    const uniq = [...new Set(kinds)];
+    if (kinds.length > 1 && uniq.length === 1) return `${kinds.length} ${PLURAL[uniq[0]] || 'specials'}!`;
+    if (uniq.length > 1) return uniq.slice(0, 2).map(k => NAMES[k] || 'Special').join(' + ') + (uniq.length > 2 ? ' + more!' : '!');
+    return `${NAMES[kinds[0]] || 'Special'}!`;
+  }
+  function mayTalk(kind) {
+    const g = opts.talkGate || talkGate;
+    if (typeof g !== 'function') return true;
+    try { return g(kind) !== false; } catch (e) { return true; }
+  }
+  let talkGate = null;
+  async function playSpecialCreated(ev, ctx = {}, events = null, idx = 0) {
     const t = view[ev.r] && view[ev.r][ev.c];
     if (!t || t.id !== ev.tileId) return;
     t.kind = ev.kind;
@@ -2686,7 +2932,12 @@ export function createBoard(rootEl, opts = {}) {
     const { r, c } = ev, col = COLS[t.color];
     A_().star(2);
     FX.burst(c + .5, r + .5, col, { n: 12, radius: 42, power: 1.2 });
-    FX.bubble(c + .5, r + .05, `${NAMES[ev.kind] || 'Special'}!`, 1300);
+    if (!ctx.labelDone && !ctx.finale && mayTalk('label')) {
+      ctx.labelDone = true;
+      const text = events ? specialLabel(events, idx) : `${NAMES[ev.kind] || 'Special'}!`;
+      FX.bubble(c + .5, r + .05, text, 1300);
+      try { opts.onTalk && opts.onTalk({ kind: 'label', text, ms: 1300 }); } catch (e) {}
+    }
     anim(sp, 560, (k, s, local) => {
       s.x = c; s.y = r - Math.sin(Math.PI * clamp01(local / 380)) * .14; s.z = 280;
       s.sc = k < .32 ? 1 + .3 * outC(k / .32) : 1.3 - .3 * backOut((k - .32) / .68, 2.2);
@@ -2936,7 +3187,7 @@ export function createBoard(rootEl, opts = {}) {
   }
 
   async function playRoundEnd(ev, ctx) {
-    setSlow(false); setZoom(1); tempo = 1;
+    setSlow(false); setZoom(1); tempo = 1; hiTempo = 1; famTempo = 1;
     // én ting om gangen: kaskadetelleren går av scenen før «Perfect round!» og oppsummeringen
     if (cascEl.classList.contains('sb-on')) later(DUR(ev.perfect ? 0 : 260), () => cascEl.classList.remove('sb-on', 'sb-bump'), true);
     mood = null; matchA = null; poseDirty = true;
@@ -3015,7 +3266,7 @@ export function createBoard(rootEl, opts = {}) {
         try { rootEl.dispatchEvent(new CustomEvent('board:event', { detail: ev })); } catch (e) {}
         switch (ev.type) {
           case 'cascade':
-            if (ev.level > 1) await wait(170);          // la påfyllet sette seg
+            if (ev.level > 1) await wait(110);          // la påfyllet sette seg (kort: kaskadene glir over i hverandre)
             ctx.casc = ev.level; fillStarted = false; ctx.actInStep = 0;
             if (ev.level >= 2) {          // kaskadeteller oppe i hjørnet: tallet spretter for hvert nytt ledd
               cascEl.innerHTML = `<small>Cascade</small><b>×${ev.level}</b>`;
@@ -3044,14 +3295,16 @@ export function createBoard(rootEl, opts = {}) {
           case 'guard': await playGuard(ev); break;
           case 'paint': await playPaint(ev); break;
           case 'snow': await playSnow(ev); break;
+          case 'splash': await playSplash(ev); break;
           case 'snowman': await playSnowman(ev); break;
           case 'home': await playHome(ev); break;
           case 'bank': await playBank(ev); break;
-          case 'specialCreated': await playSpecialCreated(ev); break;
+          case 'specialCreated': await playSpecialCreated(ev, ctx, events, i); break;
           case 'rare': await playRare(ev, ctx); break;
           case 'fillStep': {
             if (!fillStarted) {
               fillStarted = true;
+              hiTempo = HI_TEMPO; famTempo = 1;            // spillerens eget treff er vist: resten går raskere
               if (mood) mood.t1 = T;
               matchA = null; poseDirty = true;
               if (ctx.slowSpecial && !ctx.slow) { setSlow(false); ctx.slowSpecial = false; }
@@ -3074,7 +3327,8 @@ export function createBoard(rootEl, opts = {}) {
       console.warn('board.playEvents', e);
     } finally {
       if (ctx.finale || skipping) A_().parade(false);
-      skipping = false; userTempo = 1;
+      skipping = false; userTempo = 1; hiTempo = 1; famTempo = 1;
+      saveSeen();
       clearGlow();
       if (cascEl.classList.contains('sb-on')) setTimeout(() => cascEl.classList.remove('sb-on', 'sb-bump'), 250);
       setSlow(false); setZoom(1); tempo = 1; playT0 = 0;
@@ -3103,7 +3357,7 @@ export function createBoard(rootEl, opts = {}) {
     for (const row of view) for (const t of row) if (t) { const sp = sprites.get(t.id); if (sp) sp.tile = t; }
     for (const sp of [...sprites.values()]) if (!cellOf.has(sp.id) && !sp.anim) killSprite(sp);
     buildBg();
-    syncPaint(); syncSnow();
+    syncPaint(); syncSnow(); syncFew();
     updateHints();
   }
 
@@ -3233,7 +3487,7 @@ export function createBoard(rootEl, opts = {}) {
         el.style.opacity = ''; el.style.zIndex = '';
         const x = row ? i + k : c.idx, y = row ? c.idx : i + k;
         el.style.transform = `translate(${x * 100}%,${y * 100}%)`;
-        el.classList.remove('sb-br', 'sb-deep', 'sb-dr');
+        el.classList.remove('sb-br', 'sb-deep', 'sb-dr', 'sb-bl');
         ghost.appendChild(el);
         if (useRing) items.push({ el, ri, k, tf: '' });
       }
@@ -3286,7 +3540,13 @@ export function createBoard(rootEl, opts = {}) {
     if (c.dimmed) for (const sp of c.dimmed) { if (rec) css(sp.el, 'opacity', dim.toFixed(3)); else sp.dim = dim; }
   }
   function coachLine(c) {
-    const W = boardEl.clientWidth || 300, cs = W / N, row = c.axis === 'row', s = c.steps || 1;
+    // opptaket spilles av (Web Animations): ingenting å gjøre før runden er over – ingen måling, ingen skriving
+    if (c.anims && !reduced) {
+      if (c.t < (c.t7 || 0)) return;
+      // gjentakelse på samme brett: samme opptak spilles uendelig (lang hvil) – tas ikke opp på nytt hver runde
+      if (c.loopRec) return;
+    }
+    const W = boardW(), cs = W / N, row = c.axis === 'row', s = c.steps || 1;
     // startruta: midt i linja (blant rutene som ikke er tomme), så både start og slutt er inne på brettet
     const ring = c.ring || (c.ring = ringOf(c.axis, c.idx)), M = ring.length || N;
     const lo = Math.max(0, -s), hi = Math.min(M - 1, M - 1 - s), i0 = clamp(Math.round((M - 1 - s) / 2), lo, hi);
@@ -3303,7 +3563,7 @@ export function createBoard(rootEl, opts = {}) {
       return;
     }
     let t = c.t;
-    if (t >= t7) { t = c.t = t - t7; c.loops = (c.loops | 0) + 1; stopCoachAnims(); if (c.g) clearGhost(); }
+    if (t >= t7) { t = c.t = t % t7; c.loops = (c.loops | 0) + 1; stopCoachAnims(); if (c.g) clearGhost(); }
     if (c.anims) return;                                      // runden spilles av som Web Animations
     if (!c.recOff && !rec && handEl && handEl.animate && t < 60) { recordCoach(c, t7); if (c.anims) return; }
     if (!c.g && t < t5) c.g = buildGhost();
@@ -3346,24 +3606,27 @@ export function createBoard(rootEl, opts = {}) {
       }
     } catch (e) { console.warn(e); rec = null; c.recOff = true; c.t = t0; return; }
     const R = rec; rec = null; c.t = t0;
+    // fra tredje visning (lang hvil) gjentas opptaket uendelig: brettet trenger ingen bilder for hånda
+    const loop = (c.loops | 0) >= 2;
     const anims = [];
     for (const [el, e] of R) {
       // egenskaper som først settes senere i runden: verdien deres fra starten (bakover)
       const kf = e.kf;
       for (const k of Object.keys(e.cur)) { let v = null; for (const f of kf) if (f[k] != null) { v = f[k]; break; } for (const f of kf) if (f[k] == null) f[k] = v; }
       kf[kf.length - 1].offset = 1;
-      try { const a = el.animate(kf, { duration: t7, fill: 'both' }); a.currentTime = t0; if (paused) a.pause(); anims.push(a); } catch (err) { console.warn(err); }
+      try { const a = el.animate(kf, { duration: t7, fill: 'both', iterations: loop ? Infinity : 1 }); a.currentTime = t0; if (paused) a.pause(); anims.push(a); } catch (err) { console.warn(err); }
     }
     if (c.dimmed) for (const sp of c.dimmed) sp.dim = 1;
     // hånda/krusningen har fått sine verdier fra animasjonen: glem de skrevne verdiene (neste skriving tas med)
     if (handEl) { handEl._tf = handEl._op = null; }
     if (c.g) { c.g.last = {}; for (const it of c.g.items) it.tf = ''; }
-    c.anims = anims; c.t7 = t7;
+    c.anims = anims; c.t7 = t7; c.loopRec = loop && anims.length > 0;
   }
   function stopCoachAnims() {
     const c = coach; if (!c || !c.anims) return;
     for (const a of c.anims) { try { a.cancel(); } catch (e) {} }
-    c.anims = null;
+    c.anims = null; c.loopRec = false;
+    if (c.t7 && c.t >= c.t7) c.t %= c.t7;
   }
   function coachTarget(c) {
     const el = c.target;
@@ -3395,7 +3658,7 @@ export function createBoard(rootEl, opts = {}) {
     setState,
     setLook(l) { baseLook = l || { hood: 'bear' }; applyLook(); redrawAll(); kick(); },
     // vinterpynt (level.winter): luer/øreklokker på figurene og lett snøfall i bakgrunnen
-    setWinter(on) { on = !!on; if (on === winter) return; winter = on; amb.classList.toggle('sb-winter', on); applyLook(); redrawAll(); kick(); },
+    setWinter(on) { on = !!on; if (on === winter) return; winter = on; amb.classList.toggle('sb-winter', on); applyLook(); redrawAll(); buildHoles(); kick(); },
     // innstillingen «Fast playback»: all avspilling ×1,6
     setFast(on) { fastTempo = on ? 1.6 : 1; },
     setInputEnabled(b) { inputOn = !!b; boardEl.classList.toggle('sb-off', !inputOn); if (!inputOn && drag && !drag.snap) cancelDragSoft(); },
@@ -3403,7 +3666,7 @@ export function createBoard(rootEl, opts = {}) {
     focusCell(r, c) { focusCell(r, c); },
     keyShift(axis, idx, dir) { return keyShift(axis, idx, dir); },
     describeCell: cellDesc,
-    attach(o = {}) { if (o.fx) fx = o.fx; if (o.audio) audio = o.audio; },
+    attach(o = {}) { if (o.fx) fx = o.fx; if (o.audio) audio = o.audio; if (typeof o.talkGate === 'function') talkGate = o.talkGate; if (typeof o.onTalk === 'function') opts.onTalk = o.onTalk; },
     undo() {
       if (!S || busy) return false;
       if (!engineUndo(S)) return false;
@@ -3464,6 +3727,34 @@ export function createBoard(rootEl, opts = {}) {
       poseDirty = true; kick();
     },
     get birthday() { return bday ? { ...bday } : null; },
+    // venn som kommer tilbake: {name, times?, rosterId?, tileId?, color?} – uten tileId velger brettet en vanlig figur i
+    // fargen (helst midt på brettet). null: av. -> tileId som fikk navneskiltet, eller null
+    setFriend(f) {
+      const old = friend && sprites.get(friend.id);
+      friend = null;
+      if (f && f.name && S) {
+        let id = f.tileId != null && cellOf.has(f.tileId) ? f.tileId : null;
+        if (id == null) {
+          let best = null, bd2 = 1e9;
+          for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+            const t = view[r] && view[r][c];
+            if (!t || t.sleep || t.crate || t.stubborn || t.guard || t.snowman || t.home || t.umbrella || t.rare || (t.kind && t.kind !== 'normal') || (bday && t.id === bday.id)) continue;
+            if (f.color != null && t.color !== f.color) continue;
+            const d = (r - (N - 1) / 2) ** 2 + (c - (N - 1) / 2) ** 2 + (r === 0 ? 4 : 0);
+            if (d < bd2) { bd2 = d; best = t.id; }
+          }
+          id = best;
+        }
+        if (id != null) friend = { id, name: String(f.name).slice(0, 18), times: f.times | 0, rosterId: f.rosterId ?? f.id ?? null, done: false };
+      }
+      for (const sp of [old, friend && sprites.get(friend.id)]) if (sp) {
+        sp.key = '';
+        if (!sp.anim && !sp.dying && cellOf.has(sp.id)) { try { paint(sp, svgOf(sp.tile, sp.dp && !sp.dps ? sp.dp : idlePose(sp)), 'F'); } catch (e) { console.warn(e); } }
+      }
+      poseDirty = true; kick();
+      return friend ? friend.id : null;
+    },
+    get friend() { return friend ? { ...friend } : null; },
     pets: { debug: (cmd, arg) => pets.debug(cmd, arg) },
     cellCenter(r, c) { const [x, y] = fxPt(c + .5, r + .5); return { x, y }; },
     // testhjelp (hopp-vakt): hva hver figur viser akkurat nå – plass, skvis, synlighet og tegnet pose
@@ -3540,7 +3831,7 @@ export function createBoard(rootEl, opts = {}) {
       if (on) {
         if (drag && !drag.snap) cancelDrag(true); else if (drag && drag.snap) api.finishDrag();
         paused = true; pausedAt = performance.now();
-        if (raf) cancelAnimationFrame(raf); raf = 0;
+        if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idleTimer); idleTimer = 0;
         boardEl.classList.add('sb-paused'); handEl && handEl.classList.add('sb-paused');
         if (coach && coach.anims) for (const an of coach.anims) { try { an.pause(); } catch (e) {} }
       } else {
@@ -3597,13 +3888,15 @@ export function createBoard(rootEl, opts = {}) {
     note(text, ms) { note(text, ms); },
     get busy() { return busy; },
     get _T() { return T; },
+    get _frames() { return frameNo; },          // testhjelp: antall bilder brettet har tegnet (tomgang: ~12/s)
     destroy() {
-      destroyed = true; if (raf) cancelAnimationFrame(raf); raf = 0;
+      destroyed = true; if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idleTimer); idleTimer = 0;
       boardEl.removeEventListener('pointerdown', onDown); boardEl.removeEventListener('pointermove', onMove);
       boardEl.removeEventListener('pointerup', onUp); boardEl.removeEventListener('pointercancel', onUp);
       boardEl.removeEventListener('lostpointercapture', onUp);
       for (const w of waiters) w.res(); waiters.length = 0;
       window.removeEventListener('resize', onResize);
+      try { sizeRO && sizeRO.disconnect(); } catch (e) {}
       clearTimeout(noteTimer); clearTimeout(lockT); dropHand();
       try { pets.destroy(); } catch (e) {}
       wrap.remove(); sprites.clear();

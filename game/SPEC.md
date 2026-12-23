@@ -699,3 +699,101 @@ RNG, so no level outcome changes.
   roster entry with that name+level as `birthday: true`.
 - Settings: `data.settings.music` (default true; old saves migrate to true; false is remembered).
 - Sanitize: roster/birthdays are validated (unknown pets/hoods/rares dropped, colours clamped, strings capped).
+
+## Pass 6 (English): reachable Circus, chain links, last-few splash, combos feed goals, buddies, Rollo's record, region outfits, Gazette
+
+### Engine – specials and goals
+- **Circus from an L/T/+ shape.** A match group of one colour that contains a horizontal run of 3+ and a vertical run
+  of 3+ sharing a cell (`group.cross = [r, c]`) makes a **Circus**; the one-colour 3×3 still does. Priority unchanged:
+  circus > conductor > acrobat > bearer (so a 5-run crossed by a 3-run is a Circus). The Circus forms on the crossing
+  cell when that tile is a plain figure, otherwise on the cell nearest the group's centre (as before). The same helper
+  (`specialCell`) drives `resolveRound` and `dragPreview`, so the drag forecast shows the Circus on the exact cell.
+  Match-event groups carry `cross` when the shape crossed. Bots: 0 → ≈86 Circuses per campaign (human bot, 1 game per
+  level, 8 seeds); combo keys with a Circus went from ≈0.6 to ≈10 per campaign.
+- **Goal `link`** ("Join N figures in chains"): `stats.linked` counts every figure in a match group that is part of a
+  chain (`group.chain >= 2`); match-event groups carry `linked: n`. Partial credit instead of whole chains. Used on
+  L10 (20, 8 rounds), L11 (24) and L26 (16, with wake 5). Goal type `chain` still exists (Tour). `rarePoolFor` treats
+  `link` like `chain` (Tik & Tak). No `chain3` medal on link levels.
+- **Super combos feed `special` goals**: `special` without `kind` = `stats.specials + stats.combos` (the two parts were
+  already counted when they were made). `{type:'special', kind:'circus'|'bearer'|…}` counts only that kind
+  (`stats.made[kind]`, L12 "Make 2 Circuses"). New goal type `combo` (`stats.combos`; engine only, no level uses it yet).
+- **"Last few" splash** (`LAST_FEW = 3`, `LAST_FEW_FRAC = 0.1`): when a `paint` or `snow` goal has ≤ 3 (or ≤ 10 % of n)
+  left, every removal (match, special, combo, hammer, guard leaving, snowman melting) also clears the orthogonal
+  neighbours that still miss: event `{type:'splash', goal:'paint'|'snow', cells:[[r,c]], from:[[r,c]]}` followed by the
+  normal `{type:'paint', cells, splash:true}` / `{type:'snow', cells:[[r,c,0]], splash:true}` (snow is cleared fully,
+  deep snow too), so HUD counters work unchanged. `stats.splashed`. `dragPreview` adds hits `{type:'splash'}`.
+  `lastFewCells(state)` → `[[r, c, 'paint'|'snow'|'home']]` (home: travellers on the board when ≤ 2 homecomings are
+  missing – point at column c); stored as `state.lastFew` after `newGame`, `resolveRound`, `useHammer`, `finale`.
+  `level.noLastFew` switches it off (tests).
+- **Combo names**: `acrobat+circus` is now **Flying Trapeze** and clears five whole rows (`dr ≤ 2`); `bearer+circus`
+  stays Cannon Parade (3 rows + 3 cols). Every `COMBOS[key]` has `desc` (one sentence for the Combo Book).
+
+### Engine – start specials ("Bring a buddy")
+- `newGame(level, {startSpecial})`: a kind string (win streak, RNG cell `${seed}:start`, ignored on
+  `level.noStreakBonus`), an object `{kind, r, c}` (buddy: that cell if valid, else RNG `${seed}:buddy`), or an array of
+  both. `state.startSpecial` = first placed (as before, plus `buddy: true`), `state.startSpecials` = all.
+  `buddyCells(state)` → valid cells (plain figures, no obstacle/stubborn/umbrella). Same board/RNG otherwise.
+
+### Engine – hint wording
+- The reason names the first two goals the plan moves: "Rescues 4 reds and 4 yellows", "Wakes 2 sleepers and rescues
+  3 reds". Singular colours ("1 blue"). Paint is **Chalk** everywhere ("Chalks 3 squares", "3 chalked squares").
+  `link`: "Joins 6 figures in a chain" / "a chain of 6 figures". `special` with kind: "Makes a Circus" / "2 Circuses".
+- When the plan needs the follow-up slide but the shown slide already moves a goal: "<what it does now> – even more
+  with your next slide" (e.g. "Brings a traveller home – even more with your next slide"); otherwise "Sets up … with
+  your next slide"; points-only setups say "Sets up 190 more points with your next slide".
+- `nearMiss`: a missed chain on a `link` level reports `goal: 'link'`.
+
+### Levels (levels.js)
+- `noStreakBonus: true` on the teaching levels 4, 6, 8, 12, 13 (no win-streak pre-special; `store.startSpecialFor(streak,
+  level)` returns null there; the engine ignores a streak kind there too). Buddies still work.
+- L4 The Lifter: 9 specials (was 11). L7: 2,800 points (was 3,000). L10 Hand in Hand: link 18 in 8 rounds, stars [5, 2].
+  L11 Conga Line: link 22, stars [4, 2]. L12 Circus!: an L of purples is one slide away (row 3 two steps right), goals
+  "Make 2 Circuses" + 20 purples, 8 rounds, stars [6, 3]. L26 Revolving Doors ▲: wake 5 + link 16.
+  levels.verify.mjs with `link` valued (see the calibration note): Menneske L4 100 % (too easy for the bots, kept gentle
+  on purpose), L10 73 % (real board 67 %), L11 65 % (75 %), L12 92 % (79 %), L26 ▲ 63 % (71 %); all but L4 "OK".
+- Paint wording: intros say "Chalk …" (L31, L40, L42, Tour paint stops).
+- `parFor(level)` → the 3★ round (`starRounds[1]`) or null; `isRolloLevel(level)` (crown levels and Tour stops);
+  `rolloLine(level, best?)` → "Ringmaster Rollo did this in round 4. Bet you can’t! Your best: round 6." /
+  "You beat Rollo’s round 4 – in round 3!". `ROLLO`.
+- **Calibration note (for levels.verify.mjs):** the bots must value the new goal types, e.g. in `visibleValue`:
+  `case 'link': gv += take(a.groups.filter(g => g.chain >= 2).reduce((x, g) => x + g.cells.length, 0)) * 55; break;`
+  and `special` with `kind` (count only that kind).
+
+### store.js
+- **Medals**: `masteryHave(data, levelId|'tour-N')` → saved medal ids that `masteryFor` still offers; `medalsTotal`
+  counts only those (levels and Tour stops). Raw ids stay in the save; owned outfits stay (`outfitsOwned`); the legacy
+  outfit migration still uses the raw count. `recordLevel` now keeps the rest of the record (medals were dropped on a
+  replay before).
+- **Birthday gift once ever**: `birthdayFor(...)` also returns `key`; `birthdayGiven(data, key)`;
+  `recordBirthday(data, {name, levelId, levelName, key})` gives the booster only the first time per key
+  (else `{booster: null, repeat: true}` and nothing changes). `data.bdayKeys` (last 600).
+- **Outfits**: tiers over 72 medals: Fancy Bow Tie 95 (neck), Little Crown 120 (head), Rainbow Cape 150 (back).
+  Region outfits (`region`, slot): Sailor Cap (seaside, head), Apple Basket (orchard, hand), Climbing Rope (mountains,
+  back), Pocket Lantern (oldtown, hand), Earmuffs (frost, head), Sun Hat (meadows, head) – unlocked by 2★
+  (`REGION_OUTFIT_STARS`) on all 10 stops of the region in any lap. `regionProgress(data, regionId)` → `{id, name,
+  outfit, have, need: 10, done, stops}`; `claimOutfits(data)` → newly owned ids; `recordTour` returns `outfits: [ids]`.
+- **Projects re-priced** to ≈85 % of what the human bot has rescued by the end of the unlocking chapter (cumulative ≈
+  370 / 1,150 / 2,200 / 2,550 / 3,100 / 3,650 / 4,150 / 5,000 / 6,000 / 6,900 / 7,600 after chapters 1–11): houses 50,
+  bakery 120, square 150, garden 650, circus 900, fountain 300, carousel 450, bandstand 500, ferris 450, bridge 700,
+  balloons 850, stage 750, rink 600 (6,470 in all; was 4,650). Built projects stay built; the old-save town migration
+  uses the old prices.
+- **Upgrades**: `UPGRADES[projectId]` = 3 tiers `{tier, name, desc, cost}` (`UPGRADE_COST = [150, 300, 500]`), for every
+  built project. `upgradeState(data)` → `[{id, name, tier, tiers, next: {…, canBuy}|null}]`, `upgradeTier(data, id)`,
+  `buyUpgrade(data, id)` → `{id, tier, name} | null`. Stored as `data.town.upgrades = {id: tier}`.
+- **Bring a buddy**: `BUDDY_KINDS`, `BUDDY_NAMES`, `canBringBuddy(data, level)`, `spendBuddy(data, boosterKind)` → bool
+  (spends one booster of the player's choice), then `newGame(level, {startSpecial: {kind, r, c}})`.
+- **Chests every 15 stars** (`CHEST_EVERY = 15`): `data.chestsOld` = chests opened under the old 10-star rule (old saves:
+  their `chests`); `chestsEarned = chestsOld + floor((stars − 10·chestsOld) / 15)`; `nextChestAt(data)` → `{at, left}`.
+- **Festival gift of choice**: `throwFestival(data, kind?)`.
+- **Win streak**: `startSpecialFor(streak, level?)` → null on `noStreakBonus` levels.
+- **Rollo's record**: `recordBestRound(data, levelId|'tour-N', wonRound, level?)` → `{prev, best, isRecord, par, beatPar,
+  firstBeat}`; stored as `round` (best winning round) and `beat` on the level / Tour stop record. `parInfo(data, id)` →
+  `{par, best, beat}`.
+- **Returning friends**: `returningFriend(data, levelId, attempt)` → `{id, name, nick, full, color, hood, pet, times,
+  pick} | null` (≈1 in 6 attempts, own hash, roster ≥ 4, not rares, not townsfolk names, not from the same level, never on
+  levels 1–3, never together with a birthday); `recordReturn(data, rosterId)` → times rescued in all (roster entry
+  `returns`). Names: Bun, Tilly, Lou, Lulu, Biscuit removed from `FOLK_NAMES`; `recordRoster` re-draws names used by
+  the last 40 roster entries.
+- **Town Gazette**: `recordFeats(data, {levelId, levelName, rescued, cascade, combos, woken, home, snow, points})` →
+  keys with a new record (`data.records`); `gazette(data, chapterId | 'tour-10')` → `{title, issue, headlines: [{head,
+  sub, quote: {who, text}}] ×3}` from the player's records, returning friends, birthdays, combos, album, streak, town.

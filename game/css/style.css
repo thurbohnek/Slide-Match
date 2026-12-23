@@ -1,7 +1,7 @@
 /* Skyv og match – all CSS for skjermene. (board.js og fx.js legger inn sin egen lille CSS for brett og effekter.)
    VOICE: lekent, varmt – et brettspill på kjøkkenbordet om kvelden. Aubergine ramme, honning aksent, Baloo 2.
    Mobil først (360 px), 44 px berøringsmål, lys/mørk via light-dark(). */
-@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap');
+/* Baloo 2 is loaded non-blocking from index.html (pass6 C2). */
 
 :root{
   color-scheme:light dark only;
@@ -1393,3 +1393,278 @@ button.r-chip:active{transform:scale(.97)}
 .tj-souv .miss .souv-ico,.souv.miss .souv-ico{filter:grayscale(1);opacity:.4}
 .album-jump{justify-self:start;gap:6px;margin-top:10px}
 .album-jump .cb-mini{width:18px;height:18px;border-radius:4px;background:linear-gradient(#f4a72c,#ffc43d)}
+
+/* === pass6 C1 === (game screen, HUD, hint/summary/commentator placement, intro, result, toasts, focus) */
+/* spill: brettet får hele bredden – ingen fast fil under brettet; oppsummering/hint flyter over kanten når det trengs.
+   Høye skjermer: brettet (med båndet) står midt mellom målene og knappene, men en fil (~64 px) under beholdes når den får plass. */
+.board-area{--lane:0px}
+.screen-game .band{height:clamp(0px,calc(100cqh - min(100cqw,100cqh) - 4px),48px);margin-top:max(0px,calc(min((100cqh - min(100cqw,100cqh)) / 2,100cqh - min(100cqw,100cqh) - 78px) - clamp(0px,calc(100cqh - min(100cqw,100cqh) - 4px),48px)))}
+.round-sum[data-at=over]{box-shadow:0 14px 28px -10px #000c,0 0 0 2px var(--acc)}
+.hint.side{transform:translate(-50%,4px) scale(.96)}
+.hint.side.on{transform:translate(-50%,0)}
+.hint.side.bump.on{animation:hintin4 .34s var(--spring)}
+@keyframes hintin4{from{transform:translate(-50%,8px) scale(.94);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+/* kommentatoren som et lite flytende kort over brettets øvre venstre hjørne (360×640, liggende) */
+.cm.float{position:absolute;z-index:6;pointer-events:none;gap:6px;width:max-content}
+.cm.float .cm-face{width:30px;height:30px}
+.cm.float .cm-say{padding:2px 10px 3px;box-shadow:0 10px 20px -8px #000b}
+.cm.float .cm-who{font-size:10px}
+.cm.float .cm-txt{font-size:13px}
+/* et ord på målbrikken når det er plass */
+.goal-word{margin-left:5px;color:var(--mut);font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis}
+.goalbar:has(.goal:nth-child(3)) .goal-word{display:none}
+@media (max-width:330px){.goal-word{display:none}}
+/* opplæringen: «Ferdig» dempet til skyvet er gjort – så ett pulsslag */
+.controls .btn.go.tut-mute{background:var(--panel2);color:var(--mut);border-color:var(--line);box-shadow:0 2px 0 light-dark(#e2d6c8,#120c16)}
+.controls .btn.go.pulse1{animation:pulse1 1.2s var(--ease)}
+@keyframes pulse1{0%{transform:scale(1);box-shadow:0 3px 0 #b8741a,0 0 0 0 #f4a72cbb}30%{transform:scale(1.06)}100%{transform:none;box-shadow:0 3px 0 #b8741a,0 0 0 16px #f4a72c00}}
+@media (prefers-reduced-motion:reduce){.controls .btn.go.pulse1{animation:none}}
+/* fokusringen bare ved tastatur (berøring setter fokus på hovedknappen uten ring) */
+.app:not(.kbd-nav) :is(button,a,summary,[tabindex]):focus-visible{outline:none}
+.app:not(.kbd-nav) .lvl:focus-visible .lvl-num{outline:none}
+/* toast: et kort for kister (tre hjelpemidler med antall) */
+.toast.card{display:grid;gap:6px;justify-items:center;padding:9px 12px 11px;background:var(--panel);color:var(--ink);border:2px solid var(--acc)}
+.tc-head{display:flex;align-items:center;gap:6px;font-size:15px;line-height:1.2}
+.tc-head svg{width:22px;height:22px;color:var(--acc);flex:none}
+.tc-items{display:flex;gap:6px;justify-content:center}
+.tc-it{display:grid;justify-items:center;min-width:62px;padding:4px 6px 3px;border-radius:12px;background:var(--panel2);line-height:1.05}
+.tc-it svg{width:26px;height:26px;color:var(--acc)}
+.tc-it b{font-size:17px}
+.tc-it small{font-size:11.5px;color:var(--mut);font-weight:700;white-space:nowrap}
+/* resultat: knapperaden over hele bredden, mindre figurtrio, belønninger som én rad med fliser */
+.result-actions.actionbar{width:auto}
+.screen-result .result-card{gap:6px}
+.screen-result .result-fig{width:auto;height:72px;margin:-2px 0 -2px}
+.rewards{width:100%;display:grid;gap:4px;justify-items:center;margin-top:2px}
+.rw-row{list-style:none;margin:0;padding:6px 0 0;display:flex;flex-wrap:wrap;justify-content:center;gap:12px 6px}
+.rw{position:relative;opacity:0;transform:scale(.5)}
+.rw.in{opacity:1;transform:none;animation:rwpop .5s var(--spring)}
+@keyframes rwpop{0%{opacity:0;transform:scale(.4) rotate(-8deg)}60%{opacity:1;transform:scale(1.14) rotate(2deg)}100%{transform:none}}
+.rw-tile{position:relative;width:52px;height:60px;display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;align-items:center;padding:4px 2px 4px;
+  border-radius:14px;background:var(--panel2);border:1px solid var(--line);color:var(--ink);font:inherit;cursor:pointer;touch-action:manipulation;
+  box-shadow:0 2px 0 light-dark(#e2d6c8,#120c16);transition:transform .14s var(--ease),box-shadow .2s,border-color .2s}
+.rw-tile:active{transform:scale(.95)}
+.rw-ico{display:grid;place-items:center;width:34px;height:34px}
+.rw-ico>svg{width:30px;height:30px;color:var(--acc)}
+.rw-ico .medal{width:30px;height:30px}
+.rw-ico .rw-fig{width:34px;height:34px;overflow:visible}
+.rw-ico svg.rw-fig[viewBox^="24"]{border-radius:50%;background:light-dark(#ffe0e8,#4a2a38);overflow:hidden}
+.rw-ico svg.rw-pair{width:44px;height:30px}
+.rw-lab{font-size:11px;font-weight:800;line-height:1;color:var(--mut);max-width:50px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rw-big{position:absolute;top:-8px;right:-7px;min-width:22px;height:21px;padding:0 6px;border-radius:99px;background:var(--acc);color:var(--acc-ink);
+  font-size:12.5px;font-weight:800;line-height:21px;text-align:center;box-shadow:0 2px 0 #0005;white-space:nowrap}
+.rw.quiet .rw-big{background:var(--ink);color:var(--bg)}
+.rw.is-new .rw-tile{background:var(--acc-soft);border-color:var(--acc)}
+.rw.sel .rw-tile{box-shadow:0 0 0 2.5px var(--acc),0 2px 0 light-dark(#e2d6c8,#120c16)}
+.rw-new{position:absolute;left:-7px;top:-8px;transform:rotate(-12deg) scale(0);font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.03em;
+  background:#ef476f;color:#fff;border-radius:99px;padding:1px 6px;line-height:1.35;pointer-events:none;transition:transform .3s var(--spring)}
+.rw.latest .rw-new{transform:rotate(-12deg) scale(1)}
+.rw-cap{min-height:2.7em;margin:4px 0 0;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 6px;font-size:14.5px;line-height:1.3;max-width:38ch}
+.rw-txt .cap-sub{color:var(--mut);font-weight:600}
+.rw-txt .cap-more{display:block;color:var(--mut);font-size:13px;font-weight:600;margin-top:2px}
+.rw-go{border:0;background:none;color:var(--acc-text);font:inherit;font-weight:800;font-size:14.5px;min-height:34px;padding:0 4px;cursor:pointer;touch-action:manipulation}
+.rw-go:hover{text-decoration:underline}
+@media (max-width:370px){.rw-tile{width:50px;height:58px}.rw-row{gap:12px 5px}.rw-cap{font-size:14px}.rw-ico .rw-fig{width:32px;height:32px}}
+@media (prefers-reduced-motion:reduce){.rw,.rw.in{opacity:1;transform:none;animation:none}.rw-new{transition:none}}
+@media (max-height:680px){.screen-result .result-stars .star{width:56px;height:56px}.screen-result .result-stars .star:nth-child(2){width:70px;height:70px}
+  .screen-result .result-score b{font-size:clamp(40px,12vw,54px)}.screen-result .result-title{font-size:clamp(28px,9vw,40px)}.screen-result{padding-top:max(14px,env(safe-area-inset-top))}
+  .screen-result .result-fig{height:60px}.screen-result .result-card{padding-top:14px}}
+/* liggende mobil: HUD-tittelen på én linje med «…», hint-banneret i høyrekolonnen */
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-game .hud{gap:6px}
+  .screen-game .hud-title b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;-webkit-line-clamp:none;font-size:15px}
+  .screen-game .hud-title small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+  .screen-game .hud-stat{min-width:0;padding:2px 7px 3px}
+  .screen-game .hud-stat.score{min-width:58px}
+  .screen-game .hud .icon-btn{width:40px}
+  .hint.side{max-width:none}
+  .screen-game .goal-word{display:none}
+}
+/* liggende: tittelen kan ikke skvises helt bort på 640×360 */
+@media (orientation:landscape) and (max-height:600px) and (max-width:700px){.screen-game .hud-title small{display:none}}
+
+/* intro: Rollos rekord og «Bring a buddy» */
+.rollo-line{display:flex;align-items:center;gap:8px;margin:0;background:light-dark(#f3e9ff,#2d2240);border:1px solid light-dark(#d9c4f5,#4b3a66);border-radius:12px;padding:5px 12px 5px 6px;font-size:15px;line-height:1.25}
+.rollo-line .who-ico{width:32px;height:32px}
+.rollo-line span{display:grid}
+.rollo-line small{color:var(--mut);font-size:13px;font-weight:700}
+.buddy{display:grid;gap:6px;background:var(--panel2);border-radius:12px;padding:8px 10px 10px}
+.bd-head{display:grid;line-height:1.2}
+.bd-head b{font-size:15.5px}
+.bd-head small{color:var(--mut);font-size:13px;font-weight:600}
+.bd-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.bd-opt{display:flex;align-items:center;justify-content:center;gap:4px;min-height:48px;padding:2px 6px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--ink);
+  font:inherit;font-weight:800;font-size:14px;cursor:pointer;touch-action:manipulation;box-shadow:0 2px 0 light-dark(#e2d6c8,#120c16)}
+.bd-opt svg{width:30px;height:34px;flex:none}
+.bd-opt[aria-pressed=true]{background:var(--acc-soft);border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+@media (max-width:370px){.bd-opt{font-size:12.5px;padding:2px 3px;gap:2px;min-width:0}.bd-opt span{min-width:0;overflow:hidden;text-overflow:ellipsis}.bd-opt svg{width:24px;height:28px}}
+@media (max-width:440px){.bd-opt{flex-direction:column;gap:0;min-height:58px;padding:3px 2px;line-height:1.1}.bd-opt svg{width:26px;height:30px}}
+/* === pass6 C2 === (meta screens: home, map, town, Tour, album, wardrobe, Gazette) */
+/* home rests after a while without input: slow sky/logo loops pause (battery); figures keep living */
+.screen-home.home-rest .hs-rays,.screen-home.home-rest .hs-cloud-in,.screen-home.home-rest .hs-star,.screen-home.home-rest .lg-spark,
+.screen-home.home-rest .logo-svg,.screen-home.home-rest .jd.cur,.screen-home.home-rest .play-btn::after,.screen-home.home-rest .jr-dots::after{animation-play-state:paused!important}
+/* festival gift picker + flying gift + fireworks */
+.fest-box.picking{grid-template-columns:1fr}
+.fest-box.picking>.proj-btn,.fest-box.picking>.proj-miss{display:none}
+.fest-pick{display:grid;gap:8px;grid-column:1/-1}
+.fest-pick>b{font-size:15px}
+.fest-gifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gift-btn{display:grid;justify-items:center;gap:2px;min-height:76px;padding:8px 4px;font-size:13.5px;line-height:1.1;text-align:center}
+.gift-btn svg{width:26px;height:26px}
+.gift-btn small{font-size:11.5px;color:var(--mut);font-weight:700}
+.fest-cancel{justify-self:center;min-height:40px}
+.gift-chip{display:inline-flex;align-items:center;gap:4px;margin-right:6px}
+.gift-chip svg{width:20px;height:20px}
+.gift-chip.pop{animation:giftpop .5s var(--spring)}
+@keyframes giftpop{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+.gift-fly{position:fixed;z-index:60;width:44px;height:44px;border-radius:50%;background:var(--panel);border:3px solid var(--acc);display:grid;place-items:center;
+  box-shadow:0 8px 20px -6px #0008;pointer-events:none;color:var(--ink)}
+.gift-fly svg{width:26px;height:26px}
+.town .fest-fw path{stroke-width:3;stroke-linecap:round}
+.town .fest-fw{opacity:0;animation:festfw 1.6s ease-out infinite;animation-delay:calc(var(--i) * .45s)}
+@keyframes festfw{0%{opacity:0;scale:.2}15%{opacity:1}70%{opacity:.9;scale:1}100%{opacity:0;scale:1.15}}
+@media (prefers-reduced-motion:reduce){.town .fest-fw{animation:none;opacity:1}}
+/* town culling: animations of things outside the visible part of the panorama are paused */
+.town .off,.town .off *{animation-play-state:paused!important}
+/* upgrade cards */
+.tier-dots{display:inline-flex;gap:3px;margin-bottom:2px}
+.tier-dots i{width:9px;height:9px;border-radius:50%;border:2px solid var(--acc);background:transparent}
+.tier-dots i.on{background:var(--acc)}
+.up-cards .proj-txt b{font-size:15.5px;line-height:1.15}
+.more-ups summary{cursor:pointer;font-weight:800;padding:8px 0;min-height:44px;display:flex;align-items:center}
+.town .upg .bulb{fill:#ffe9a0}
+/* Combo Book: found vs unknown, bigger recipe figures */
+.cb-item{grid-template-columns:1fr;justify-items:start}
+.cb-item .cb-recipe{justify-self:center}
+.cb-item .cb-tile{width:56px;height:64px}
+.cb-item .cb-area{width:46px;height:46px}
+.cb-item.seen{background:var(--panel);border-left:5px solid var(--acc)}
+.cb-item.unseen{background:transparent;border-style:dashed}
+.cb-recipe.unk .cb-tile{filter:brightness(0) opacity(.28)}
+:root[data-theme=dark] .cb-recipe.unk .cb-tile{filter:brightness(0) invert(1) opacity(.22)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .cb-recipe.unk .cb-tile{filter:brightness(0) invert(1) opacity(.22)}}
+.cb-recipe.unk .cb-area{opacity:1}
+.cb-item.unseen .cb-area{opacity:.55}
+.cb-q{font:800 26px "Baloo 2",system-ui,sans-serif;fill:var(--ink);opacity:.8}
+.cb-n.pill{display:inline-flex;align-self:start;justify-self:start;padding:1px 10px;margin-top:3px;font-size:12.5px;border-radius:99px;background:var(--acc-soft,#ffe3b0);color:var(--acc-text)}
+.album-jump .cb-book{width:22px;height:22px}
+@media (max-width:370px){.cb-item .cb-tile{width:50px;height:57px}.cb-item .cb-area{width:42px;height:42px}}
+/* map: chapter art, slim rows for fully-3★ chapters, par line */
+.ch-art{flex:none;width:34px;height:34px;margin-left:-4px}
+details.chapter.full{padding:0;overflow:hidden}
+details.chapter.full>summary{display:flex;align-items:center;gap:10px;padding:8px 14px;min-height:52px;cursor:pointer;list-style:none}
+details.chapter.full>summary::-webkit-details-marker{display:none}
+details.chapter.full>summary h3{font-size:17px}
+details.chapter.full>summary>div{flex:1;min-width:0}
+details.chapter.full>summary h3{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.chapter.full .ch-stars svg:last-child{width:16px;height:16px;color:#1fc98e;margin-left:2px}
+details.chapter.full .ch-chev{font-size:24px;font-weight:800;color:var(--mut);transition:transform .2s ease}
+details.chapter.full[open] .ch-chev{transform:rotate(90deg)}
+details.chapter.full[open]>.levels{padding:0 14px 14px}
+.lvl-par{display:block;font-size:10.5px;font-weight:800;line-height:1;color:var(--acc-text);white-space:nowrap;margin-top:1px}
+/* home: new players see no meta chips yet; boosters once they matter */
+.chips.no-boost .chip-boost,.chips.no-boost .chip-boost-sum{display:none!important}
+.chips.fresh{visibility:hidden}
+.tile-sub{overflow-wrap:anywhere}
+/* landscape home: hero left, journey and menus right */
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-home{max-width:min(980px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:18px;row-gap:10px;align-content:start}
+  .screen-home>.hero{grid-column:1;grid-row:1 / span 4;align-self:start;padding-bottom:6px}
+  .screen-home>.hero .logo{width:min(100%,300px)}
+  .screen-home>.hero .tagline{display:none}
+  .screen-home>:not(.hero):not(.sheet){grid-column:2}
+  .screen-home>.journey{margin-top:max(12px,env(safe-area-inset-top))}
+}
+/* wardrobe: two-line outfit names; birthday book dates wrap */
+.bday-list small{white-space:normal;overflow-wrap:anywhere}
+.outfit-card .hood-name{white-space:normal;overflow:visible;text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.1;min-height:2.2em;font-size:14px;text-align:center}
+.outfit-card .of-region{font-size:11.5px;font-weight:800;color:var(--acc-text);line-height:1}
+/* town page: tally strip, newest story, tip pill top-left */
+.town-tally{list-style:none;margin:-4px 0 0;padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:4px;
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow-x:auto;scrollbar-width:none}
+.town-tally li{display:flex;align-items:center;gap:1px;flex:none}
+.town-tally svg{width:24px;height:24px}
+.town-tally b{font-size:13.5px}
+.town-tally .tt-tot{display:grid;line-height:1;padding-right:6px;margin-right:2px;border-right:1px solid var(--line)}
+.town-tally .tt-tot b{font-size:15px}.town-tally .tt-tot small{font-size:11px;color:var(--mut);font-weight:700}
+@media (max-width:380px){.town-tally svg{width:20px;height:20px}.town-tally b{font-size:12.5px}}
+.story-head{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.all-stories{justify-self:start;margin-top:8px}
+.stories-scroll{max-height:min(60vh,520px);overflow:auto;display:grid;gap:6px;margin:6px 0 12px}
+.town-folk:not(:has(.newest *)):not(:has(.bday-note)){display:none}
+.town-tip{left:10px;top:10px;bottom:auto;transition:opacity .25s ease}
+.town-tip.gone{opacity:0}
+.ri-gz{color:var(--ink)}
+.fc-times{display:inline-block;font-size:12px;font-weight:800;color:#fff;background:#3fa7f5;border-radius:99px;padding:0 8px;margin-left:6px}
+/* Gazette */
+.gz-sheet .sheet-card.gz{background:light-dark(#fbf6ea,#2a2230);font-family:Georgia,"Times New Roman",serif;max-width:460px;padding:14px 16px 16px;max-height:calc(100dvh - 24px);overflow:auto}
+.gz-mast{text-align:center;border-bottom:3px double var(--ink);padding-bottom:4px;margin-bottom:10px}
+.gz-mast h3{font:800 clamp(24px,7.5vw,32px)/1.05 "Baloo 2",system-ui,sans-serif;letter-spacing:.02em}
+.gz-mast small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);border-bottom:1px solid var(--line);padding-bottom:3px;margin-bottom:4px}
+.gz h4{font:800 17px/1.12 "Baloo 2",system-ui,sans-serif;margin:0 0 3px}
+.gz p{font-size:14px;line-height:1.3;margin:0 0 6px}
+.gz-lead{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:start;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}
+.gz-lead h4{font-size:21px}
+.gz-fig{width:76px;height:86px;background:light-dark(#efe4cf,#3a2f42);border-radius:8px;border:2px solid var(--ink)}
+.gz-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.gz-cols article+article{border-left:1px solid var(--line);padding-left:12px}
+@media (max-width:380px){.gz-cols{grid-template-columns:1fr}.gz-cols article+article{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:8px}}
+.gz blockquote{display:flex;gap:6px;align-items:flex-start;margin:4px 0 0;font-style:italic;font-size:13.5px;line-height:1.25}
+.gz blockquote .who-ico{width:26px;height:26px;flex:none}
+.gz cite{display:block;font-style:normal;font-weight:700;font-size:12px;color:var(--mut)}
+.gz-close{width:100%;margin-top:12px}.gz .btn{font-family:"Baloo 2",system-ui,sans-serif}
+/* Tour header: clouds, kite, path with stops, walking figure; per-region medals + outfit */
+.tj-art{position:relative;margin:0 -18px 4px}
+.tj-art .region-art{width:100%;margin:0;height:104px}
+.tj-walk{position:absolute;inset:0;width:100%;height:100%}
+.tj-road{fill:none;stroke:light-dark(#fff6eacc,#fff6ea55);stroke-width:6;stroke-linecap:round;stroke-dasharray:1 9}
+.tj-stop.cur{animation:jdpulse 2s ease-in-out infinite}
+.region-art .ra-cloud ellipse{fill:light-dark(#ffffffe6,#ffffff30)}
+.region-art .ra-cloud-in{animation:radrift 18s ease-in-out infinite alternate}
+.region-art .ra-cloud.c2 .ra-cloud-in{animation-duration:24s;animation-delay:-7s}
+@keyframes radrift{from{transform:translateX(-14px)}to{transform:translateX(14px)}}
+.region-art .ra-kite{animation:rakite 4s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes rakite{from{rotate:-6deg}to{rotate:7deg}}
+@media (prefers-reduced-motion:reduce){.region-art .ra-cloud-in,.region-art .ra-kite,.tj-stop.cur{animation:none}}
+.tj-extra{grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.tj-med{display:inline-flex;align-items:center;gap:3px;font-size:13px}
+.tj-out{display:inline-flex;align-items:center;gap:4px;opacity:.75}
+.tj-out.own{opacity:1}
+.tj-out svg{width:28px;height:32px}
+.tj-out small{font-size:12px;font-weight:700;color:var(--mut)}
+.tj-out.own small{color:var(--acc-text)}
+.chapter .ch-art{width:34px!important;height:40px!important}
+.town-tally{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:2px;overflow:visible}
+.town-tally li{min-width:0;justify-content:center}
+.town-tally li:not(.tt-tot){flex-direction:column;gap:0}
+.town-tally li:not(.tt-tot) svg{width:22px;height:22px}
+.town-tally li:not(.tt-tot) b{font-size:12.5px;line-height:1}
+.tj-out svg{width:28px!important;height:32px!important;flex:none;overflow:hidden}
+.cb-recipe.unk .cb-area rect{fill:light-dark(#e6dccd,#3a2f42)!important}
+.cb-q{font-size:30px;fill:light-dark(#685869,#d9cbe0);paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-home>.hero{overflow:hidden;border-radius:0 0 22px 22px;align-self:stretch;min-height:calc(100dvh - 24px)}
+  .screen-home>.hero .hero-bg{left:0;width:100%;transform:none}
+  .screen-home>.journey{position:relative;z-index:1}
+}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-home>.hero{min-width:0;grid-template-columns:minmax(0,1fr)}
+  .screen-home>.hero>*{max-width:100%;min-width:0}
+  .screen-home>.hero .hero-figs{width:100%;height:auto}
+}
+.proj-pic{overflow:hidden}.proj-pic svg.tmini{width:100%!important;height:100%!important;display:block}
+.proj-pic:has(> svg.tmini){display:block}
+/* pass6 C2: town talk (running gags) */
+.town-talk summary{display:flex;flex-direction:column;gap:2px;cursor:pointer;list-style:none}
+.town-talk summary::-webkit-details-marker{display:none}
+.town-talk summary small{opacity:.7;font-size:.82rem}
+.town-talk ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.town-talk li{padding:6px 8px;border-radius:10px;background:rgba(0,0,0,.04)}
+.town-talk li p{margin:2px 0 0;font-size:.88rem}
+.town-talk .tk-t{font-size:.78rem;opacity:.7}
+.town-talk li.tk-done{border-left:4px solid #f5b400}
+[data-theme=dark] .town-talk li,.dark .town-talk li{background:rgba(255,255,255,.06)}
+@media (max-width:420px){.fest-box:not(.picking){grid-template-columns:1fr}.fest-box>.proj-btn{justify-self:start}}
+/* pass6 C2 (C1 request): softer snow cap in dark mode */
+:root[data-theme=dark]{--snowcap:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 22' preserveAspectRatio='none'%3E%3Cpath d='M0 22 L0 10 Q7 -1 14 7 Q22 2 30 10 Q39 -2 48 6 Q57 3 66 11 Q75 -1 84 7 Q94 2 104 10 Q113 -2 122 6 Q131 2 140 10 Q149 -1 158 7 Q167 3 176 11 Q188 0 200 8 L200 22 Z' fill='%23dfe8f5' fill-opacity='.85'/%3E%3C/svg%3E")}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--snowcap:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 22' preserveAspectRatio='none'%3E%3Cpath d='M0 22 L0 10 Q7 -1 14 7 Q22 2 30 10 Q39 -2 48 6 Q57 3 66 11 Q75 -1 84 7 Q94 2 104 10 Q113 -2 122 6 Q131 2 140 10 Q149 -1 158 7 Q167 3 176 11 Q188 0 200 8 L200 22 Z' fill='%23dfe8f5' fill-opacity='.85'/%3E%3C/svg%3E")}}

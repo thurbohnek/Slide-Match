@@ -513,3 +513,305 @@ function mirrorRole(o, u, loc, x, d, flip) {
 }
 
 export const GAG_ABORT_MS = 150;
+
+// ═════════════════════════════ Pass 6: replikker – kommentator, farger, løpende gags, venner, Rollo ═════════════════════════════
+// Ren data + små velgere (ingen DOM). main.js bruker dem direkte og gir dem videre til ui som deps.lines:
+//   commentLine(kind, who, seed)        en kommentator-replikk (egne linjer for personen + felles), aldri gjentatt i økta
+//   commentatorFor(level, chapters)     hvem som kommenterer: kapittelets historie-rollebesetning (levels.CHAPTERS[].story)
+//   speechLine(color, ctx, seed)        figur-replikk etter kontekst: 'early' | 'winQuick' | 'winClose'
+//   townGag(who, chapter) / TOWN_GAGS   løpende gags per bysbarn, ett trinn per kapittel, med utbetaling (payoff) ved L48
+//   gagPayoffs(maxLevelWon)             [{who, title, text}] – utbetalinger som er låst opp (C2 viser dem i byen)
+//   friendLine(kind, name, count, seed) 'back' (står på brettet igjen) | 'again' (reddet igjen) | 'bubble' (figuren selv)
+//   rolloLine(kind, {par, round}, seed) 'tease' | 'beaten' | 'matched' – Ringmaster Rollos rekord (3★-runden)
+//   lineCount()                         antall kommentatorlinjer i alt (≥ 200)
+// Plassholdere: {name}, {n}, {par}, {round}, {who}.
+
+const usedLines6 = new Set();
+function hash6(a, b = 0) { let h = (a | 0) * 374761393 + (b | 0) * 668265263; h = (h ^ (h >>> 13)) * 1274126177; return (h ^ (h >>> 16)) >>> 0; }
+// en linje som ikke er brukt i økta ennå; er alle brukt, begynner lista på nytt
+export function freshLine(arr, seed = 0) {
+  if (!Array.isArray(arr) || !arr.length) return '';
+  const s = hash6(seed | 0, arr.length);
+  for (let k = 0; k < arr.length; k++) { const l = arr[(s + k) % arr.length]; if (!usedLines6.has(l)) { usedLines6.add(l); return l; } }
+  for (const l of arr) usedLines6.delete(l);
+  const l = arr[s % arr.length]; usedLines6.add(l); return l;
+}
+const fill = (t, v = {}) => String(t || '').replace(/\{(\w+)\}/g, (m, k) => (v[k] != null ? String(v[k]) : m));
+
+// ---- kommentatoren: felles linjer per anledning
+export const COMMENT_SHARED = {
+  start: ['Good luck out there!', 'The whole town is watching!', 'You can do this!', 'Let’s rescue some friends!', 'Fresh board, fresh chances!', 'Everybody ready? Then slide!'],
+  combo: ['Ladies and gentlemen … a SUPER COMBO!', 'Did everyone see that?!', 'Now THAT is teamwork!', 'Put that one in the town paper!', 'I need to sit down. Wow.', 'Somebody frame that move!'],
+  cascade: ['It just keeps going!', 'Again! And again!', 'Look at them tumble!', 'What a chain reaction!', 'Domino day!', 'They can’t stop falling for you!'],
+  chain: ['Hand in hand – lovely!', 'What a conga line!', 'Everybody holding hands!', 'Friendship is a chain reaction.', 'Link up, everyone!'],
+  specials: ['Special guests on the board!', 'Oh, fancy figures!', 'Now we’re talking!', 'The specials are lining up!', 'Who invited the VIPs?'],
+  perfect: ['Every slide counted. Bravo!', 'Not a slide wasted!', 'A perfect round. I’m writing this down.', 'Textbook! Literally – I’m adding it to the textbook.'],
+  goal: ['That goal is done!', 'Tick! One down.', 'Done and dusted!', 'One goal in the bag!', 'Cross that one off!'],
+  bigRound: ['What a round!', 'That’s a lot of rescued friends!', 'The bus to town is full!', 'The town will need more chairs.'],
+  last: ['Last round – make it count!', 'One more round. We believe in you!', 'Final round! No pressure …', 'Last chance – the town is holding its breath!', 'This is it. The big one.'],
+  quiet: ['Hmm. Tricky board.', 'Take your time.', 'Deep breath …', 'Every board has a secret.', 'Look for the long slides.', 'Sometimes the best match is two slides away.'],
+  hint: ['Psst … try this one.', 'Between you and me …', 'A little birdie told me …', 'I’d look over there, if I were you.'],
+  winQuick: ['Rounds to spare! Show-off.', 'That was quick!', 'Done early – parade time!', 'Fastest rescue this side of the river!'],
+  winClose: ['Phew! Just in time!', 'Down to the wire!', 'My heart! That was close!', 'Last round, last second – what a finish!'],
+  winMid: ['Lovely work!', 'Level done – well played!', 'The town says thank you!', 'Another happy crowd heads home!'],
+  lossNear: ['Ooh, so nearly! The next try brings new figures.', 'Nearly there! Again – it’ll play out differently.', 'So close I could taste it. Again?', 'One tiny bit short. Next time!'],
+  lossSad: ['Tough one! Next try, new figures drop in.', 'Not this time. Fresh refills on the next try!', 'Chin up – every try plays out differently.', 'Tricky board. Let’s go again!'],
+  birthday: ['A birthday on the board! Be gentle.', 'Party hats on – someone’s birthday!', 'Rescue the birthday kid – there’s cake waiting!'],
+  friendBack: ['Look who wandered off again – {name}!', '{name} is back on the board. Of course.', 'Is that {name}? AGAIN?'],
+  friendAgain: ['{name} got lost AGAIN. That’s {n} times!', 'Rescued {name} for the {nth} time. Should we get a map?', '{name}, home again. See you next week, probably.'],
+};
+// ---- egne linjer per bysbarn (personlighet)
+export const COMMENT_OWN = {
+  'Mayor Puff': {
+    start: ['As mayor, I approve of this level.', 'I have prepared a short speech. It’s eleven pages.', 'Citizens! Slide responsibly.', 'I hereby declare this level … open!'],
+    combo: ['A super combo! I declare a holiday!', 'This calls for a statue. Of me, watching it.', 'Put it in the town charter!'],
+    cascade: ['Order! Order! … Oh, never mind, keep going!', 'Like my speeches – it just keeps going!', 'I did not approve this many falls. I love it.'],
+    chain: ['Holding hands? Very civic.', 'A chain! Like my mayoral chain, but friendlier.'],
+    specials: ['Distinguished guests! Somebody fetch the red carpet.', 'VIPs! I’ll need to shake all those hands.'],
+    goal: ['Goal achieved. Write that in the minutes.', 'Excellent. I’ll take partial credit.'],
+    last: ['Last round! I’ve prepared two speeches.', 'Final round. Win or lose, I’m giving a speech.', 'Last round – and my hat is on the line!'],
+    quiet: ['Hmm. Let me consult my advisers. They’re also confused.', 'A thinking pause. Very mayoral.'],
+    winQuick: ['Done already? My speech isn’t even warm!', 'So fast I skipped page one!'],
+    winClose: ['Phew! I had a resignation letter ready.', 'Just in time! Where did I put my hat?'],
+    winMid: ['Splendid! A ribbon for everyone!', 'On behalf of the town: thank you, and well done!'],
+    lossNear: ['So close! I declare that a moral victory.', 'Nearly! The committee demands a rematch.'],
+    lossSad: ['A setback. I’ll schedule a meeting about it.', 'Not today. Tomorrow’s agenda: try again!'],
+    hint: ['Official advice from the town hall:', 'My advisers suggest … this one.'],
+  },
+  'Granny Knit': {
+    start: ['Off you go, dear. Wrap up warm.', 'Mind the slides, dear, they’re slippery.', 'I’ll knit while you play. Don’t mind the clicking.', 'Have you eaten? You look peckish. Play first.'],
+    combo: ['Oh my! My knitting flew off!', 'Goodness! I dropped forty stitches!', 'Now that’s a pattern I’ve never seen!'],
+    cascade: ['Like a dropped ball of yarn!', 'Tumbling like my grandchildren down the stairs.', 'Oh, they do keep coming, don’t they?'],
+    chain: ['Holding hands – just like we did at the dances.', 'A lovely chain. Like crochet!'],
+    specials: ['Such fancy ones! Do they need scarves?', 'Oh, those special ones are dressed for a party.'],
+    goal: ['Well done, dear. Have a biscuit.', 'That one’s finished – like a good sock.'],
+    last: ['Last round, dear. No rushing.', 'Last round. I’ve got tea ready either way.', 'Final row – just like knitting. Steady hands.'],
+    quiet: ['Take your time. Patterns need patience.', 'Hmm, a knotty one. Unpick it slowly.'],
+    winQuick: ['Done already? Your tea isn’t even cool!', 'Quick as a knitting needle, you are.'],
+    winClose: ['Oh, my heart! Just in time, dear.', 'Phew. I nearly dropped a stitch.'],
+    winMid: ['There you go, dear. Lovely work.', 'Well done! I’ll knit you a medal.'],
+    lossNear: ['So close, dear. Again – I believe in you.', 'Nearly! One more row, as I always say.'],
+    lossSad: ['Never mind, dear. Even I drop stitches.', 'A cup of tea, then another try.'],
+    hint: ['Here’s a little tip from your granny:', 'Psst, dear – try this one.'],
+  },
+  'Baker Bun': {
+    start: ['Nobody tell me about the cream puffs.', 'Ovens are hot, figures are ready!', 'I’ve baked a lucky bun for this one.', 'Let’s cook up something sweet!'],
+    combo: ['Hot out of the oven!', 'That combo rose like a soufflé!', 'Chef’s kiss! Mwah!'],
+    cascade: ['That rose like a soufflé!', 'Like flour everywhere! Delicious chaos!', 'Layers on layers – like a good croissant!'],
+    chain: ['Linked like a string of sausages!', 'Holding hands – like a pretzel!'],
+    specials: ['Specials of the day!', 'Fresh specials! Get them while they’re hot!'],
+    goal: ['Done! Like a perfect crust.', 'Out of the oven and onto the shelf!'],
+    last: ['Last round. Timer’s ticking – ding!', 'Final batch! Make it a good one!', 'Last round. Don’t let it burn!'],
+    quiet: ['Let the dough rest. Then slide.', 'Hmm. A recipe needs thinking.'],
+    winQuick: ['Done before the buns were! Impressive.', 'Quick bake! Golden brown!'],
+    winClose: ['Pulled out just before it burned!', 'Phew – saved the batch!'],
+    winMid: ['Baked to perfection!', 'Well done – the medium-well kind!'],
+    lossNear: ['Nearly baked! A few more minutes, next time.', 'So close! The dough just needs another go.'],
+    lossSad: ['Bit of a flop. Even soufflés fall.', 'Burnt that one. Fresh batch?'],
+    hint: ['Secret recipe, just for you:', 'Here’s the baker’s tip:'],
+  },
+  'Tilly the Builder': {
+    start: ['Hard hats on, everyone!', 'Measure twice, slide once!', 'Let’s build something great!', 'Tools ready. Figures ready. Go!'],
+    combo: ['Now that’s solid work!', 'Load-bearing combo! Structurally sound!', 'I couldn’t have built that better myself!'],
+    cascade: ['Like dominoes – beautiful!', 'Collapse in a good way!', 'Controlled demolition! My favourite!'],
+    chain: ['A solid chain! Strong as steel.', 'Linked up like scaffolding!'],
+    specials: ['Specialist crew on site!', 'The experts have arrived!'],
+    goal: ['Job done! Next job!', 'Built! Signed off!'],
+    last: ['Last round – finish the roof!', 'Final round. Deadline’s today!', 'Last round. Hammer time!'],
+    quiet: ['Check the blueprints. There’s a way.', 'Every wall has a weak spot. Find it.'],
+    winQuick: ['Ahead of schedule! Never happens!', 'Done early – under budget, too!'],
+    winClose: ['Finished on deadline day! Classic.', 'Phew – the last nail just in time!'],
+    winMid: ['Good build! Solid work.', 'Done right. Inspected and approved.'],
+    lossNear: ['Nearly finished! Just the last brick.', 'So close – one more beam!'],
+    lossSad: ['Back to the drawing board!', 'Knock it down, build it better!'],
+    hint: ['Builder’s tip:', 'Here’s where I’d start:'],
+  },
+  'Ringmaster Rollo': {
+    start: ['Roll up, roll up!', 'Ladies and gentlemen … the main event!', 'Under the big top: YOU!', 'The show must go on – starting now!'],
+    combo: ['The crowd goes WILD!', 'Bravo! Encore! ENCORE!', 'That trick belongs in my circus!'],
+    cascade: ['A flying trapeze of figures!', 'Hold on to your hats!', 'And the crowd gasps!'],
+    chain: ['A human pyramid – sideways!', 'The famous holding-hands act!'],
+    specials: ['Star performers in the ring!', 'All the acrobats are here!'],
+    goal: ['Ta-daaa! One act down!', 'Applause, please!'],
+    last: ['And now … the grand finale!', 'Last act, folks! Drumroll!', 'Final round – the trick of the night!'],
+    quiet: ['Even clowns need a think.', 'The tension! The suspense!'],
+    winQuick: ['Faster than my cannon act!', 'Show over already? Encore!'],
+    winClose: ['A cliffhanger ending! Classic showbiz.', 'Saved the best for last!'],
+    winMid: ['Take a bow!', 'What a show! Bravo!'],
+    lossNear: ['So close! The crowd wants a rematch!', 'Nearly! Tomorrow’s show will be better.'],
+    lossSad: ['Even the best acts flop sometimes.', 'Curtain down. Curtain up again!'],
+    hint: ['A trick of the trade:', 'Psst – the trick is right here:'],
+  },
+  'Lamplighter Lou': {
+    start: ['Lamps are lit. Ready when you are.', 'Evening, friend. Let’s light it up.', 'I’ll keep a lamp on for you.', 'Nice and steady. Here we go.'],
+    combo: ['Now THAT lights up the evening.', 'Brighter than every lamp in town!', 'Fireworks without the fire!'],
+    cascade: ['One lamp lights the next …', 'Like lamps going on down the street.', 'Glowing all the way down!'],
+    chain: ['A string of lights!', 'Linked like fairy lights. Lovely.'],
+    specials: ['Shining specials!', 'Look how those ones glow.'],
+    goal: ['That one’s lit!', 'Another lamp burning bright.'],
+    last: ['Last round. Last lamp. Make it glow.', 'Final round – one more light to go.', 'Nearly dark. One more round.'],
+    quiet: ['Patience. Even lamps take a moment.', 'Quiet board. Let it simmer.'],
+    winQuick: ['Done before sunset!', 'Quick! The lamps barely warmed up.'],
+    winClose: ['Just before the lights went out!', 'Phew. Last lamp, lit.'],
+    winMid: ['Lights on, job done.', 'Glowing work, friend.'],
+    lossNear: ['Nearly bright enough. One more try.', 'So close – just a flicker away.'],
+    lossSad: ['The lamp went out. We’ll light it again.', 'Dark round. The next one will shine.'],
+    hint: ['Follow the light:', 'I’d shine a lamp on this one:'],
+  },
+};
+export const TOWNSFOLK6 = Object.keys(COMMENT_OWN);
+export function commentLine(kind, who, seed = 0, vars) {
+  const own = COMMENT_OWN[who]?.[kind] || [], arr = [...own, ...(COMMENT_SHARED[kind] || [])];
+  return arr.length ? fill(freshLine(arr, seed), vars) : '';
+}
+export function lineCount() {
+  let n = 0;
+  for (const k in COMMENT_SHARED) n += COMMENT_SHARED[k].length;
+  for (const w in COMMENT_OWN) for (const k in COMMENT_OWN[w]) n += COMMENT_OWN[w][k].length;
+  for (const w in TOWN_GAGS) n += TOWN_GAGS[w].stages.length + 1;
+  return n;
+}
+// Hvem kommenterer: kapittelets historie (de som snakker der), på rundgang per bane i kapittelet.
+// Tour: alle bysbarn på rundgang per stopp. Ukjent: Mayor Puff.
+export function commentatorFor(level, chapters) {
+  const F = TOWNSFOLK6;
+  if (!level) return F[0];
+  if (level.tour) return F[((level.tour | 0) + 4) % F.length];
+  const ch = (Array.isArray(chapters) ? chapters : []).find(c => c && c.id === level.chapter);
+  const cast = [];
+  for (const l of ch?.story || []) if (l && COMMENT_OWN[l.who] && !cast.includes(l.who)) cast.push(l.who);
+  if (!cast.length) return F[(((level.chapter | 0) || 1) - 1) % F.length];
+  // banens plass i kapittelet: første bane -> første i historien (ch 11: Mayor, Granny, Tilly)
+  const ids = (Array.isArray(ch.levels) ? ch.levels : []).map(x => (typeof x === 'object' ? x?.id : x));
+  let i = ids.indexOf(level.id); if (i < 0) i = (level.id | 0);
+  return cast[i % cast.length];
+}
+
+// ---- figur-replikker etter kontekst (fargens personlighet: rød utålmodig, gul glad, grønn rolig, blå forvirret,
+// lilla drømmende, oransje kjepphøy). 'early' erstatter «Finally!»-linjer i de første rundene.
+export const SPEECH_CTX = [
+  { early: ['Let’s go!', 'Move it, move it!', 'Right, we’re off!'], winQuick: ['Ha! Quick work!', 'Done. Next!', 'That’s how it’s done!'], winClose: ['Phew. FINALLY!', 'About time!', 'Done at last!'] },
+  { early: ['Yippee, we’re off!', 'Hooray, a match!', 'This is fun already!'], winQuick: ['Yippee, we won!', 'Party time!', 'Already? Hooray!'], winClose: ['Just in time – yippee!', 'Phew-hooray!', 'We did it! Barely! Yay!'] },
+  { early: ['Nice start.', 'Good. Steady.', 'Calm beginning.'], winQuick: ['Nice. Very nice.', 'Well done. Calmly done.', 'Smooth.'], winClose: ['Close … but calm.', 'Well done. Breathe out.', 'That was tense. Lovely.'] },
+  { early: ['Wait, it started?', 'Did we just match?', 'Oh! Was that us?'], winQuick: ['We won? Already?', 'Was that it? Wow!', 'Hang on, we won?'], winClose: ['Did we … just make it?', 'Last second? Really?', 'So we won? Phew?'] },
+  { early: ['Ooh, a lovely start …', 'Like waking from a dream …', 'Mmm, sparkly …'], winQuick: ['What a quick dream …', 'Magical … and quick!', 'Over before I woke up …'], winClose: ['A dream … just in time …', 'Magic at the last moment …', 'Sigh … we made it …'] },
+  { early: ['Easy start.', 'Warming up.', 'Just getting going.'], winQuick: ['Easy win.', 'As expected.', 'Too easy.'], winClose: ['Planned it that way.', 'Totally meant to cut it close.', 'Never in doubt. Mostly.'] },
+];
+export function speechLine(color, ctx, seed = 0) {
+  const set = SPEECH_CTX[color | 0] || SPEECH_CTX[1];
+  return freshLine(set[ctx] || set.early, seed);
+}
+// tekster som høres sarkastiske ut tidlig / etter en rask seier
+export const LATE_ONLY = /\b(finally|at last|about time|we[’']re waiting|hello\?|come on)\b/i;
+
+// ---- bysbarnas løpende gags: ett trinn per kapittel (1–11), utbetaling når L48 er vunnet
+export const TOWN_GAGS = {
+  'Baker Bun': { title: 'The Cream Puff Mystery', stages: [
+    'Has anyone seen my cream puffs? I made twelve.',
+    'Eleven cream puffs. I counted twice.',
+    'Rollo swears his cannon was empty. There was cream on it.',
+    'I’ve set a trap: one cream puff, one bell, one very bored Bun.',
+    'The bell rang. Nobody was there. The cream puff was gone.',
+    'Footprints in the flour! Small ones. Very round.',
+    'The footprints lead to … the town hall?!',
+    'The Mayor says he was “inspecting the pastry”.',
+    'Evidence: a hat with whipped cream in it.',
+    'I’m baking one last batch. Then we’ll see.',
+    'Tonight, I watch the oven. All night.' ],
+    payoff: { title: 'Mystery solved!', text: 'The cream puff thief was Mayor Puff all along. The clue was in the name. He’s paying in speeches.' } },
+  'Mayor Puff': { title: 'The Never-ending Speech', stages: [
+    'A short speech to open the town: one page.',
+    'Two pages today. Short, by my standards.',
+    'Four pages. The pigeons have started to leave.',
+    'Seven pages! Granny fell asleep at page three.',
+    'Ten pages. I had to stop for lunch in the middle.',
+    'Fifteen pages. Tilly built a bench for the audience.',
+    'Twenty pages! The audience built a second bench.',
+    'My speech now has chapters. And an index.',
+    'Thirty pages. Lou had to light the lamps halfway through.',
+    'Fifty pages. Rollo sold popcorn.',
+    'For the big finale I’m writing the longest speech ever!' ],
+    payoff: { title: 'The shortest speech', text: 'At the big finale Mayor Puff stood up, looked at the crowd and said: “Thank you.” Best speech ever. Standing ovation.' } },
+  'Granny Knit': { title: 'The Big Jumper', stages: [
+    'I’m knitting a little something. Just a scarf.',
+    'The scarf is now longer than the bakery.',
+    'I may have knitted around a lamp post. It looked cold.',
+    'The lamp post has a matching hat now.',
+    'Somebody’s sheep is wearing my socks. Good.',
+    'I ran out of wool and started on the curtains.',
+    'Tilly asked for the bandstand’s measurements. Hmm, why ever …',
+    'Don’t look at the bandstand. It’s a surprise.',
+    'Nearly done. Just the sleeves. Bandstands have sleeves, don’t they?',
+    'Last stitches. Bring snow – this jumper is ready.',
+    'Hats for the whole town! And one more thing …' ],
+    payoff: { title: 'The bandstand jumper', text: 'Granny unveiled it: the bandstand now wears a giant cosy jumper. With a pocket. Bun keeps buns in it.' } },
+  'Tilly the Builder': { title: 'The Secret Project', stages: [
+    'I’m planning a secret project. Big. Very big.',
+    'Measurements done. Bigger than I thought.',
+    'I need more planks. All of them.',
+    'Don’t ask about the scaffolding by the river.',
+    'Okay, it’s a slide. But it’s a SECRET slide.',
+    'The slide now goes around the bakery. Twice.',
+    'Bun wants a cream puff dispenser at the bottom. Approved.',
+    'Safety test: Rollo went down it. He’s fine. Mostly.',
+    'It loops! I did not plan the loop. The loop happened.',
+    'Painted! Every colour of the figures.',
+    'Opening day is coming. Bring your bravest friend.' ],
+    payoff: { title: 'The Grand Slide', text: 'Tilly opened the biggest slide in the land. Every rescued friend went down it twice. That’s where the name came from.' } },
+  'Ringmaster Rollo': { title: 'The Human Cannonball', stages: [
+    'One day I’ll be fired from my own cannon. Mark my words.',
+    'Cannon polished. Helmet polished. Moustache polished.',
+    'Practice shot with a melon. Bun is still cross.',
+    'Practice shot with a cream puff. Bun is VERY cross.',
+    'Granny knitted me a flying suit. It has a hood.',
+    'I measured the field. And the pond. Just in case.',
+    'Tilly built me a landing pad. She called it “optimistic”.',
+    'The Mayor wants a speech before the launch. Uh-oh.',
+    'Practice countdown: three, two … I sneezed.',
+    'Lou will light the fuse. Lou has never missed.',
+    'Tonight is the night! Tell everyone!' ],
+    payoff: { title: 'Lift-off!', text: 'Rollo finally flew from his cannon – right over the town and into Baker Bun’s dough. Perfect landing, he says.' } },
+  'Lamplighter Lou': { title: 'The Missing Star', stages: [
+    'I count the stars every night. One is always missing.',
+    'Still one short. I counted with my glasses on.',
+    'I lit an extra lamp in case the star is lost.',
+    'Maybe the star is shy. I left it a cup of cocoa.',
+    'The cocoa was gone. That was probably Bun.',
+    'I asked the Mayor. He made a speech about stars.',
+    'Granny says stars like warm socks. I’m not sure.',
+    'Rollo offered to fire me up there to look. No thank you.',
+    'I think the star is somewhere in town.',
+    'I’ve made a lantern for it. Just in case it comes home.',
+    'Tonight I’ll count one more time.' ],
+    payoff: { title: 'Found it!', text: 'Lou counted again and smiled: the missing star was you – the one who brought everyone home. Lou gave you the lantern.' } },
+};
+// trinnet for kapittel ch (1–11; over 11 = siste)
+export function townGag(who, chapter) {
+  const g = TOWN_GAGS[who]; if (!g) return '';
+  const i = Math.max(0, Math.min(g.stages.length - 1, ((chapter | 0) || 1) - 1));
+  return g.stages[i];
+}
+// utbetalingene: låst opp når den siste banen (48) er vunnet
+export function gagPayoffs(maxLevelWon = 0, lastLevel = 48) {
+  if ((maxLevelWon | 0) < lastLevel) return [];
+  return Object.entries(TOWN_GAGS).map(([who, g]) => ({ who, title: g.title, payoffTitle: g.payoff.title, text: g.payoff.text }));
+}
+
+// ---- venner som kommer tilbake (store.returningFriend)
+const nth = n => { n = n | 0; const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'; return n + s; };
+export const FRIEND_BUBBLES = ['Not again!', 'I just like the ride!', 'Hi! Me again!', 'Did you miss me?', 'I took a wrong turn. Again.', 'Same time next week?', 'Ooh, I know the way now!', 'I only popped out for milk!'];
+export function friendLine(kind, name, count = 1, seed = 0) {
+  if (kind === 'bubble') return freshLine(FRIEND_BUBBLES, seed);
+  const k = kind === 'again' ? 'friendAgain' : 'friendBack';
+  return fill(freshLine(COMMENT_SHARED[k], seed), { name: name || 'Pip', n: count | 0, nth: nth(count) });
+}
+
+// ---- Ringmaster Rollos rekord (par = 3★-runden)
+export const ROLLO_LINES = {
+  tease: ['I did this one in round {par}. Bet you can’t!', 'Round {par}, that’s my record. Beat THAT!', 'My record here: round {par}. Good luck, kid!'],
+  beaten: ['Round {round}?! Rematch! Tomorrow! No – NOW!', 'WHAT? Round {round}? I demand a recount!', 'Round {round}… fine. FINE. You’re in the circus now.', 'Beaten! By round {round}! My moustache is drooping.'],
+  matched: ['Round {round}. Same as me. A tie goes to the ringmaster!', 'Matched my record! Hmph. Lucky slide.', 'Round {round} – just like me. We should team up.'],
+};
+export function rolloLine(kind, vars = {}, seed = 0) {
+  return fill(freshLine(ROLLO_LINES[kind] || ROLLO_LINES.tease, seed), vars);
+}

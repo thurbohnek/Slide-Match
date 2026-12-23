@@ -4,6 +4,9 @@
 //   stomp(), door(), thud(), ui(), win(), lose(), setMuted(b), muted,
 //   charge(sec), boom(power), hammer(), chest(), parade(on), birthday(), music }
 // music: generert bakgrunnsmusikk – music.set(moodId|null), enable(b), enabled(), duck(level, ms), hold(on), moods (se under).
+// Pass 6: konteksten lages først etter en ekte brukerhandling (ingen autoplay-varsel), legges i dvale (suspend) når
+// alt er stille i ~6 s, og vekkes av neste lyd/musikk. Musikkens basenivå: 0.1 under marsjen, 0.45 mens menyen holder
+// den nede (hold), ellers 1 – duck() går aldri over basen. ctxState: 'none' | 'running' | 'suspended'.
 // charge: glød som bygger seg opp (superkombo), boom: smellet. parade(true/false): Festparadens marsj (løkke) av/på.
 //
 // Kjede: stemmer -> bus -> (tørr + liten romklang) -> master-gain -> kompressor -> myk metning (tanh) -> ut.
@@ -96,17 +99,49 @@ export function createAudio(opts = {}) {
     return b;
   }
 
+  // ---------- brukerhandling og dvale ----------
+  // Lydkonteksten lages/vekkes først etter en EKTE handling på siden (kickOff under, eller userActivation.isActive mens
+  // handlingen pågår). hasBeenActive kan være sann rett etter en omlasting uten at siden får starte lyd (Chrome-varsel).
+  let hadGesture = false;
+  const gestured = () => external || hadGesture
+    || (typeof navigator !== 'undefined' && !!navigator.userActivation && !!navigator.userActivation.isActive);
+  // Dvale (perf P8): når verken musikk, marsj eller lydeffekter har spilt på en stund, legges konteksten i dvale
+  // (ctx.suspend) så den ikke regner ut stillhet. Neste lyd / musikkstart vekker den.
+  let idleSusp = false, idleT = 0, lastSfx = 0;
+  function idleCheck(ms = 6000) {
+    if (external || typeof setTimeout === 'undefined') return;
+    clearTimeout(idleT);
+    idleT = setTimeout(() => {
+      idleT = 0;
+      if (!ctx || external || idleSusp || ctx.state !== 'running') return;
+      if (mus.timer || march || Date.now() - lastSfx < 5500) { if (!mus.timer && !march) idleCheck(6000); return; }
+      try { ctx.suspend().then(() => { idleSusp = true; }, () => {}); idleSusp = true; } catch (e) {}
+    }, ms);
+  }
+  function wake() {
+    if (!ctx || external) return;
+    if (ctx.state === 'running') { idleSusp = false; return; }
+    if (!gestured()) return;
+    idleSusp = false;
+    try { ctx.resume(); } catch (e) {}
+  }
+
   // Returnerer starttid, eller -1 hvis lyden ikke skal spilles (dempet/ikke låst opp/for mye stabling).
   function begin(name, maxStack = 3, windowSec = 0.045) {
     if (muted) return -1;
     // ingen lydkontekst før første brukerhandling (unngår nettleservarsel ved f.eks. kistelyd på forsiden)
-    if (!ctx && !external && typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive) return -1;
+    if (!ctx && !gestured()) return -1;
     if (!ensure()) return -1;
     if (!external && ctx.state !== 'running') {
-      // ikke bygg opp kø av lyder mens konteksten er pauset
-      try { ctx.resume(); } catch (e) {}
-      return -1;
+      // vi har selv lagt konteksten i dvale (stille en stund): vekk den og spill lyden (kommer noen ms senere)
+      if (idleSusp && gestured()) { wake(); }
+      else {
+        // ikke bygg opp kø av lyder mens konteksten er pauset (f.eks. før første berøring)
+        if (gestured()) { try { ctx.resume(); } catch (e) {} }
+        return -1;
+      }
     }
+    lastSfx = Date.now(); idleCheck(6000);
     const t = ctx.currentTime + 0.006;
     if (!external) {
       const arr = (recent.get(name) || []).filter(x => t - x < windowSec);
@@ -700,17 +735,17 @@ export function createAudio(opts = {}) {
   let march = null;
   function parade(on) {
     if (!on) {
-      if (march) climax(mus.base, 0);
       pausedMarch = false;
-      if (march) { clearInterval(march.timer); try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.12); } catch (e) {} march = null; }
+      if (march) { clearInterval(march.timer); try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.12); } catch (e) {} march = null; climax(baseNow(), 0); }
+      idleCheck(6000);
       return;
     }
     if (march || muted || !ensure() || (!external && ctx.state !== 'running')) return;
     const out = gainNode(0); out.connect(nodes.bus);
-    climax(0.1, 0);                           // bakgrunnsmusikken viker for marsjen
+    march = { out, next: ctx.currentTime + 0.08, i: 0, timer: 0 };
+    climax(baseNow(), 0);                     // bakgrunnsmusikken viker for marsjen (base = 0.1 mens den går)
     out.gain.setValueAtTime(0, ctx.currentTime); out.gain.linearRampToValueAtTime(0.16, ctx.currentTime + 0.3);
     const step = 60 / 132 / 2;               // åttendedeler
-    march = { out, next: ctx.currentTime + 0.08, i: 0, timer: 0 };
     const tick = () => {
       if (!march) return;
       while (march.next < ctx.currentTime + 0.25) {
@@ -737,15 +772,17 @@ export function createAudio(opts = {}) {
   // pause (menyen): marsjen tones ned og stopper; fortsetter fra samme takt når spillet fortsetter
   let pausedMarch = false;
   function pause(on) {
-    try { music.hold(!!on); } catch (e) {}
     if (on) {
-      if (!march || pausedMarch) return;
-      pausedMarch = true; clearInterval(march.timer); march.timer = 0;
-      try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.06); } catch (e) {}
+      if (march && !pausedMarch) {
+        pausedMarch = true; clearInterval(march.timer); march.timer = 0;
+        try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.06); } catch (e) {}
+      }
+      try { music.hold(true); } catch (e) {}
     } else {
-      if (!pausedMarch) return;
+      const was = pausedMarch;
       pausedMarch = false;
-      if (!march) return;
+      try { music.hold(false); } catch (e) {}   // base: 0.1 hvis marsjen fortsetter, ellers 1
+      if (!was || !march) return;
       try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.16, t + 0.25); } catch (e) {}
       march.next = Math.max(march.next, ctx.currentTime + 0.06);
       const tick = march.tick; if (tick) { tick(); march.timer = setInterval(tick, 60); }
@@ -994,7 +1031,7 @@ export function createAudio(opts = {}) {
     if (cyc !== 3 && !musMute.has('perc')) for (const pp of M.perc) { const k = pp[i]; if (k && k !== '.') drum(k, t, k === 'k' ? 0.24 : 0.2, out); }
   }
 
-  const mus = { on: opts.music !== false, want: null, cur: null, out: null, bar: 0, i: 0, next: 0, timer: 0, duck: null, climax: null, vol: null, climaxUntil: 0, base: 1 };
+  const mus = { on: opts.music !== false, want: null, cur: null, out: null, bar: 0, i: 0, next: 0, timer: 0, duck: null, climax: null, vol: null, climaxUntil: 0, base: 1, held: false, holdLevel: 0.45 };
   function musicNodes() {
     if (!ensure()) return false;
     if (!mus.vol) {
@@ -1042,12 +1079,13 @@ export function createAudio(opts = {}) {
     if (mus.out && ctx) { try { const g = mus.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + sec); } catch (e) {} }
   }
   // ikke lag lydkontekst før første brukerhandling (samme regel som lydene)
-  const activated = () => external || !(typeof navigator !== 'undefined' && navigator.userActivation && !navigator.userActivation.hasBeenActive);
+  // (kun en ekte handling teller – se gestured())
+  const activated = () => gestured() || (!!ctx && ctx.state === 'running');
   function musicSync() {
-    if (!canPlayMusic()) { if (mus.timer || (mus.out && mus.cur)) stopMusic(); return; }
+    if (!canPlayMusic()) { if (mus.timer || (mus.out && mus.cur)) stopMusic(); idleCheck(4000); return; }
     if (!activated()) return;
     if (!ensure()) return;
-    if (!external && ctx.state !== 'running') { try { ctx.resume().then(() => musicSync(), () => {}); } catch (e) {} return; }
+    if (!external && ctx.state !== 'running') { idleSusp = false; try { ctx.resume().then(() => musicSync(), () => {}); } catch (e) {} return; }
     if (!mus.timer || mus.cur !== mus.want) startMood();
   }
   function duckParam(g, level, hold, rel) {
@@ -1063,9 +1101,14 @@ export function createAudio(opts = {}) {
     duckParam(mus.duck, big ?? 0.72, big != null ? 0.9 : 0.18, big != null ? 0.6 : 0.3);
   }
   // klimaks: Festparade / meny (level < 1 til climax(1)), eller et tidsbegrenset dypp
+  // Basen: 0.1 mens Festparadens marsj spiller, 0.45 mens menyen holder musikken nede, ellers 1.
+  function baseNow() { return march && !pausedMarch ? 0.1 : mus.held ? mus.holdLevel : 1; }
   function climax(level, ms) {
+    mus.base = baseNow();
     if (!mus.climax || !ctx) return;
     const t = ctx.currentTime, p = mus.climax.gain;
+    // et tidsbegrenset dypp (duck) går aldri OVER basen (f.eks. en kaskade under marsjen)
+    if (ms > 0) level = Math.min(level, mus.base);
     try {
       p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
       p.setTargetAtTime(Math.max(0, Math.min(1, level)), t, level < p.value ? 0.08 : 0.5);
@@ -1075,7 +1118,12 @@ export function createAudio(opts = {}) {
   if (typeof document !== 'undefined' && !external) {
     document.addEventListener('visibilitychange', () => musicSync());
     // første brukerhandling: start musikken (nettleserne krever en handling før lyd)
-    const kickOff = () => { if (mus.want && mus.on && !muted) { try { unlock(); } catch (e) {} setTimeout(musicSync, 30); } };
+    const kickOff = e => {
+      if (e && e.isTrusted === false) return;
+      hadGesture = true;
+      if (idleSusp) wake();
+      if (mus.want && mus.on && !muted) { try { unlock(); } catch (e2) {} setTimeout(musicSync, 30); }
+    };
     for (const ev of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(ev, kickOff, { capture: true, passive: true });
   }
   const music = {
@@ -1087,7 +1135,9 @@ export function createAudio(opts = {}) {
     playing() { return !!mus.timer || (external && !!mus.out); },
     duck(level = 0.4, ms = 1200) { climax(level, ms); },
     // pause-meny o.l.: hold nede til hold(false)
-    hold(on, level = 0.45) { mus.base = on ? level : 1; climax(mus.base, 0); },
+    hold(on, level = 0.45) { mus.held = !!on; mus.holdLevel = level; climax(baseNow(), 0); },
+    // nåværende basenivå (test/feilsøking)
+    base() { return baseNow(); },
     // testhjelp (OfflineAudioContext): planlegg sec sekunder med stemningen
     render(sec = 10) {
       if (!mus.want || !musicNodes()) return 0;
@@ -1113,7 +1163,9 @@ export function createAudio(opts = {}) {
 
   // ---------- kontroll ----------
   function unlock() {
+    if (!gestured()) return Promise.resolve(false);
     if (!ensure()) return Promise.resolve(false);
+    idleSusp = false;
     try {
       // iOS: spill en stille buffer i brukerhandlingen
       const s = ctx.createBufferSource();
@@ -1140,6 +1192,8 @@ export function createAudio(opts = {}) {
     unlock, hei, clasp, snap, whoosh, cheer, star, friend, pop, stomp, door, thud, ui, win, lose, setMuted,
     charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank, snow, snowman, birthday, music,
     get muted() { return muted; },
+    // feilsøking/test: lydkontekstens tilstand ('none' før første handling, ellers running/suspended)
+    get ctxState() { return ctx ? ctx.state : 'none'; },
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet

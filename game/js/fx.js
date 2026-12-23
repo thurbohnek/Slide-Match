@@ -249,6 +249,9 @@ export function createFx(boardEl) {
     const k = Math.max(0, age) / t.life, y = t.y - easeOut(k) * t.rise;
     return [t.x - t.w / 2, y - t.h / 2, t.x + t.w / 2, y + t.h / 2];
   }
+  let lastTalk = 0, dropped = 0;
+  // ms til snakkeboblene på brettet er borte (0 = ingen står / venter)
+  function talking() { let m = 0; for (const o of texts) if (o.kind === 'bubble') m = Math.max(m, (o.life - o.age) / Math.max(.1, scale)); return Math.round(m * 1000); }
   const hit = (a, b, m = 3) => a[0] < b[2] + m && b[0] < a[2] + m && a[1] < b[3] + m && b[1] < a[3] + m;
   function addText(el, x, y, kind, ms, opts = {}) {
     layer.appendChild(el);
@@ -313,7 +316,11 @@ export function createFx(boardEl) {
         const a0 = Math.max(0, o.age);
         for (let tau = 0; a0 + tau < o.life * .9; tau += 0.08) if (hit(me, floatRect(o, a0 + tau), 2)) delay = Math.max(delay, tau + 0.12 - Math.min(0, o.age));
       }
-      t.rect = me;
+      // én snakkeboble om gangen på hele brettet (tilbakemeldingskøen): står en annen, venter denne til den er
+      // på vei ut – og må den vente for lenge (opts.maxWait, standard 1 s), droppes den (pratet er minst viktig)
+      if (opts.queue !== false) for (const o of texts) if (o.kind === 'bubble' && o !== t && o.age < o.life && o.queue !== false) delay = Math.max(delay, o.life - o.age - 0.12);
+      if (delay > (opts.maxWait ?? 1) && !opts.must) { el.remove(); return null; }
+      t.rect = me; t.queue = opts.queue;
       if (delay > 0) { t.age = -delay; t.life += 0; }
     }
     texts.push(t);
@@ -335,6 +342,8 @@ export function createFx(boardEl) {
     el.innerHTML = `<div>${escapeHtml(text)}</div>`;
     el.style.opacity = '0';
     const t = addText(el, x, y, 'bubble', Math.max(500, +ms || 1400), opts || {});
+    if (!t) { dropped++; return { close() {}, dropped: true }; }
+    lastTalk = performance.now() + Math.max(0, -t.age) * 1000;
     // handle: close() lar boblen blekne mykt ut (~150 ms) i stedet for å vente til tiden er ute
     return { close() { if (texts.includes(t) && t.life - t.age > 0.15) { t.fade = 0.15; t.life = t.age + 0.15; kick(); } } };
   }
@@ -434,7 +443,7 @@ export function createFx(boardEl) {
   function frame(now) {
     raf = 0;
     if (destroyed || paused) return;
-    const rdt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    const rdt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;     // ekte tid (maks 100 ms per bilde)
     // sakte film: glatt mot målet, tilbake til 1 når tiden er ute
     if (slowTarget < 1 && slowUntil && now > slowUntil) slowTarget = 1;
     scale += (slowTarget - scale) * (1 - Math.exp(-rdt / 0.11));
@@ -584,5 +593,6 @@ export function createFx(boardEl) {
 
   measure();
   return { confetti, sparkle, rays, motes, burst, snow, shake, slowmo, bubble, floatText, title, flash, nameTag, timeScale, clear, fadeClear, pause, destroy, el: host,
+    talking, get lastTalk() { return lastTalk; }, get dropped() { return dropped; },
     get paused() { return paused; } };
 }
