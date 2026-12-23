@@ -797,3 +797,87 @@ RNG, so no level outcome changes.
 - **Town Gazette**: `recordFeats(data, {levelId, levelName, rescued, cascade, combos, woken, home, snow, points})` →
   keys with a new record (`data.records`); `gazette(data, chapterId | 'tour-10')` → `{title, issue, headlines: [{head,
   sub, quote: {who, text}}] ×3}` from the player's records, returning friends, birthdays, combos, album, streak, town.
+
+## Pass 7 (English): Postman, Pip, eager last ones, lucky boards, Tour twists, smarter hint
+
+### Engine – new special: the Postman
+- **Shape**: a one-colour group with exactly one 2×2 square and a run of 3 (a "P" of 5) makes a **Postman** when
+  `level.postman` is true (`levels.js` sets it from `POSTMAN_FROM = 22` and on every Tour stop; earlier levels still
+  make an Acrobat). Priority: circus > conductor > postman > acrobat > bearer. Token `P` (`'2P'`), `SPECIAL_NAMES.postman`.
+- **Delivery**: when he fires he rides to the board's most valuable 3×3 (`POSTMAN_R = 1`) and clears it. Cell values:
+  chalk/snow still missing (×3 in the last few), sleeper/crate/guard/Pip 3, snowman 2, umbrella 2 (umbrella goal),
+  missing rescue colour 1 (×3 when ≤ 3 missing), colourless rescue 0.5, cells below a traveller 1, baseline 0.05. Ties:
+  nearest to the Postman, then top-left. Deterministic (no RNG); `dragPreview` shows the same target.
+- Events: `activate` for a postman carries `to: [r, c]`; a `combo` with a postman carries `to: [[r, c]…]`.
+- **Combos** (`COMBOS`, all with `name` + `desc`): `bearer+postman` Parcel Lift (column + 3×3 at the target),
+  `acrobat+postman` Airmail (row + 3×3), `circus+postman` Big Top Delivery (5×5 at the target), `postman+postman`
+  Double Delivery (3×3 at two targets), `conductor+postman` Post Office Rush (3×3 at three targets).
+- Goal `{type:'special', kind:'postman', n}` counts `stats.made.postman`.
+
+### Engine – Pip the Mischief Kid
+- Token `p` (`'0p'`); `tile.pip`, `tile.pipHits`. Pip is in no match. Every round end (not when the round won, not on the
+  last round) he swaps with a neighbour in the direction shown by `state.pipNext = [{tileId, dir, dr, dc}]` (or the next
+  legal one clockwise: up, right, down, left); never with void, crate, guard, traveller, snowman, another Pip, and never
+  so that a match appears. Own RNG stream `${seed}:pip:${attempt}`, so boards without Pip are unchanged.
+- `pipTargets(state)` → `[{tileId, r, c, dir, to: [r, c] | null}]` on the board as it stands (also mid-drag).
+- A removal next to him (match, special area, combo, hammer on him) is one tag per step: `{type:'pip', tileIds, hits:
+  [n…], cells}`; at `PIP_HITS = 2` he is caught: `{type:'pipCaught', tileIds, cells, color}` (+ a normal remove).
+  Round end: `{type:'pipSwap', from, to, tileIds: [pipId, otherId], dir}` before `roundEnd`.
+- Goal `{type:'pip', n:'all'}` ("Catch Pip") counts `stats.pips`. Hint phrase "Catches Pip" / "Tags Pip – once more and
+  he’s caught". Levels: L18 Mule Gang (lesson, `teach: 'pip'`), L27 Carnival, L39 On Guard; Tour twist `pip`.
+
+### Engine – eager last ones
+- When 1..3 (`EAGER_MAX`) of a rescue colour are still missing, plain figures of that colour hop into any removal next
+  to them (4-neighbour; match, special, combo, parade – not the hammer), at most as many as are missing:
+  `{type:'hop', tileIds, cells, to: [[r, c]…]}` then `{type:'remove', reason:'hop'}`; `stats.hops`.
+  `state.eager` / `eagerTiles(state)` → `[{tileId, r, c, color}]` (who waves). `level.noEager` turns it off.
+- Hint text: a rescue-only reason repeats at most twice; then "2 blues left – they’ll hop into any match next to them"
+  (singular "1 blue left – it’ll hop …"). Counter in `state.hintSaid`.
+
+### Engine – hint
+- **Traveller plan**: when no 1–2 slide plan moves a goal and a `home` goal is open, the hint walks a traveller home
+  over several slides (column down, or up and around the edge when the line has no door; fewest slides first). Returns
+  the first slide plus `plan: [{axis, idx, steps}…]`, `slides`, `traveller: [r, c]`, reason "3 slides: walk a traveller
+  home" / "Brings a traveller home" / "Walks a traveller 2 rows closer to home".
+- **Chains**: on `link`/`chain` goals the hint ranks plans by goal progress, then by how many near-links the board keeps
+  (`nearLinks`), then points.
+- Measured (hint bot, 16 attempts, real boards): win L35 19 % → 100 %, L41 100 %, L47 100 %. Dead rounds (no goal
+  progress) with 3 hints: L10 14 % → 8 %, L11 32 % → 18 %, L26 16 % → 15 %.
+
+### Engine – dragPreview, undo, lucky boards, data support
+- `dragPreview` → `{matches, specials, superCombos, hits, deliveries: [{r, c, to, cells}], nearLinks}`; hit types add
+  `pip`, `hop`. `nearLinks(state, max = NEAR_LINKS_MAX = 3)` → `[{axis, idx, steps: ±1, cells, links, runs}]`: one-step
+  slides on unlocked non-door lines that would add a run touching an existing run (a chain).
+- `canUndo(state)`; `undo` returns false on `level.noUndo` (Tour twist) unless `{count: false}`.
+- **Lucky boards** (≈ 1 in `LUCKY_ONE_IN = 40` attempts, own RNG `${seed}:lucky:${attempt}`): never attempt 0, crowns
+  (`hard`), tutorials, daily, festival or `noLucky` (lessons: first level of each `teach`, tutorials, levels 1–3).
+  `luckyEligible(level, attempt)`. `state.lucky = {id, name, by, text, row? | tileId?, r?, c?, used?}`; `LUCKY`:
+  `rainbow` (Mayor Puff: a plain row becomes runs of 3–4 in different colours – a ready chain; `row`), `sleepover`
+  (Granny Knit: the first wake wakes every sleeper; `used`), `bakery` (Baker Bun: a Lifter on a plain cell; `tileId`).
+  `newGame(level, {lucky: false | 'rainbow' | 'sleepover' | 'bakery'})` switches off / forces (tests, debug).
+- Data support: `N: 8`, `C: 3` boards, goal `{type:'umbrella', n:'all'}` (counts `u` tokens).
+
+### Levels (levels.js)
+- L22 Parcel Post is the Postman lesson (`teach: 'postman'`, `noStreakBonus`): fixed layout where column 3 up 3 makes a
+  P; goals crate 6 + "Make a Postman", stars [4, 2]. L18 Mule Gang: Pip lesson (`teach: 'pip'`), stars [6, 4].
+  L27 and L39 get a Pip. RARES `pip` is now "Chef Crumble" (id unchanged) so no rare shares Pip's name.
+- **Tour twists**: every stop from `TOUR_TWIST_FROM = 2` draws a twist from a shuffled deck per region of 10
+  (`tourTwistId(n)`, RNG `stoptwist:${region}`): `TOUR_TWISTS` big (8×8), six (6 colours), long5 (1×5 slides), short5
+  (5×1), pairs (two specials side by side), noUndo (+1 slide, no undo), pip, postman (a Postman on the board).
+  Incompatible twists fall back to noUndo. `tourLevel(n).twist = {id, name, text}`; the old region rule moved to
+  `level.regionTwist`; `tourRegion(n).twistName`. `TOUR_REGION_RAMP = [0.92, 1.1]` scales goals from the first to the
+  last stop of a region (≈ 90 → 75 % win; D calibrates). New `TOUR_SLIDES` shapes 1×5, 4×2, 3×3, 2×4, 6×1.
+
+### store.js
+- `setPlayerBirthday(data, {month, day} | null)` → bool; `isPlayerBirthday(data, Date | 'YYYY-MM-DD')` (29 Feb is
+  celebrated 28 Feb in other years). `data.playerBirthday`.
+- `recordPipCaught(data, {levelId, levelName})` → `{count, first, line}` (`PIP_LINES`); `pipCaughtCount(data)`;
+  `data.pip = {caught, last}`.
+- `recordLucky(data, id)` → `{count, total, first}`; `luckyTotal`, `LUCKY_IDS`; `data.lucky = {id: n}`.
+- `COMBO_BOOK` + 5 Postman combos; `COMBO_NAMES`.
+- Chests: `chestStarsAt(data, k)` → the star total where chest k opens; `claimChests` entries `{k, items, at}`.
+- Gazette: correct ordinals (`ordinalWord`: 21ST, 22ND, 23RD, 11TH–13TH); "Album nearly full" only at ≥ 10 rares;
+  Lamplighter Lou only names a rare the player has met; local stories first, global ones rotate by edition so
+  consecutive editions differ; the chapter project "OPENS" or "PLANS … UNVEILED"; Pip headline.
+- Names: Pip, Bo, Gus removed from `FOLK_NAMES`; `recordRoster` also re-draws a nickname already used in the last 40.
+- Old saves load unchanged; the new fields default to `playerBirthday: null`, `pip: {caught: 0}`, `lucky: {}`.

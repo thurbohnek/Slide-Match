@@ -42,13 +42,20 @@
 // spiller får 3★ i ≥ 10 % av ALLE forsøk. Kolonnen «alt» viser Menneske på andre frø (`seed~k`) – bare info.
 // Synlig verdi kjenner `link` (figurer i kjeder), `special` med `kind`, L/T-Circus og superkombinasjoner (dragPreview).
 //
-// Kjør bare Tour:  node game/js/levels.verify.mjs --tour=40     (antall frø: --seeds=)
+// Pass 7 (design-review 7, P2/P5): botene kjenner de nye brikkene – Pip (mål 'pip': treff inntil ham, to treff fanger),
+// Postmannen (P-formen er en Postmann på baner med level.postman; når han går av, regnes leveringsfeltet hans – 3×3 rundt
+// målet fra dragPreview().deliveries – som fjernet) og «de ivrige siste» (≤ EAGER_MAX igjen av en redningsfarge: naboer i
+// fargen hopper inn i treffet). teach 'pip' og 'postman'. Den første kronen (kap. 1–2, bane 9) har båndet 55–80 % (ikke
+// en mur for nye spillere). Tour: stopp 1–60 (seks regioner) dømmes på det ekte brettet, og hver region har en rampe:
+// snittet av de fire første vanlige stoppene må ligge minst 3 poeng over snittet av de fire siste (mål ≈ 90 → 75 %).
+//
+// Kjør bare Tour:  node game/js/levels.verify.mjs --tour=60     (antall frø: --seeds=)
 
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import * as E from './engine.js';
-import { LEVELS, dailyLevel, CHAPTERS, DAILY, RARES, masteryFor, MASTERY_IDS, tourLevel } from './levels.js';
+import { LEVELS, dailyLevel, CHAPTERS, DAILY, RARES, masteryFor, MASTERY_IDS, tourLevel, tourRegion } from './levels.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ARGS = process.argv.slice(2);
@@ -68,38 +75,48 @@ export function shiftsFor(s) {
   }
   return out;
 }
-const tileKey = t => (t ? t.color + t.kind[0] + (t.sleep ? 'z' : '') + (t.stubborn ? 's' : '') + (t.crate ? 'k' : '') + (t.umbrella ? 'u' : '') + (t.guard ? 'g' : '') + (t.home ? 'h' : '') + (t.snowman ? 'm' + t.snowman : '') : '#');
+const tileKey = t => (t ? t.color + t.kind[0] + (t.kind === 'postman' ? 'P' : '') + (t.pip ? 'p' : '') + (t.sleep ? 'z' : '') + (t.stubborn ? 's' : '') + (t.crate ? 'k' : '') + (t.umbrella ? 'u' : '') + (t.guard ? 'g' : '') + (t.home ? 'h' : '') + (t.snowman ? 'm' + t.snowman : '') : '#');
 const gridKey = s => s.grid.map(row => row.map(tileKey).join('')).join('|');
 const remainingOf = s => E.goalProgress(s).map(g => ({ ...g, left: Math.max(0, g.n - g.have) }));
 const pct = (arr, p) => { const a = [...arr].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0; };
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 // ------------------------------------------------------------------ synlig verdi (det en spiller ser på brettet)
-const REACH = (s, t) => t.kind === 'bearer' || t.kind === 'acrobat' ? s.N - 1 : t.kind === 'circus' ? 24
+const REACH = (s, t) => t.kind === 'bearer' || t.kind === 'acrobat' ? s.N - 1 : t.kind === 'circus' ? 24 : t.kind === 'postman' ? 8
   : t.kind === 'conductor' ? s.grid.flat().filter(x => x && x.color === t.color && !x.guard && !x.home).length - 1 : 0;
 
 export function visibleValue(st, goals) {
   const N = st.N, g = st.grid, a = E.analyze(g), noSp = !!st.level?.noSpecials;
   let pts = 0, squares = 0, created = 0, fired = 0, umbrellas = 0;
-  const kinds = { bearer: 0, acrobat: 0, conductor: 0, circus: 0 };
+  const kinds = { bearer: 0, acrobat: 0, conductor: 0, circus: 0, postman: 0 };
+  let posties = false;
   const rescue = new Map(), removed = new Set();
   for (const gr of a.groups) {
     const n = gr.cells.length, sqB = gr.sq ? gr.sq * gr.sq * (gr.sq - 1) * 10 : 0;
     pts += (n * 10 + Math.max(0, n - 3) * 20 + sqB) * gr.chain;
     if (gr.sq >= 2) squares++;
     // pass 6: samme regel som motoren (specialKindFor) – også L/T-formen (gr.cross) gir en Circus
-    const kind = noSp ? null : gr.sq >= 3 || gr.cross ? 'circus' : gr.maxRun >= 5 ? 'conductor' : gr.sq === 2 ? 'acrobat' : gr.maxRun === 4 ? 'bearer' : null;
+    // pass 7: P-formen (2×2 + en rekke på 3) er en Postmann fra leksjonsbanen og ut (level.postman)
+    const kind = noSp ? null : gr.sq >= 3 || gr.cross ? 'circus' : gr.maxRun >= 5 ? 'conductor' : gr.sq === 2 && gr.maxRun >= 3 && st.level?.postman ? 'postman'
+      : gr.sq === 2 ? 'acrobat' : gr.maxRun === 4 ? 'bearer' : null;
     if (kind) { created++; kinds[kind]++; }
     for (const [r, c] of gr.cells) {
       const t = g[r][c];
       if (t.stubborn) continue;
       if (t.umbrella) { umbrellas++; continue; }
       removed.add(r * N + c);
-      if (t.kind !== 'normal') { const k = REACH(st, t); fired += k; pts += 15 * k; }
+      if (t.kind !== 'normal') { const k = REACH(st, t); fired += k; pts += 15 * k; if (t.kind === 'postman') posties = true; }
       rescue.set(t.color, (rescue.get(t.color) ?? 0) + 1);
     }
   }
-  let wake = 0, crate = 0, guard = 0, paint = 0, homeNow = 0, homeProg = 0, snow = 0, melt = 0, thaw = 0;
+  // pass 7: Postmenn som går av leverer et 3×3-felt til det mest nyttige målstedet – spilleren ser pakken i varselet
+  // (dragPreview.deliveries); feltet regnes som fjernet (redning, kritt, snø, naboer som vekkes/knuses)
+  if (posties) for (const d of E.dragPreview(st).deliveries) for (const [r, c] of d.cells) {
+    const k = r * N + c, t = g[r][c]; if (removed.has(k) || !t) continue;
+    if (t.home || t.sleep || t.crate || t.guard || t.snowman || t.pip || t.stubborn || t.umbrella) continue;
+    removed.add(k); if (t.color != null) rescue.set(t.color, (rescue.get(t.color) ?? 0) + 1);
+  }
+  let wake = 0, crate = 0, guard = 0, paint = 0, homeNow = 0, homeProg = 0, snow = 0, melt = 0, thaw = 0, pip = 0;
   const P = st.paint, W = st.snow;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     const t = g[r][c]; if (!t) continue;
@@ -114,9 +131,9 @@ export function visibleValue(st, goals) {
       else if (!E.isLocked(st, 'col', c)) homeProg += Math.max(0, 3 - Math.ceil(steps / st.maxLen));
       continue;
     }
-    if (!(t.sleep || t.crate || t.guard || t.snowman)) continue;
+    if (!(t.sleep || t.crate || t.guard || t.snowman || t.pip)) continue;
     const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => r + dr >= 0 && r + dr < N && c + dc >= 0 && c + dc < N && removed.has((r + dr) * N + c + dc));
-    if (near) { if (t.sleep) wake++; if (t.crate) crate++; if (t.guard) guard++; if (t.snowman) { if (t.snowman === 1) melt++; else thaw++; } }
+    if (near) { if (t.sleep) wake++; if (t.crate) crate++; if (t.guard) guard++; if (t.pip) pip += (t.pipHits | 0) + 1 >= E.PIP_HITS ? 1 : 0.5; if (t.snowman) { if (t.snowman === 1) melt++; else thaw++; } }
   }
   let gv = 0, supers = null;
   // pass 6: superkombinasjoner (to spesialer som går av sammen) teller for special-/combo-mål – samme varsel som spilleren ser
@@ -125,7 +142,19 @@ export function visibleValue(st, goals) {
     if (!gl.left) continue;
     const take = x => Math.min(gl.left, x);
     switch (gl.type) {
-      case 'rescue': gv += take(gl.color == null ? removed.size : rescue.get(gl.color) ?? 0) * 30 + (fired ? 10 : 0); break;
+      case 'rescue': {
+        let got = gl.color == null ? removed.size : rescue.get(gl.color) ?? 0;
+        // pass 7: «de ivrige siste» – når ≤ EAGER_MAX mangler, hopper naboer i fargen inn i treffet (spilleren ser dem vinke)
+        if (gl.color != null && gl.left <= E.EAGER_MAX && got < gl.left && removed.size && !st.level?.noEager) {
+          for (let r = 0; r < N && got < gl.left; r++) for (let c = 0; c < N && got < gl.left; c++) {
+            const t = g[r][c];
+            if (!t || removed.has(r * N + c) || t.color !== gl.color || t.kind !== 'normal' || t.stubborn || t.umbrella || t.sleep || t.crate || t.guard || t.home || t.snowman || t.pip || t.blind) continue;
+            if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => r + dr >= 0 && r + dr < N && c + dc >= 0 && c + dc < N && removed.has((r + dr) * N + c + dc))) got++;
+          }
+        }
+        gv += take(got) * 30 + (fired ? 10 : 0); break;
+      }
+      case 'pip': gv += Math.min(gl.left, pip) * 260; break;
       case 'wake': gv += take(wake) * 220; break;
       case 'crate': gv += take(crate) * 220; break;
       case 'chain': gv += take(a.chains.length) * 300; break;
@@ -297,6 +326,8 @@ function verifyLevel(level, K = K_SEEDS) {
 
 // Bånd for Menneske på det ekte brettet (begge retninger). Kap. 1 (med L4, Lifter-leksjonen) får være så snill den vil.
 export function bandFor(level) {
+  // pass 7: den første kronen (kap. 2, bane 9) skal ikke være en mur for nye spillere: ~70 %
+  if (level.hard && level.chapter <= 2) return [0.55, 0.8];
   if (level.hard) return [0.3, 0.68];
   return [0.62, level.chapter === 1 ? 1 : 0.95];
 }
@@ -348,7 +379,7 @@ if (!isMainThread && workerData === 'levels.verify') {
   const dailyN = +(dailyArg?.split('=')[1] ?? 30);
   const ids = ARGS.filter(a => /^\d+$/.test(a)).map(Number);
   const tourArg = ARGS.find(a => a.startsWith('--tour'));
-  const tourN = tourArg ? +(tourArg.split('=')[1] ?? 40) : (ids.length || dailyArg ? 0 : 40);
+  const tourN = tourArg ? +(tourArg.split('=')[1] ?? 60) : (ids.length || dailyArg ? 0 : 60);   // pass 7: stopp 1–60 (seks regioner)
   const onlyTour = !!tourArg && !ids.length && !dailyArg;
   const levels = onlyTour ? [] : ids.length ? LEVELS.filter(l => ids.includes(l.id)) : (dailyArg && ARGS.length === 1 ? [] : LEVELS);
 
@@ -356,7 +387,7 @@ if (!isMainThread && workerData === 'levels.verify') {
   const dataErr = [];
   if (LEVELS.length !== 48) dataErr.push(`forventet 48 baner, fant ${LEVELS.length}`);
   const TEACH = ['shift', 'match', 'long', 'cascade', 'unused', 'square', 'chain', 'bearer', 'acrobat', 'conductor', 'circus', 'sleep',
-    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard', 'snow', 'snowman', 'combo'];
+    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard', 'snow', 'snowman', 'combo', 'pip', 'postman'];
   const idSet = new Set(); let lastCh = 1;
   // pass 5: spesialfigurer kommer med den første «teach: 'bearer'»-banen (Lifteren, bane 4); alt før er noSpecials
   const specialFrom = LEVELS.find(l => l.teach === 'bearer')?.id ?? 4;
@@ -557,7 +588,7 @@ if (!isMainThread && workerData === 'levels.verify') {
       const [lo, hi] = l.festival ? [0.4, 0.78] : [0.62, 0.95];
       if (j.hr < lo) errs.push(`Menneske vinner ${Math.round(j.hr * 100)} % (krav ≥ ${Math.round(lo * 100)} %)`);
       if (j.hr > hi) errs.push(`for lett: Menneske vinner ${Math.round(j.hr * 100)} % (maks ${Math.round(hi * 100)} %)`);
-      (l.festival ? fest : ord).push(j.hr);
+      (l.festival ? fest : ord).push(j.hr); rate.set(l.id, j.hr);
       const sd = j.gw.length ? [1, 2, 3].map(k => Math.round(100 * j.gw.filter(x => x.stars === k).length / j.gw.length)).join('/') : '-';
       const gs = l.goals.map(g => g.type + (g.color != null ? g.color : '') + ':' + g.n).join(' ');
       errs.length ? bad++ : ok++;
@@ -566,6 +597,16 @@ if (!isMainThread && workerData === 'levels.verify') {
     }
     const avg = a => a.length ? Math.round(100 * a.reduce((x, y) => x + y, 0) / a.length) : 0;
     console.log(`  Snitt Menneske: vanlige stopp ${avg(ord)} %, festivalstopp ${avg(fest)} %.`);
+    // pass 7: rampe innen hver region (≈ 90 → 75 %): de fire første vanlige stoppene er lettere enn de fire siste
+    const ramp = [];
+    for (let k = 0; k * 10 < tours.length; k++) {
+      const ords = tours.slice(k * 10, k * 10 + 10).filter(l => !l.festival).map(l => rate.get(l.id));
+      if (ords.length < 8) continue;
+      const a = avg(ords.slice(0, 4)), b = avg(ords.slice(4));
+      ramp.push(`${tourRegion(k * 10 + 1).name} ${a} → ${b} %`);
+      if (a < b + 3) { console.log(`  RAMPE-FEIL: ${tourRegion(k * 10 + 1).name}: første halvdel ${a} %, andre halvdel ${b} % (skal synke)`); bad++; }
+    }
+    if (ramp.length) console.log(`  Rampe per region (vanlige stopp, første 4 → siste 4): ${ramp.join(' · ')}`);
   }
   if (res.daily.length) {
     const d = res.daily.sort((a, b) => a.date.localeCompare(b.date)), sc = d.map(x => x.score);

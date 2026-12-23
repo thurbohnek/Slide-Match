@@ -104,6 +104,8 @@ export function defaults() {
     roster: [], rosterN: 0, birthdays: [], birthdaysTotal: 0,
     // pass 6
     chestsOld: 0, bdayKeys: [], records: {},
+    // pass 7: spillerens bursdag (bare lokalt), Pip fanget, lucky boards sett
+    playerBirthday: null, pip: { caught: 0 }, lucky: {},
   };
 }
 
@@ -196,6 +198,14 @@ function sanitize(raw) {
   d.chestsOld = 'chestsOld' in raw ? Math.max(0, num(raw.chestsOld) | 0) : d.chests;
   if (Array.isArray(raw.bdayKeys)) d.bdayKeys = raw.bdayKeys.filter(k => typeof k === 'string' && k.length < 80).slice(-BDAY_KEYS_MAX);
   if (isObj(raw.records)) d.records = cleanRecords(raw.records);
+  // ---- pass 7
+  d.playerBirthday = cleanBirthday(raw.playerBirthday);
+  if (isObj(raw.pip)) {
+    d.pip = { caught: Math.max(0, Math.min(99999, num(raw.pip.caught) | 0)) };
+    if (isObj(raw.pip.last)) d.pip.last = { levelId: typeof raw.pip.last.levelId === 'number' || typeof raw.pip.last.levelId === 'string' ? raw.pip.last.levelId : null,
+      levelName: typeof raw.pip.last.levelName === 'string' ? raw.pip.last.levelName.slice(0, 60) : '', date: typeof raw.pip.last.date === 'string' ? raw.pip.last.date.slice(0, 10) : '' };
+  }
+  if (isObj(raw.lucky)) for (const [k, v] of Object.entries(raw.lucky)) { const n = Math.max(0, num(v) | 0); if (n && LUCKY_IDS.includes(k)) d.lucky[k] = Math.min(99999, n); }
   return d;
 }
 // Rollos rekord (pass 6): beste vinnerrunde og om 3★-runden (par) er slått
@@ -563,6 +573,12 @@ export function nextChestAt(data) {
   const at = base + (Math.floor(Math.max(0, s - base) / CHEST_EVERY) + 1) * CHEST_EVERY;
   return { at, left: at - s };
 }
+// pass 7: én sannhet for kistenes stjernegrense (resultat, kart, hjem): kiste nr. k åpnes ved så mange stjerner.
+// Kister åpnet etter 10-regelen (chestsOld) lå på 10, 20 …; deretter hver 15. stjerne over det. -> antall stjerner
+export function chestStarsAt(data, k) {
+  const old = Math.max(0, data?.chestsOld | 0); k = Math.max(1, k | 0);
+  return k <= old ? k * OLD_CHEST_EVERY : old * OLD_CHEST_EVERY + (k - old) * CHEST_EVERY;
+}
 export function chestItems(k) {
   const rot = [['hammer', 'shuffle'], ['plus', 'hammer'], ['shuffle', 'plus']][(k - 1) % 3];
   return k % 3 === 0 ? [...rot, 'plus'] : rot;
@@ -574,7 +590,7 @@ export function claimChests(data) {
     data.chests = (data.chests | 0) + 1;
     const items = chestItems(data.chests);
     for (const k of items) addBooster(data, k, 1);
-    out.push({ k: data.chests, items });
+    out.push({ k: data.chests, items, at: chestStarsAt(data, data.chests) });
   }
   return out;
 }
@@ -591,7 +607,13 @@ export function addRescued(data, removedByColor) {
 const LEVEL_IDS = new Set(LEVELS.map(l => String(l.id)));
 // superkomboene (samme nøkler som engine.COMBOS; listet her så store ikke trenger motoren)
 export const COMBO_BOOK = ['bearer+bearer', 'acrobat+acrobat', 'acrobat+bearer', 'bearer+circus', 'acrobat+circus', 'circus+circus',
-  'bearer+conductor', 'acrobat+conductor', 'circus+conductor', 'conductor+conductor'];
+  'bearer+conductor', 'acrobat+conductor', 'circus+conductor', 'conductor+conductor',
+  // pass 7: Postmannens komboer (engine.COMBOS har navn og desc)
+  'bearer+postman', 'acrobat+postman', 'circus+postman', 'postman+postman', 'conductor+postman'];
+export const COMBO_NAMES = { 'bearer+bearer': 'Triple Lift', 'acrobat+acrobat': 'Triple Flip', 'acrobat+bearer': 'Star Cross', 'bearer+circus': 'Cannon Parade',
+  'acrobat+circus': 'Flying Trapeze', 'circus+circus': 'Big Bang', 'bearer+conductor': 'Lifter Choir', 'acrobat+conductor': 'Acrobat Orchestra',
+  'circus+conductor': 'Circus Orchestra', 'conductor+conductor': 'The Whole Town Dances', 'bearer+postman': 'Parcel Lift', 'acrobat+postman': 'Airmail',
+  'circus+postman': 'Big Top Delivery', 'postman+postman': 'Double Delivery', 'conductor+postman': 'Post Office Rush' };
 const COMBO_KEYS = new Set(COMBO_BOOK);
 // combosSeen = state.stats.combosSeen ({key: antall} fra spillet). -> nøkler som er nye i boka
 export function recordCombos(data, combosSeen) {
@@ -667,10 +689,11 @@ function rngFrom(seed) {
 }
 
 // pass 6: uten navn som krasjer med byfolket/sjeldne/kjæledyr (Bun, Tilly, Lou, Lulu, Biscuit)
-export const FOLK_NAMES = ['Pip', 'Bo', 'Momo', 'Ziggy', 'Nell', 'Otto', 'Bean', 'Juno', 'Kit', 'Milo', 'Poppy', 'Rex',
+// pass 7: uten navn som også er et sjeldent navn (Grandpa Gus, Baby Bo) eller Pip the Mischief Kid
+export const FOLK_NAMES = ['Momo', 'Ziggy', 'Nell', 'Otto', 'Bean', 'Juno', 'Kit', 'Milo', 'Poppy', 'Rex',
   'Suki', 'Toby', 'Wren', 'Ada', 'Bram', 'Coco', 'Dot', 'Eli', 'Fig', 'Gigi', 'Hugo', 'Ivy', 'Jax', 'Kiki', 'Mabel', 'Ned',
   'Olive', 'Pim', 'Quinn', 'Rosie', 'Sid', 'Tess', 'Uma', 'Vic', 'Wally', 'Yuki', 'Zoe', 'Alfie', 'Bibi', 'Cosmo', 'Daisy', 'Elmo',
-  'Fern', 'Gus', 'Hattie', 'Iggy', 'Jojo', 'Kip', 'Lola', 'Moss', 'Nina', 'Ozzy', 'Penny', 'Rudy', 'Sunny', 'Tuck', 'Vera', 'Wilf',
+  'Fern', 'Hattie', 'Iggy', 'Jojo', 'Kip', 'Lola', 'Moss', 'Nina', 'Ozzy', 'Penny', 'Rudy', 'Sunny', 'Tuck', 'Vera', 'Wilf',
   'Dash', 'Ellie', 'Fizz', 'Hank', 'Lark', 'Nico', 'Pom', 'Rafa', 'Tam', 'Zuzu', 'Clem', 'Dodo', 'Mops'];
 export const FOLK_NICKS = ['the Brave', 'the Sleepy', 'the Bouncy', 'the Quick', 'the Tiny', 'the Loud', 'the Giggler', 'the Great',
   'the Dancer', 'the Snacker', 'the Curious', 'the Cosy', 'the Sneezy', 'the Bold', 'the Wobbly', 'the Whistler'];
@@ -757,12 +780,15 @@ export function recordRoster(data, { levelId, levelName = '', byColor = [], rare
   }
   const k = Math.min(ROSTER_PER_LEVEL, total);
   // pass 6: navn som står i listen nylig (siste 40) eller nettopp er gitt, trekkes på nytt (deterministisk)
-  const recent = new Set(R.slice(-40).map(e => e.name));
+  const recent = new Set(R.slice(-40).map(e => e.name)), nicks = new Set(R.slice(-40).map(e => e.nick).filter(Boolean));
   for (let i = 0; i < k; i++) {
     const s = `${base}|${i}`, pet = petFor(s);
     let nm = nameFor(s);
     for (let j = 1; j < 12 && recent.has(nm.name); j++) nm = nameFor(`${s}|${j}`);
     recent.add(nm.name);
+    // pass 7: samme kallenavn («the Quick») ikke to ganger blant de siste 40
+    if (nm.nick && nicks.has(nm.nick)) nm = { name: nm.name, nick: null, full: nm.name };
+    if (nm.nick) nicks.add(nm.nick);
     add({ name: nm.name, nick: nm.nick, color: pickColor(rngFrom('col:' + s), bc), pet, line: lineFor(s, pet) });
   }
   if (R.length > ROSTER_MAX) R.splice(0, R.length - ROSTER_MAX);
@@ -962,35 +988,105 @@ export function recordFeats(data, feats = {}) {
 }
 // -> {title, issue, headlines: [{head, sub, quote:{who, text}}] (3 stk)} – laget av spillerens egne rekorder, morsomt og kort.
 // key = kapittel-id (tall) eller 'tour-10', 'tour-20' … Deterministisk per key og lagring.
+// Pass 7: riktige ordenstall (21ST, 22ND, 23RD), «Album nearly full» bare ved ≥ 10 av 12, Lou nevner bare en sjelden figur
+// spilleren har møtt, og utgavene gjentar seg ikke: først det som hører til dette kapitlet (rekorder satt der, bursdager
+// der, kapitlets prosjekt), så globale saker i en rekkefølge som roterer med utgaven.
+export const ordinalWord = n => (n === 2 ? 'SECOND' : n === 3 ? 'THIRD' : `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'TH' : ['TH', 'ST', 'ND', 'RD'][n % 10] || 'TH'}`);
 export function gazette(data, key = 1) {
+  const tour = /^tour-(\d+)$/.exec(String(key));
+  const chap = tour ? null : Math.max(1, num(key, 1) | 0);
+  const ed = tour ? 20 + Math.floor(+tour[1] / 10) : chap;
   const r = rngFrom(`gazette:${key}:${data?.rosterN | 0}`);
   const where = v => (v?.levelId != null ? placeLabel(v.levelId, v.levelName) : 'town');
+  const inChap = id => chap != null && LEVELS.some(l => String(l.id) === String(id) && l.chapter === chap);
+  const inTour = id => { const n = tourStopOf(id); return !!tour && n > +tour[1] - 10 && n <= +tour[1]; };
+  const local = id => id != null && (inChap(id) || inTour(id));
   const R = isObj(data?.records) ? data.records : {}, cands = [];
   const fmtN = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  if (R.rescued) cands.push({ head: `LOCAL HERO RESCUES ${fmtN(R.rescued.n)} IN ONE ROUND`, sub: `Witnesses at ${where(R.rescued)} still dizzy.`, who: 'Mayor Puff', text: 'I have prepared a speech. It is eleven pages.' });
-  if (R.cascade?.n >= 3) cands.push({ head: `CASCADE ×${R.cascade.n}! FIGURES FALL FOR HOURS`, sub: `“They just kept tumbling,” says a bystander at ${where(R.cascade)}.`, who: 'Granny Knit', text: 'I dropped three stitches watching it.' });
-  if (R.woken?.n >= 3) cands.push({ head: `${R.woken.n} SLEEPERS WOKEN AT ONCE`, sub: 'Granny demands quiet. Nobody listens.', who: 'Granny Knit', text: 'Some of us were napping too, you know.' });
-  if (R.home?.n >= 2) cands.push({ head: `${R.home.n} TRAVELLERS HOME IN ONE GO`, sub: 'Muddy boots everywhere, reports the Mayor.', who: 'Lamplighter Lou', text: 'I kept the lights on. Just in case.' });
-  if (R.snow?.n >= 4) cands.push({ head: `${R.snow.n} SNOWY SQUARES SWEPT IN A FLASH`, sub: 'Shovel sales plummet.', who: 'Tilly the Builder', text: 'I had just built a snow shovel rack. Typical.' });
+  const add = (c, loc) => cands.push({ ...c, loc: !!loc });
+  if (R.rescued) add({ head: `LOCAL HERO RESCUES ${fmtN(R.rescued.n)} IN ONE ROUND`, sub: `Witnesses at ${where(R.rescued)} still dizzy.`, who: 'Mayor Puff', text: 'I have prepared a speech. It is eleven pages.' }, local(R.rescued.levelId));
+  if (R.cascade?.n >= 3) add({ head: `CASCADE ×${R.cascade.n}! FIGURES FALL FOR HOURS`, sub: `“They just kept tumbling,” says a bystander at ${where(R.cascade)}.`, who: 'Granny Knit', text: 'I dropped three stitches watching it.' }, local(R.cascade.levelId));
+  if (R.woken?.n >= 3) add({ head: `${R.woken.n} SLEEPERS WOKEN AT ONCE`, sub: 'Granny demands quiet. Nobody listens.', who: 'Granny Knit', text: 'Some of us were napping too, you know.' }, local(R.woken.levelId));
+  if (R.home?.n >= 2) add({ head: `${R.home.n} TRAVELLERS HOME IN ONE GO`, sub: 'Muddy boots everywhere, reports the Mayor.', who: 'Lamplighter Lou', text: 'I kept the lights on. Just in case.' }, local(R.home.levelId));
+  if (R.snow?.n >= 4) add({ head: `${R.snow.n} SNOWY SQUARES SWEPT IN A FLASH`, sub: 'Shovel sales plummet.', who: 'Tilly the Builder', text: 'I had just built a snow shovel rack. Typical.' }, local(R.snow.levelId));
+  if (R.points?.n >= 1000) add({ head: `${fmtN(R.points.n)} POINTS IN ONE ROUND`, sub: `The scoreboard at ${where(R.points)} needed a ladder.`, who: 'Ringmaster Rollo', text: 'Pfft. I once scored a million. In a dream.' }, local(R.points.levelId));
   const ret = (Array.isArray(data?.roster) ? data.roster : []).filter(e => (e.returns | 0) > 0).sort((a, b) => (b.returns | 0) - (a.returns | 0))[0];
-  if (ret) { const t = 1 + (ret.returns | 0); cands.push({ head: `${ret.name.toUpperCase()} RESCUED FOR THE ${t === 2 ? 'SECOND' : t === 3 ? 'THIRD' : t + 'TH'} TIME`, sub: `${ret.name} is “considering a map”.`, who: 'Baker Bun', text: `I keep a cream puff ready for ${ret.name} now.` }); }
-  const bd = (Array.isArray(data?.birthdays) ? data.birthdays : []).at(-1);
-  if (bd) cands.push({ head: `BIRTHDAY PARTY ON THE BOARD!`, sub: `${bd.name}: “Best match of my life.”`, who: 'Baker Bun', text: 'The cake survived. Mostly.' });
+  if (ret) { const t = 1 + (ret.returns | 0); add({ head: `${ret.name.toUpperCase()} RESCUED FOR THE ${ordinalWord(t)} TIME`, sub: `${ret.name} is “considering a map”.`, who: 'Baker Bun', text: `I keep a cream puff ready for ${ret.name} now.` }, local(ret.levelId)); }
+  const bds = (Array.isArray(data?.birthdays) ? data.birthdays : []);
+  const bd = bds.filter(b => local(b.levelId)).at(-1) ?? bds.at(-1);
+  if (bd) add({ head: `BIRTHDAY PARTY ON THE BOARD!`, sub: `${bd.name}: “Best match of my life.”`, who: 'Baker Bun', text: 'The cake survived. Mostly.' }, local(bd.levelId));
   const cb = Object.entries(data?.combosSeen || {}).sort((a, b) => b[1] - a[1])[0];
-  if (cb) { const nm = { 'bearer+bearer': 'Triple Lift', 'acrobat+acrobat': 'Triple Flip', 'acrobat+bearer': 'Star Cross', 'bearer+circus': 'Cannon Parade', 'acrobat+circus': 'Flying Trapeze', 'circus+circus': 'Big Bang', 'bearer+conductor': 'Lifter Choir', 'acrobat+conductor': 'Acrobat Orchestra', 'circus+conductor': 'Circus Orchestra', 'conductor+conductor': 'The Whole Town Dances' }[cb[0]] || 'Super combo';
-    cands.push({ head: `${nm.toUpperCase()} SEEN ${cb[1]}× – EXPERTS BAFFLED`, sub: 'Ringmaster Rollo claims he invented it.', who: 'Ringmaster Rollo', text: 'I invented it. Write that down.' }); }
+  if (cb) add({ head: `${(COMBO_NAMES[cb[0]] || 'Super combo').toUpperCase()} SEEN ${cb[1]}× – EXPERTS BAFFLED`, sub: 'Ringmaster Rollo claims he invented it.', who: 'Ringmaster Rollo', text: 'I invented it. Write that down.' });
   const alb = albumCount(data);
-  if (alb >= 2) cands.push({ head: `${alb} RARE FOLK SPOTTED IN TOWN`, sub: 'Album nearly full, says nobody in particular.', who: 'Lamplighter Lou', text: 'I saw Professor Owl at the bakery. Twice.' });
-  if ((data?.bestWinStreak | 0) >= 3) cands.push({ head: `${data.bestWinStreak} WINS IN A ROW`, sub: 'Town considers naming a bench after you.', who: 'Mayor Puff', text: 'A bench! With a plaque! Possibly a small one.' });
+  const met = RARES.filter(x => (data?.album?.[x.id] | 0) > 0);
+  if (alb >= 2) {
+    const sub = alb >= 10 ? 'Album nearly full, says nobody in particular.' : alb >= 6 ? 'Lamplighter Lou has started a scrapbook.' : 'Lamplighter Lou is keeping a list. A short one.';
+    const seen = met[r.int(Math.max(1, met.length))];
+    add({ head: `${alb} RARE FOLK SPOTTED IN TOWN`, sub, who: 'Lamplighter Lou', text: seen ? `I saw ${seen.name} at the bakery. Twice.` : 'I keep seeing someone in a funny hat. Twice.' });
+  }
+  if ((data?.pip?.caught | 0) > 0) add({ head: data.pip.caught === 1 ? 'MISCHIEF KID PIP CAUGHT AT LAST' : `PIP CAUGHT ${data.pip.caught} TIMES – STILL GRINNING`, sub: 'He swapped the bakery sign with the barber’s. Again.', who: 'Baker Bun', text: 'Someone keeps swapping my buns for rolls.' }, local(data.pip.last?.levelId));
+  if ((data?.bestWinStreak | 0) >= 3) add({ head: `${data.bestWinStreak} WINS IN A ROW`, sub: 'Town considers naming a bench after you.', who: 'Mayor Puff', text: 'A bench! With a plaque! Possibly a small one.' });
   const built = townState(data).built;
-  if (built.length) { const p = PROJECT_BY_ID[built.at(-1)]; cands.push({ head: `${p.name.toUpperCase()} OPENS`, sub: `${p.by} cuts the ribbon with a very big pair of scissors.`, who: p.by, text: 'Best thing I ever built. Until the next one.' }); }
-  cands.push({ head: `${fmtN(data?.totalRescued | 0)} RESCUED SO FAR`, sub: 'The town is getting crowded – in a good way.', who: 'Tilly the Builder', text: 'More houses! I need more houses!' });
-  // tre ulike, de første «sterke» først, litt variert per utgave
-  const strong = cands.slice(0, -1), picks = [];
-  while (strong.length && picks.length < 3) picks.push(strong.splice(r.int(Math.min(strong.length, 4)), 1)[0]);
-  if (picks.length < 3) picks.push(cands.at(-1));
+  const proj = chap != null ? PROJECTS.find(p => p.chapter === chap) : null;
+  if (proj) add(built.includes(proj.id)
+    ? { head: `${proj.name.toUpperCase()} OPENS`, sub: `${proj.by} cuts the ribbon with a very big pair of scissors.`, who: proj.by, text: 'Best thing I ever built. Until the next one.' }
+    : { head: `PLANS FOR THE ${proj.name.toUpperCase()} UNVEILED`, sub: `${proj.by} has drawn it on a napkin. Twice.`, who: proj.by, text: 'All I need now is helpers. Lots of helpers.' }, true);
+  else if (built.length && tour) { const p = PROJECT_BY_ID[built[(ed * 7) % built.length]]; add({ head: `TOUR POSTCARD ARRIVES AT THE ${p.name.toUpperCase()}`, sub: '“Wish you were here,” it says. They are.', who: p.by, text: 'I pinned it up next to the others.' }); }
+  const tail = { head: `${fmtN(data?.totalRescued | 0)} RESCUED SO FAR`, sub: 'The town is getting crowded – in a good way.', who: 'Tilly the Builder', text: 'More houses! I need more houses!' };
+  // først lokale saker (tilfeldig rekkefølge), så globale i en rekkefølge som roterer med utgaven (ingen kopier av forrige)
+  const loc = cands.filter(c => c.loc), glob = cands.filter(c => !c.loc), picks = [];
+  while (loc.length && picks.length < 2) picks.push(loc.splice(r.int(loc.length), 1)[0]);
+  for (let j = 0; j < glob.length && picks.length < 3; j++) picks.push(glob[(ed * 2 + j) % glob.length]);
+  for (const c of loc) if (picks.length < 3) picks.push(c);
+  if (picks.length < 3) picks.push(tail);
   while (picks.length < 3) picks.push({ head: 'QUIET WEEK IN TOWN', sub: 'Baker Bun reports no missing cream puffs. Suspicious.', who: 'Baker Bun', text: 'Nothing to see here. *chews*' });
-  const tour = /^tour-(\d+)$/.exec(String(key));
   return { title: 'The Town Gazette', issue: tour ? `Tour special · stop ${tour[1]}` : `Chapter ${key} edition`,
     headlines: picks.slice(0, 3).map(x => ({ head: x.head, sub: x.sub, quote: { who: x.who, text: x.text } })) };
 }
+
+// ================================================================ pass 7
+// ---- spillerens bursdag (idé #27): bare måned og dag, lagres bare lokalt. setPlayerBirthday(data, null) fjerner den.
+const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function cleanBirthday(v) {
+  if (!isObj(v)) return null;
+  const month = num(v.month) | 0, day = num(v.day) | 0;
+  return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN[month - 1] ? { month, day } : null;
+}
+// -> true når lagret (eller fjernet med null), false ved ugyldig dato
+export function setPlayerBirthday(data, md) {
+  if (md == null) { data.playerBirthday = null; return true; }
+  const b = cleanBirthday(md); if (!b) return false;
+  data.playerBirthday = b; return true;
+}
+// Er det spillerens bursdag på `date` (Date eller 'YYYY-MM-DD', lokal tid)? 29. februar feires 28. februar i vanlige år.
+export function isPlayerBirthday(data, date = new Date()) {
+  const b = cleanBirthday(data?.playerBirthday); if (!b) return false;
+  let y, m, d;
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) [y, m, d] = date.split('-').map(Number);
+  else { const dt = date instanceof Date ? date : new Date(); y = dt.getFullYear(); m = dt.getMonth() + 1; d = dt.getDate(); }
+  if (b.month === m && b.day === d) return true;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return b.month === 2 && b.day === 29 && !leap && m === 2 && d === 28;
+}
+
+// ---- Pip the Mischief Kid fanget (engine-hendelse 'pipCaught'): han flytter til byen. -> {count, first, line}
+export const PIP_LINES = ['Pip moved into the bakery attic. Baker Bun is counting the buns.', 'Pip swapped every left shoe in town with a right one.',
+  'Pip says he was “just testing the board”. Nobody believes him.', 'Pip painted a moustache on the Mayor’s portrait. A good one, to be fair.',
+  'Pip rang the fountain bell at 3 am. For science.', 'Pip promised to behave. He had his fingers crossed.', 'Pip is teaching the ducks to swap places.'];
+export function recordPipCaught(data, { levelId = null, levelName = '' } = {}) {
+  const P = isObj(data.pip) ? data.pip : (data.pip = { caught: 0 });
+  P.caught = (P.caught | 0) + 1;
+  P.last = { levelId: levelId ?? null, levelName: String(levelName || '').slice(0, 60), date: todayStr() };
+  return { count: P.caught, first: P.caught === 1, line: PIP_LINES[(P.caught - 1) % PIP_LINES.length] };
+}
+export const pipCaughtCount = data => (isObj(data?.pip) ? data.pip.caught | 0 : 0);
+
+// ---- lucky boards sett (engine state.lucky.id). -> {count (av denne), total, first}
+export const LUCKY_IDS = ['rainbow', 'sleepover', 'bakery'];
+export function recordLucky(data, id) {
+  if (!LUCKY_IDS.includes(id)) return { count: 0, total: luckyTotal(data), first: false };
+  const L = isObj(data.lucky) ? data.lucky : (data.lucky = {});
+  L[id] = (L[id] | 0) + 1;
+  return { count: L[id], total: luckyTotal(data), first: L[id] === 1 };
+}
+export const luckyTotal = data => Object.values(isObj(data?.lucky) ? data.lucky : {}).reduce((a, b) => a + (b | 0), 0);

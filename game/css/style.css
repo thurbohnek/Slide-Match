@@ -1668,3 +1668,297 @@ details.chapter.full[open]>.levels{padding:0 14px 14px}
 /* pass6 C2 (C1 request): softer snow cap in dark mode */
 :root[data-theme=dark]{--snowcap:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 22' preserveAspectRatio='none'%3E%3Cpath d='M0 22 L0 10 Q7 -1 14 7 Q22 2 30 10 Q39 -2 48 6 Q57 3 66 11 Q75 -1 84 7 Q94 2 104 10 Q113 -2 122 6 Q131 2 140 10 Q149 -1 158 7 Q167 3 176 11 Q188 0 200 8 L200 22 Z' fill='%23dfe8f5' fill-opacity='.85'/%3E%3C/svg%3E")}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--snowcap:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 22' preserveAspectRatio='none'%3E%3Cpath d='M0 22 L0 10 Q7 -1 14 7 Q22 2 30 10 Q39 -2 48 6 Q57 3 66 11 Q75 -1 84 7 Q94 2 104 10 Q113 -2 122 6 Q131 2 140 10 Q149 -1 158 7 Q167 3 176 11 Q188 0 200 8 L200 22 Z' fill='%23dfe8f5' fill-opacity='.85'/%3E%3C/svg%3E")}}
+/* === pass7 C2 === */
+/* townsfolk faces: the hats need the full circle */
+.who-ico{background:light-dark(#ffe9d6,#3f2a3a)}
+/* Town talk looks tappable: faces, teaser, chevron */
+.town-talk summary{flex-direction:row;align-items:center;gap:10px;min-height:56px}
+.town-talk .tk-faces{display:flex;flex:none}
+.town-talk .tk-faces .who-ico{width:30px;height:30px;margin-left:-10px;box-shadow:0 0 0 2px var(--panel)}
+.town-talk .tk-faces .who-ico:first-child{margin-left:0}
+.town-talk .tk-sum{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.town-talk .tk-sum small{opacity:.75;font-size:.82rem;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.town-talk .tk-chev{flex:none;font-size:26px;line-height:1;color:var(--acc);transition:transform .2s var(--ease);font-weight:800}
+.town-talk[open] .tk-chev{transform:rotate(90deg)}
+.town-talk li{display:flex;gap:8px;align-items:flex-start}
+.town-talk li .who-ico{width:32px;height:32px}
+@media (max-width:380px){.town-talk .tk-faces .who-ico:nth-child(n+4){display:none}}
+/* === pass7 C1 === */
+/* sheets never taller than the screen (pause, settings, extra round, buddy …): the card scrolls, the main button stays reachable */
+.sheet-card{max-height:calc(100dvh - 8px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+@media (min-width:640px){.sheet-card{max-height:calc(100dvh - 16px)}}
+@media (orientation:landscape) and (max-height:600px){
+  .sheet-card{gap:8px;padding-top:12px}
+  .sheet-card h3{font-size:19px;margin-bottom:0}
+  .sheet-card .btn{min-height:44px}
+  .home-sheet .sheet-card>.btn.go:last-child,.menu-sheet .sheet-card>.btn.go:first-of-type{position:sticky;z-index:2}
+  .home-sheet .sheet-card>.btn.go:last-child{bottom:0;box-shadow:0 3px 0 #b8741a,0 -10px 14px 2px var(--panel)}
+  .menu-sheet .sheet-card>.btn.go:first-of-type{top:0;box-shadow:0 3px 0 #b8741a,0 10px 14px 2px var(--panel)}
+}
+/* town tally: the count sits under the figure on its own little pill, never over the body */
+.town-tally li:not(.tt-tot){display:flex;flex-direction:column;align-items:center;gap:2px}
+.town-tally li:not(.tt-tot) svg{width:24px;height:24px;overflow:hidden;border-radius:50%;background:light-dark(#fff,#1d1622);box-shadow:0 0 0 2px var(--c,#ccc)}
+.town-tally li:not(.tt-tot) b{font-size:12px;line-height:1.15;padding:0 5px;border-radius:99px;background:var(--panel2);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (max-width:380px){.town-tally li:not(.tt-tot) svg{width:22px;height:22px}.town-tally li:not(.tt-tot) b{font-size:11px;padding:0 3px}}
+/* festival banner above the hint pill; the pill steps aside while a banner shows */
+.town-banner{z-index:5;display:grid;justify-items:center;text-align:center;max-width:calc(100% - 24px)}
+.town-wrap:has(.town-banner.on) .town-tip{opacity:0}
+.town-banner .ban-gift{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--acc-soft,#fff1d6);border:2px solid var(--acc);margin-bottom:2px;font-style:normal;transition:transform .3s var(--ease),opacity .3s}
+.town-banner .ban-gift svg{width:24px;height:24px}
+.town-banner .ban-gift.sent{opacity:0;transform:scale(.4)}
+/* walkers stay readable in front of the plot signs */
+.town .walkers.wf{isolation:isolate}
+.tf-bdays:not(:has(.bday-note)){display:none}
+.tf-newest:not(:has(.newest *)){display:none}
+.tf-newest .newest{margin-top:0}
+/* result: bigger celebrating trio (~90 px), «New best!» stamp, loss goal bars + the figure's line, max 5 wider tiles */
+.screen-result .result-figs{position:relative;display:grid;justify-items:center;width:100%}
+.screen-result .result-fig{height:112px;margin:-6px 0 -4px}
+@media (max-height:680px){.screen-result .result-fig{height:92px}}
+.result-score{position:relative}
+.score-stamp{position:absolute;left:100%;top:-10px;margin-left:-26px;white-space:nowrap;font-style:normal;font-weight:800;font-size:15px;line-height:1;
+  padding:5px 10px 6px;border-radius:10px;background:#ef476f;color:#fff;box-shadow:0 3px 0 #b8304f,0 6px 14px -6px #0008;transform:rotate(-12deg) scale(0);transform-origin:20% 60%;pointer-events:none}
+.score-stamp.on{animation:stampin .55s var(--spring) both}
+@keyframes stampin{0%{transform:rotate(-30deg) scale(2.2);opacity:0}45%{transform:rotate(-8deg) scale(.92);opacity:1}70%{transform:rotate(-13deg) scale(1.25)}100%{transform:rotate(-12deg) scale(1)}}
+.result-score.stamped b{animation:bump .45s var(--spring)}
+@media (max-width:380px){.score-stamp{font-size:13.5px;margin-left:-30px;top:-12px}}
+.fig-say{position:relative;margin:2px auto 0;max-width:30ch;padding:6px 14px 7px;border-radius:16px;background:var(--panel2);border:2px solid var(--line);
+  font-weight:800;font-size:16px;line-height:1.25;opacity:0;transform:translateY(-4px) scale(.85);transition:opacity .25s,transform .4s var(--spring)}
+.fig-say::before{content:"";position:absolute;left:50%;top:-9px;width:14px;height:14px;margin-left:-7px;background:inherit;border:inherit;border-right:0;border-bottom:0;
+  transform:rotate(45deg);border-radius:3px 0 0 0}
+.fig-say.on{opacity:1;transform:none}
+.lose-goals{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;width:100%}
+.lg{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.lg .gi{width:26px;height:26px;flex:none}
+.lg-bar{position:relative;width:72px;height:10px;border-radius:9px;background:var(--line);overflow:hidden}
+.lg-bar i{position:absolute;inset:0;background:var(--acc);border-radius:inherit;transform-origin:0 50%;transform:scaleX(0);transition:transform .9s var(--ease)}
+.lg-bar em{position:absolute;top:0;bottom:0;right:0;left:calc(var(--k) * 100%);opacity:0}
+.lose-goals.on .lg-bar i{transform:scaleX(var(--k))}
+.lose-goals.on .lg:not(.done) .lg-bar em{opacity:1;background:#ef476f;animation:lgpulse 1.2s .9s ease-in-out infinite both}
+@keyframes lgpulse{0%,100%{opacity:.25}50%{opacity:.85}}
+.lg b{font-size:16px;line-height:1}
+.lg b small{color:var(--mut);font-size:13px;font-weight:700}
+.lg.done .lg-bar i{background:var(--ok)}
+@media (prefers-reduced-motion:reduce){.score-stamp.on{animation:none;transform:rotate(-12deg)}.lose-goals.on .lg-bar em{animation:none;opacity:.6}.fig-say{transition:none}}
+.screen-result .rw-tile{width:58px}
+.screen-result .rw-lab{max-width:56px;letter-spacing:-.01em}
+.screen-result .rw-row{gap:12px 7px}
+@media (max-width:370px){.screen-result .rw-tile{width:55px}.screen-result .rw-lab{max-width:53px}.screen-result .rw-row{gap:12px 5px}}
+.rw-stack{display:flex;align-items:center}
+.rw-stack i{display:grid;place-items:center;width:20px;height:26px;margin-left:-5px}
+.rw-stack i:first-child{margin-left:0}
+.rw-ico .rw-stack svg,.rw-ico .rw-stack .rw-fig{width:21px;height:21px}
+.rw-ico .rw-stack svg.rw-pair{width:26px;height:18px}
+.cap-list{display:flex;flex-wrap:wrap;justify-content:center;gap:3px 6px}
+.cap-list span{background:var(--panel2);border-radius:99px;padding:1px 9px;font-size:13.5px;font-weight:700}
+/* perf: the "current" pulses no longer animate box-shadow (repaint every frame) – a ring pseudo-element scales/fades instead */
+.jd.cur,.rg-dot.cur{animation:none}
+.lvl.current .lvl-num{animation:none;position:relative}
+.jd.cur::before,.rg-dot.cur::before,.lvl.current .lvl-num::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid #f4a72c;pointer-events:none;
+  animation:curring 2s ease-out infinite;will-change:transform,opacity}
+.lvl.current .lvl-num::after{inset:-2px;animation-duration:1.8s}
+@keyframes curring{0%{transform:scale(.92);opacity:.85}70%,100%{transform:scale(1.42);opacity:0}}
+.screen-home.home-rest .jd.cur::before,.screen-home.home-rest .rg-dot.cur::before{animation-play-state:paused;opacity:0}
+@media (prefers-reduced-motion:reduce){.jd.cur::before,.rg-dot.cur::before,.lvl.current .lvl-num::after{animation:none;opacity:0}}
+/* Tour stop checks look like the chapter checks: round, orange with a white tick */
+.rg-dot{position:relative;border-radius:50%;width:26px;height:26px;justify-self:center}
+.rg-dot.done{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);box-shadow:inset 0 -2px 0 #0002}
+.rg-dot.cur{border:3px solid var(--acc)}
+.rg-dot.cur::before{border-color:var(--acc)}
+.rg-dot.fest{border-style:dashed;border-color:#f4a72c}
+.rg-dot.fest.got .souv-ico,.rg-dot.fest.done .souv-ico{filter:none;opacity:1}
+/* home rest (4.5 s without touch): every decorative CSS animation on home holds still; the figures live on (JS) */
+.screen-home.home-rest *,.screen-home.home-rest *::before,.screen-home.home-rest *::after{animation-play-state:paused!important}
+.screen-home .hero,.screen-home .journey,.screen-home .menu-grid{contain:layout paint}
+/* home at 360: one-line subtitle, the wardrobe tile shows the face, "★ 70" stays together, finished bars go away */
+.play-btn .play-txt small{display:block;white-space:nowrap;text-overflow:ellipsis;-webkit-line-clamp:unset}
+.ti-hood svg{margin-top:12px;width:44px;height:44px}
+.tile-sub .nw{white-space:nowrap;display:inline-flex;align-items:center;gap:2px}
+.tile-btn .mini-bar.full{visibility:hidden}
+/* «Bring a buddy» as one compact row in the sticky button bar (intro + after a loss) */
+.actionbar.has-buddy{flex-wrap:wrap;row-gap:8px}
+.actionbar.has-buddy .bd-bar{flex:1 1 100%}
+.bd-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  padding:5px 6px 5px 10px;box-shadow:0 2px 0 light-dark(#e2d6c8,#120c16)}
+.bd-q{display:grid;line-height:1.15;margin:0;min-width:0}
+.bd-q b{font-size:15px}
+.bd-q small{color:var(--mut);font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bd-q .bd-cost{color:var(--ink)}
+.bd-ico{display:inline-flex;vertical-align:-3px;margin-right:2px}
+.bd-ico svg{width:15px;height:15px;color:var(--acc-text)}
+.bd-bar .bd-opts{display:flex;gap:5px}
+.bd-bar .bd-opt{display:grid;justify-items:center;align-content:center;gap:0;width:62px;min-height:50px;padding:2px 2px 3px;border-radius:11px;font-size:11.5px;line-height:1.05;box-shadow:none}
+.bd-bar .bd-opt svg{width:26px;height:30px}
+.bd-bar .bd-opt span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:370px){.bd-bar{gap:6px;padding-left:8px}.bd-bar .bd-opt{width:56px;font-size:11px}.bd-q b{font-size:14px}.bd-q small{font-size:12px}.bd-bar .bd-opts{gap:4px}}
+.result-actions.has-buddy{flex-wrap:wrap}
+.result-actions.has-buddy .btn{flex:1 1 0}
+.bd-bar .bd-opt[aria-pressed=true]{box-shadow:0 0 0 2px var(--acc);background:var(--acc-soft);border-color:var(--acc)}
+.screen-result .rw-row{flex-wrap:nowrap;width:100%}
+.screen-result .rw{flex:0 1 58px;min-width:0}
+.screen-result .rw-tile{width:100%}
+.screen-result .rw-lab{max-width:100%}
+.score-stamp{margin-left:-12px;top:-16px}
+.result-card.lost .result-stars .star{width:46px;height:46px}
+.result-card.lost .result-stars .star:nth-child(2){width:56px;height:56px;margin-bottom:6px}
+.bd-bar{grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+.bd-bar .bd-opts{min-width:0}
+.bd-bar .bd-opt{flex:1 1 62px;width:auto;min-width:0;max-width:66px}
+@media (max-width:370px){.bd-bar .bd-opt{font-size:10.5px;letter-spacing:-.02em}}
+/* landscape phones: intro in two columns (demo left, text right), Play + buddy side by side */
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-intro{max-width:min(980px,100%)}
+  .screen-intro .intro-card{grid-template-columns:minmax(0,.95fr) minmax(0,1.1fr);column-gap:18px;grid-auto-flow:row dense;align-items:start}
+  .screen-intro .intro-card>*{grid-column:2}
+  .screen-intro .intro-card>.demo{grid-column:1;grid-row:1/span 5;position:sticky;top:10px;align-self:start;max-height:calc(100dvh - 130px)}
+  .screen-intro .actionbar{padding-top:10px}
+  .screen-intro .actionbar.has-buddy{flex-wrap:nowrap;align-items:stretch}
+  .screen-intro .actionbar.has-buddy .bd-bar{flex:1 1 58%}
+  .screen-intro .actionbar.has-buddy .btn.big{flex:1 1 42%;min-height:0}
+  .screen-intro .actionbar .btn.big{min-height:50px}
+  .result-actions.has-buddy{flex-wrap:nowrap}
+  .result-actions.has-buddy .bd-bar{flex:2 1 50%}
+}
+/* game HUD: «Done – run round» never wraps (short «Done ▶» when narrow); landscape title on 2 lines instead of «Level 21» + «The Wareho…» */
+.run-wrap{container-type:inline-size}
+.run-s{display:none}
+@container (max-width:168px){.run-l{display:none}.run-s{display:inline}}
+[data-act=run]{white-space:nowrap}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-game .hud-title small{display:none}
+  .screen-game .hud-title b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;font-size:14.5px;line-height:1.08;overflow:hidden;overflow-wrap:anywhere}
+}
+/* town rest (6 s without touch): decoration animations hold still; walkers (JS) keep strolling */
+.screen-town.town-rest .town *,.screen-town.town-rest .town *::before{animation-play-state:paused!important}
+/* bulbs fade (opacity) instead of animating fill */
+:is(.town,.tmini) .bulb{animation-name:bulbo}
+@keyframes bulbo{from{opacity:1}to{opacity:.55}}
+.town-pan{contain:layout paint}
+/* birthday party in town */
+.party-deco .flag{animation:none!important}
+.party-deco .pl-glow{animation:plglow 1.6s ease-in-out infinite alternate;animation-delay:calc(var(--i) * -.3s)}
+@keyframes plglow{from{opacity:1}to{opacity:.5}}
+.party-ribbon{position:absolute;left:8px;right:8px;top:8px;z-index:6;display:flex;gap:10px;align-items:center;padding:6px 12px 6px 6px;border-radius:16px;
+  background:var(--panel);border:2px solid #ef476f;box-shadow:0 6px 18px -8px #0008;transform:translateY(-14px) scale(.94);opacity:0;transition:transform .45s var(--spring),opacity .3s;cursor:pointer}
+.party-ribbon.on{transform:none;opacity:1}
+.party-ribbon .pr-me{width:64px;height:78px;flex:none;margin:-14px 0 -6px}
+.party-ribbon .pr-txt{display:grid;gap:1px;min-width:0}
+.party-ribbon .pr-txt b{font-size:19px;color:#ef476f}
+.party-ribbon .pr-txt small{font-size:13px;color:var(--mut);font-weight:700}
+.party-ribbon .pr-rollo{display:flex;gap:6px;align-items:center;margin:4px 0 0;font-size:13px;line-height:1.25}
+.party-ribbon .pr-rollo .who-ico{width:28px;height:28px}
+.party-ribbon.small{right:auto;padding-right:14px}
+.party-ribbon.small .pr-me{width:40px;height:48px;margin:-8px 0 -4px}
+.party-ribbon.small .pr-txt small,.party-ribbon.small .pr-rollo{display:none}
+.party-ribbon.small .pr-txt b{font-size:15px}
+.town-wrap:has(.party-ribbon) .town-banner{top:64px}
+@media (prefers-reduced-motion:reduce){.party-ribbon{transition:none}.party-deco .pl-glow{animation:none}}
+.town .ghost-sign.sel .tsign rect{fill:#fde7c2;stroke:#f4a72c}
+.tk-sum .sub-h{margin:0}
+@media (min-width:340px){.tf-newest .newest-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* intro: twist of the stop, new things (Postman, Pip); HUD: lucky board tag */
+.twist-line.stop-twist{margin-top:0;background:light-dark(#e8f4ff,#1d2a3a);border:1px solid light-dark(#b9dbf7,#34506e);border-radius:12px;padding:6px 12px;color:var(--ink);font-size:15px}
+.twist-line.stop-twist svg{color:#3f8fc4;width:22px;height:22px}
+.new-thing{display:flex;align-items:center;gap:10px;margin:0;background:light-dark(#fff4d6,#3a3018);border:1px solid light-dark(#f2cf72,#6b5622);border-radius:12px;padding:7px 12px 7px 8px;font-size:15px;line-height:1.3}
+.new-thing .gi{width:34px;height:34px;flex:none}
+.lucky-tag{display:inline-flex;align-items:center;gap:3px;color:#1d8a55!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .lucky-tag{color:#4fd69a!important}}
+:root[data-theme=dark] .lucky-tag{color:#4fd69a!important}
+.lucky-tag .clover{width:14px;height:14px;flex:none}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){.screen-game .hud-title small.lucky-tag{display:inline-flex}}
+/* settings: your birthday (month + day, optional, local only) */
+.bday-set{display:grid;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:10px 12px}
+.bs-t{display:flex;gap:10px;align-items:center;margin:0;line-height:1.25}
+.bs-t .party-ico{width:28px;height:28px;flex:none}
+.bs-t span{display:grid}
+.bs-t small{color:var(--mut);font-size:13px;font-weight:600}
+.bs-row{display:flex;gap:8px;align-items:center}
+.bs-sel{flex:1 1 0;min-width:0;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-weight:700;font-size:16px;padding:0 10px}
+.bs-sel[data-bs=month]{flex-grow:1.6}
+.bs-sel:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.bs-clear{flex:none;min-height:44px}
+.bs-note{margin:0;min-height:1.2em;font-size:13.5px;font-weight:700;color:var(--acc-text)}
+.bs-note:empty{display:none}
+.ri-party{background:linear-gradient(#ff9ab8,#ef476f)}.ri-party svg{width:26px;height:26px}
+/* Gazette: the game's rounded font for reading; the serif is kept for the masthead only; halftone photo box */
+.gz-sheet .sheet-card.gz{font-family:inherit}
+.gz-mast h3{font-family:Georgia,"Times New Roman",serif;font-weight:700;letter-spacing:.01em}
+.gz p{font-size:14.5px;line-height:1.35}
+.gz blockquote{font-style:normal}
+.gz blockquote span{font-weight:600}
+.gz-fig{background:radial-gradient(circle,light-dark(#0000001a,#ffffff1f) 1px,transparent 1.4px) 0 0/5px 5px,light-dark(#efe6d2,#3a3040);border-radius:8px}
+/* hint banner: multi-slide plan counter, «eager last ones» hop mark */
+.hint-txt:has(.hp-steps,.hp-hop){display:flex;align-items:center;gap:8px}
+.hp-steps{display:flex;gap:3px;flex:none}
+.hp-steps i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--acc)}
+.hp-steps i.now{background:var(--acc)}
+.hp-hop{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--acc-soft);color:var(--acc-text);font-size:15px;font-weight:800;animation:hophop 1.1s ease-in-out infinite}
+@keyframes hophop{0%,60%,100%{transform:none}30%{transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.hp-hop{animation:none}}
+/* Tour screen: each coming stop's twist */
+.tj-stops{width:100%;text-align:left;margin-top:8px}
+.tj-stops summary{cursor:pointer;font-weight:800;font-size:14px;color:var(--mut);min-height:36px;display:flex;align-items:center}
+.tj-stops ol{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px}
+.tj-stops li{display:flex;gap:8px;align-items:center;padding:4px 8px;border-radius:10px;background:var(--panel2)}
+.tj-stops li.cur{outline:2px solid var(--acc)}
+.tj-stops .st-n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:12px;background:var(--panel);border:2px solid var(--rg,var(--acc))}
+.tj-stops li.fest .st-n{border-style:dashed;border-color:#f4a72c}
+.tj-stops .st-t{display:grid;line-height:1.2;min-width:0}
+.tj-stops .st-t b{font-size:14px}.tj-stops .st-t small{font-size:12px;color:var(--mut);font-weight:600}
+/* Combo Book: unknown combos compact, two per row */
+.cb-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cb-item.seen,.cb-item.new{grid-column:1/-1}
+.cb-item.unseen{flex-direction:column;align-items:center;text-align:center;padding:8px 6px}
+.cb-item.unseen .cb-recipe{transform:scale(.8);transform-origin:50% 50%;margin:-6px 0}
+.cb-item.unseen .cb-txt small{font-size:12px}
+.bday-set .bs-clear{flex:0 0 auto;width:auto;padding:0 14px}
+.cb-item.unseen{justify-items:center}
+/* pass7 C2 */ .cb-item.seen,.cb-item.new{order:-1}
+/* pass7 C2: map caption may wrap onto two lines under narrow nodes */ .lvl-par{white-space:normal;max-width:64px;margin-inline:auto;text-align:center;line-height:1.05;font-size:10.5px}
+.lvl-par .nw{white-space:nowrap}
+.bd-bar .bd-opt{flex:0 0 60px;max-width:none}
+@media (max-width:370px){.bd-bar .bd-opt{flex-basis:56px}}
+/* result: two halves (score | cast + rewards) – one column in portrait, side by side on landscape phones */
+.rc-a,.rc-b{display:contents}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-result{max-width:min(980px,100%)}
+  .screen-result .result-card{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:center;column-gap:16px;padding-top:12px}
+  .rc-a,.rc-b{display:grid;justify-items:center;gap:6px;align-content:center;min-width:0}
+  .screen-result .result-title{font-size:clamp(26px,5vw,36px)}
+  .screen-result .result-stars .star{width:50px;height:50px}.screen-result .result-stars .star:nth-child(2){width:62px;height:62px}
+  .screen-result .result-score b{font-size:clamp(36px,7vw,48px)}
+  .screen-result .result-fig{height:96px}
+}
+.bd-bar .bd-opt{flex-basis:64px;padding-inline:1px}
+.bd-bar .bd-opt span{font-size:11px;letter-spacing:-.025em}
+@media (max-width:370px){.bd-bar .bd-opt{flex-basis:58px}.bd-bar .bd-opt span{font-size:10.5px}}
+@media (orientation:landscape) and (max-height:600px) and (min-width:560px){
+  .screen-intro .intro-card>.demo{width:min(100%,calc((100dvh - 150px) * var(--demo-ar)));max-height:none;justify-self:center}
+}
+/* extra-round sheet: «One more round» with the booster as a small cost badge; the goal bar stays bright above the dim, missing goals pulse */
+.cont-sheet [data-c=yes]{gap:8px}
+.cont-cost{display:inline-flex;align-items:center;gap:2px;margin-left:4px;padding:1px 8px 1px 7px;border-radius:99px;background:#0002;font-style:normal;font-size:14px;font-weight:800}
+.cont-cost svg{width:16px;height:16px}
+.screen-game.cont-open>.goalbar{position:relative;z-index:41}
+.screen-game.cont-open>.goalbar .goal:not(.done){animation:contgoal 1.3s ease-in-out infinite;border-color:#ef476f}
+@keyframes contgoal{0%,100%{box-shadow:0 0 0 0 #ef476f00}50%{box-shadow:0 0 0 4px #ef476f66}}
+@media (prefers-reduced-motion:reduce){.screen-game.cont-open>.goalbar .goal:not(.done){animation:none}}
+.rw-ico .who-ico{width:32px;height:32px}
+.rw-ico svg.rw-clover{width:28px;height:28px}
+/* Byfoto: alle reddede på ett bilde */
+.ri-photo{background:linear-gradient(#bfe9ff,#6cc4f5);color:var(--ink)}
+.photo-card{width:min(100%,520px)}
+.photo-sub{text-align:center;font-weight:700;margin:0 0 10px;min-height:1.3em}
+.photo-frame{position:relative;border-radius:14px;overflow:hidden;background:#d9f2ff;border:5px solid #fff;box-shadow:0 4px 16px #0003;max-height:min(62dvh,560px);overflow-y:auto;overscroll-behavior:contain}
+.photo-frame.tall{overflow-y:auto}
+.photo-cv{display:block}
+.photo-cheese{position:sticky;bottom:12px;margin:0;text-align:center;font-weight:900;font-size:26px;color:#3a2340;text-shadow:0 2px 0 #fff,0 0 10px #fff;pointer-events:none;animation:photo-pop .35s var(--ease) both}
+.photo-cheese[hidden]{display:none}
+.photo-cheese{position:absolute;left:0;right:0;top:40%}
+.photo-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.photo-frame.flash .photo-flash{animation:photo-flash .7s ease-out}
+.photo-cap{text-align:center;font-size:14px;margin:10px 0 12px;min-height:1.2em}
+.photo-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@keyframes photo-flash{0%{opacity:.95}100%{opacity:0}}
+@keyframes photo-pop{0%{transform:scale(.6);opacity:0}100%{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.photo-frame.flash .photo-flash,.photo-cheese{animation:none}}

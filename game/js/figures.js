@@ -125,11 +125,12 @@ const ring=(H)=>`<circle cx="${f1(H[0])}" cy="${f1(H[1]+6.4)}" r="6.4" fill="non
 const liftBadge=(x,y)=>`<g transform="translate(${f1(x)},${f1(y)})"><circle r="7.6" fill="${HONEY}" stroke="#2a1700" stroke-opacity=".35" stroke-width="1.2"/><path d="M0,4.6V-4M-3.8,-.4L0,-4.4L3.8,-.4" stroke="#2a1700" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 // spesialmerke (pass 5): alle fire spesialene har et tydelig merke i hjørnet – farge og symbol sier hva de rydder
 // Lifter ↕ (kolonnen), Acrobat ↔ (raden), Conductor ★ (hele fargen), Circus ✸ (rundt seg)
-const SP_COL={bearer:HONEY,acrobat:'#ff6fae',conductor:'#a77bff',circus:'#3fc4e8'};
+const SP_COL={bearer:HONEY,acrobat:'#ff6fae',conductor:'#a77bff',circus:'#3fc4e8',postman:'#e2412f'};
 const spBadge=(kind,x,y)=>{const c=SP_COL[kind];if(!c)return '';const st='stroke="#2a1700" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"';
   const sym=kind==='bearer'?`<path d="M0,-5.6V5.6M-3.4,-2.6L0,-6L3.4,-2.6M-3.4,2.6L0,6L3.4,2.6" ${st}/>`
     :kind==='acrobat'?`<path d="M-5.6,0H5.6M-2.6,-3.4L-6,0L-2.6,3.4M2.6,-3.4L6,0L2.6,3.4" ${st}/>`
     :kind==='conductor'?star(0,.4,5.4,'#2a1700')
+    :kind==='postman'?`<rect x="-5.4" y="-3.8" width="10.8" height="7.6" rx="1.2" fill="#fffaf0" stroke="#2a1700" stroke-width="1.6"/><path d="M-4.8,-3.2L0,.8L4.8,-3.2" stroke="#2a1700" stroke-width="1.6" fill="none" stroke-linejoin="round"/>`
     :`<circle r="2" fill="#2a1700"/><path d="M0,-6.2V-3.8M0,6.2V3.8M-6.2,0H-3.8M6.2,0H3.8M-4.4,-4.4L-2.7,-2.7M4.4,4.4L2.7,2.7M-4.4,4.4L-2.7,2.7M4.4,-4.4L2.7,-2.7" stroke="#2a1700" stroke-width="2" stroke-linecap="round"/>`;
   return `<g transform="translate(${f1(x)},${f1(y)})"><circle r="9.6" fill="#2a1d2e" opacity=".35" cy="1.2"/><circle r="9.2" fill="${c}" stroke="#fffaf0" stroke-width="1.6"/>${sym}</g>`};
 // ── tilbehør for vakt (tile.guard), reisende (tile.home) og paraply (tile.umbrella) ──
@@ -213,6 +214,36 @@ function rareGuess(x){
 // registrer levels.RARES ({id, look}) så tile.rare = id finner riktig utseende
 export function setRares(list){for(const r of list||[])if(r&&r.id!=null)rareReg.set(String(r.id),RARE_LOOKS.includes(r.look)?r.look:rareGuess(r.look||r.id))}
 export function rareKey(x){if(x==null||x===false||x==='')return null;const s=String(x);if(RARE_LOOKS.includes(s))return s;if(rareReg.has(s))return rareReg.get(s);return rareGuess(s)}
+// ── pass 7: Postbudet (kind 'postman'): rød skyggelue med konvoluttmerke og en veske på hofta ──
+const POST='#e2412f',POSTD='#a52a1d',POSTV='#24305e',BAG='#c98b4b',BAGD='#8a5a2b';
+const envelope=(x,y,w=8.4)=>{const h=w*.66;return `<rect x="${f1(x-w/2)}" y="${f1(y-h/2)}" width="${f1(w)}" height="${f1(h)}" rx="1" fill="#fffaf0" stroke="${POSTV}" stroke-width=".8"/><path d="M${f1(x-w/2+.4)},${f1(y-h/2+.4)}L${f1(x)},${f1(y+h*.08)}L${f1(x+w/2-.4)},${f1(y-h/2+.4)}" stroke="${POST}" stroke-width="1" fill="none" stroke-linejoin="round"/>`};
+const postCapFront=(hx,hy)=>`<path d="M${f1(hx-17.6)},${f1(hy-5)}Q${f1(hx-18.6)},${f1(hy-23)} ${f1(hx)},${f1(hy-23.4)}Q${f1(hx+18.6)},${f1(hy-23)} ${f1(hx+17.6)},${f1(hy-5)}Z" fill="${POST}"/><path d="M${f1(hx+6)},${f1(hy-21.6)}Q${f1(hx+16.6)},${f1(hy-19)} ${f1(hx+17.4)},${f1(hy-6)}" stroke="${POSTD}" stroke-width="3.4" fill="none" opacity=".55"/><path d="M${f1(hx-12)},${f1(hy-18)}q5,-3.6 11,-3.8" stroke="#fff" stroke-opacity=".32" stroke-width="2" fill="none" stroke-linecap="round"/><rect x="${f1(hx-18.6)}" y="${f1(hy-10)}" width="37.2" height="5.6" rx="2.6" fill="${POSTV}"/><path d="M${f1(hx-17)},${f1(hy-7.2)}h34" stroke="#fff3d6" stroke-width="1.1" stroke-dasharray="2.2 1.6" opacity=".8"/><path d="M${f1(hx-15)},${f1(hy-5.2)}Q${f1(hx)},${f1(hy+1.8)} ${f1(hx+15)},${f1(hy-5.2)}Q${f1(hx)},${f1(hy-2.2)} ${f1(hx-15)},${f1(hy-5.2)}Z" fill="#141a33"/>${envelope(hx,hy-15.6,9)}`;
+const postCapSide=hy=>`<path d="M31.4,${f1(hy-4.4)}Q30.8,${f1(hy-22.4)} 49,${f1(hy-23.2)}Q66.2,${f1(hy-22.4)} 66.6,${f1(hy-5.4)}Z" fill="${POST}"/><rect x="30.6" y="${f1(hy-10)}" width="36.8" height="5.6" rx="2.6" fill="${POSTV}"/><path d="M61.4,${f1(hy-5.8)}Q72.6,${f1(hy-6.8)} 77,${f1(hy-2.4)}Q69,${f1(hy-1)} 61,${f1(hy-3)}Z" fill="#141a33"/>${envelope(55,hy-15.4,8)}`;
+const satchelFront=by=>`<path d="M40.6,${f1(44+by)}L66.4,${f1(62+by)}" stroke="${BAGD}" stroke-width="3.6" stroke-linecap="round"/><path d="M40.6,${f1(44+by)}L66.4,${f1(62+by)}" stroke="${BAG}" stroke-width="2" stroke-linecap="round"/><rect x="60.4" y="${f1(60.4+by)}" width="14" height="11.4" rx="2.6" fill="${BAG}" stroke="${BAGD}" stroke-width="1.2"/>${envelope(65.4,60.6+by,7)}<path d="M60.4,${f1(62.6+by)}h14v2.6q-7,3.4 -14,0z" fill="${BAGD}"/><rect x="66" y="${f1(64.2+by)}" width="2.8" height="2.6" rx=".6" fill="${GOLD}"/>`;
+const satchelSide=by=>`<path d="M55.6,${f1(43.6+by)}L45,${f1(61+by)}" stroke="${BAGD}" stroke-width="3.4" stroke-linecap="round"/><rect x="36.6" y="${f1(60+by)}" width="13.6" height="11.6" rx="2.6" fill="${BAG}" stroke="${BAGD}" stroke-width="1.2"/>${envelope(42,60.4+by,6.6)}<path d="M36.6,${f1(62.2+by)}h13.6v2.6q-6.8,3.4 -13.6,0z" fill="${BAGD}"/><rect x="42.2" y="${f1(63.8+by)}" width="2.6" height="2.6" rx=".6" fill="${GOLD}"/>`;
+// ── pass 7: Pip skøyerknekten (tile.pip / look.pip): stripete strikkelue med dusk og et frekt flir ──
+const PIP_A='#ff8a2b',PIP_B='#2b2340';
+function pipCap(hx,hy,k=1){   // k: bredde (vending)
+  const cy=hy-4,R=18.2,y0=hy-23,y1=hy-5,n=5;let s='';
+  for(let i=0;i<n;i++){const ya=y0+(y1-y0)*i/n,yb=y0+(y1-y0)*(i+1)/n,wa=Math.sqrt(Math.max(0,R*R-(cy-ya)**2))*k,wb=Math.sqrt(Math.max(0,R*R-(cy-yb)**2))*k;
+    s+=`<path d="M${f1(hx-wa)},${f1(ya)}L${f1(hx+wa)},${f1(ya)}L${f1(hx+wb)},${f1(yb+.3)}L${f1(hx-wb)},${f1(yb+.3)}Z" fill="${i%2?PIP_B:PIP_A}"/>`}
+  const w=R*k;
+  return s+`<rect x="${f1(hx-w-.6)}" y="${f1(hy-7.4)}" width="${f1(2*w+1.2)}" height="5.8" rx="2.8" fill="${PIP_B}"/><path d="M${f1(hx-w+1.6)},${f1(hy-4.5)}h${f1(2*w-3.2)}" stroke="${PIP_A}" stroke-width="1.2" stroke-dasharray="1.6 1.8"/>`+
+    `<path d="M${f1(hx+4)},${f1(y0+1.2)}q7,-2.6 11.4,2.4" stroke="${PIP_B}" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="${f1(hx+15.8)}" cy="${f1(y0+4.6)}" r="4.2" fill="${PIP_A}"/><circle cx="${f1(hx+14.6)}" cy="${f1(y0+3.4)}" r="1.4" fill="#fff" opacity=".6"/>`;
+}
+// frekt: det ene øyenbrynet høyt, tunga ut i munnviken
+const pipFace=(hx,fy,side)=>side?`<path d="M57,${f1(fy-6.6)}q3,-2.4 6.6,-1" stroke="${INK}" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M62.6,${f1(fy+5.4)}q1.6,2.8 3.4,.6z" fill="#ff7a96"/>`
+  :`<path d="M${f1(hx+2.4)},${f1(fy-7.2)}q2.8,-2.4 5.8,-.8" stroke="${INK}" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M${f1(hx-7.4)},${f1(fy-5.4)}l4.6,.6" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/><path d="M${f1(hx+1.4)},${f1(fy+5.4)}q1.4,3.4 3.6,1z" fill="#ff7a96" stroke="${MOUTH}" stroke-width=".5"/>`;
+// pass 7: småting oppå figuren som overlegg (ov): Pip-merker (tile.pipHits), nattlue på sovende («Sleepover!»: look.pyj),
+// rundstykke på hodet til bakerens løfter (look.bun). hx/hy = hodets midtpunkt.
+function extraOv(tile,look,hx,hy,raw){
+  if(raw)return '';
+  let s='';
+  if(tile.pip&&tile.pipHits>0)for(let i=0;i<Math.min(2,tile.pipHits);i++)s+=`<g transform="translate(${f1(hx-13+i*7.4)} ${f1(hy+2-i*3)}) rotate(${-14+i*22})"><rect x="-3.6" y="-3.2" width="7.2" height="6.4" rx="1.4" fill="#fff6c2" stroke="#2a1d2e" stroke-width=".9"/>${star(0,0,2.4,GOLD)}</g>`;
+  if(look.pyj&&tile.sleep)s+=`<path d="M${f1(hx-16.4)},${f1(hy-9)}Q${f1(hx-12)},${f1(hy-24)} ${f1(hx+4)},${f1(hy-21)}Q${f1(hx+18)},${f1(hy-18)} ${f1(hx+25)},${f1(hy-4)}Q${f1(hx+12)},${f1(hy-14)} ${f1(hx+16.4)},${f1(hy-9)}Z" fill="#5b7fd6"/><path d="M${f1(hx-8)},${f1(hy-21)}l3,11M${f1(hx+3)},${f1(hy-21.4)}l1.4,11.4M${f1(hx+13)},${f1(hy-17)}l-1,7" stroke="#fff" stroke-opacity=".75" stroke-width="2.2" stroke-linecap="round"/><rect x="${f1(hx-17.4)}" y="${f1(hy-10.6)}" width="34.8" height="5" rx="2.5" fill="#eef3ff"/><circle cx="${f1(hx+25)}" cy="${f1(hy-3.4)}" r="3.4" fill="#fff6c2"/>`;
+  if(look.bun)s+=`<g transform="translate(${f1(hx)} ${f1(hy-20.6)})"><ellipse rx="10.4" ry="6.4" fill="#d9893a"/><ellipse cy="-1" rx="9.4" ry="5.2" fill="#f0b05a"/><path d="M-5,-3.6l2.4,4M0,-4.6l1,4.6M5,-3.6l-1.4,4" stroke="#b5651d" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="-4" cy="-3" rx="3" ry="1.3" fill="#fff" opacity=".45"/></g>`;
+  return s;
+}
 const OUTFIT_KEYS=[['bdcrown','crown'],['crown','kcrown'],['rainbow','rainbow'],['bowtie','bowtie'],['sailor','sailor'],['sunhat','sunhat'],['earmuff','muffs'],
   ['apple','apples'],['basket','apples'],['lantern','lantern'],['rope','rope'],['scarf','scarf'],['sneak','gold'],['shoe','gold'],['boot','gold'],['badge','badge'],['sungl','glasses'],['glass','glasses'],['shade','glasses'],
   ['party','party'],['hat','party'],['cape','cape'],['cloak','cape'],['star','badge'],['gold','gold']];
@@ -222,13 +253,13 @@ const RHAIR={grandpa:'#ebe7e0',flowerhat:'#d9d3cc',captain:'#f2efe9'};
 const dressCache=new Map();
 function dress(look,kind,guard){
   const rk=look.__bow?null:rareKey(look.rare),ids=outfitIds(look.outfit),cb=!!look.colorblind;
-  const key=`${rk||''}|${ids.join(',')}|${cb?1:0}|${kind||''}|${guard?1:0}|${look.__bow?1:0}`;
+  const key=`${rk||''}|${ids.join(',')}|${cb?1:0}|${kind||''}|${guard?1:0}|${look.__bow?1:0}|${look.pip?1:0}`;
   let D=dressCache.get(key);if(D)return D;
   D={r:rk,cb,bow:rk==='twins'||!!look.__bow};
   for(const id of ids){const s=String(id).toLowerCase();for(const [k,v] of OUTFIT_KEYS)if(s.includes(k)){D[v]=true;break}}
   if(D.rainbow)D.cape=true;
   D.back=!!(D.cape||D.rope);
-  if((rk&&HAT_RARES[rk])||kind==='bearer'||kind==='conductor'||guard||look.__bow)D.party=D.crown=D.kcrown=D.sailor=D.sunhat=D.muffs=false;
+  if((rk&&HAT_RARES[rk])||kind==='bearer'||kind==='conductor'||kind==='postman'||look.pip||guard||look.__bow)D.party=D.crown=D.kcrown=D.sailor=D.sunhat=D.muffs=false;
   if(D.crown)D.party=D.kcrown=D.sailor=D.sunhat=D.muffs=false;
   if(rk==='dj')D.muffs=false;
   if(D.r==='monocle'||D.r==='doctor')D.bowtie=false;
@@ -244,7 +275,7 @@ function dress(look,kind,guard){
   return D;
 }
 const dressPal=(p,D)=>D.r&&RHAIR[D.r]?{...p,hair:RHAIR[D.r]}:p;
-const lookKey=l=>l?`${l.hood||''}|${l.rare||''}|${outfitIds(l.outfit).join(',')}|${l.colorblind?1:0}|${l.winter?1:0}`:'';
+const lookKey=l=>l?`${l.hood||''}|${l.rare||''}|${outfitIds(l.outfit).join(',')}|${l.colorblind?1:0}|${l.winter?1:0}|${l.pip?1:0}${l.pyj?'y':''}${l.bun?'b':''}`:'';
 const SCARF=['#2d6cdf','#2d6cdf','#e94f4f','#e94f4f','#ffb703','#2d6cdf'];
 const SHOE_GOLD={fill:'#f6c935',dk:'#b8860b'};
 
@@ -498,6 +529,7 @@ function faceBits(hx,fy,o){
   else if(o.blink||face==='blink'||face==='yawn'||face==='ahh'){eL=shut(hx-4.2+lx);eR=shut(hx+4.2+lx)}
   else if(face==='content'||face==='wee'||face==='laugh'||face==='sing'){eL=glad(hx-4.2+lx*.5);eR=glad(hx+4.2+lx*.5)}
   else if(face==='squint'){eL=slit(ex[0]);eR=slit(ex[1])}
+  else if(face==='dizzy'){const sp=(x,k)=>`<path d="M${f1(x)},${f1(ey)}m-.7,0a.7,.7 0 0 ${k} 1.4,0a1.5,1.5 0 0 ${k} -2.8,0a2.2,2.2 0 0 ${k} 4.2,0a2.9,2.9 0 0 ${k} -5.4,0" stroke="${INK}" stroke-width="1.3" fill="none" stroke-linecap="round"/>`;eL=sp(ex[0],1);eR=sp(ex[1],0)}
   else if(face==='flat'){eL=openEye(ex[0])+lid(ex[0]);eR=openEye(ex[1])+lid(ex[1])}
   else if(face==='strain'||face==='squeeze'||face==='giggle'){const a=`stroke="${INK}" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
     eL=`<path d="M${f1(hx-6)},${f1(fy-3)}l3.2,1.8l-3.2,1.8" ${a}/>`;eR=`<path d="M${f1(hx+6)},${f1(fy-3)}l-3.2,1.8l3.2,1.8" ${a}/>`}
@@ -517,6 +549,7 @@ function faceBits(hx,fy,o){
     :face==='sing'?`<ellipse cx="${f1(hx+.4)}" cy="${f1(fy+4.8)}" rx="2.3" ry="${f1(1.3+1.5*(o.mouth??1))}" fill="${MOUTH}"/>`
     :face==='flat'?`<path d="M${f1(hx-3.2)},${f1(fy+4.8)}h6.4" stroke="${LINE}" stroke-width="1.7" stroke-linecap="round"/>`
     :face==='squint'?`<path d="M${f1(hx-3.2)},${f1(fy+5.3)}l6.4,-1.1" stroke="${LINE}" stroke-width="1.7" stroke-linecap="round"/>`
+    :face==='dizzy'?`<path d="M${f1(hx-3.8)},${f1(fy+4.6)}q1.3,1.2 2.5,0t2.5,0t2.5,0" stroke="${LINE}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`
     :face==='awk'?`<path d="M${f1(hx-3.8)},${f1(fy+4.8)}q1.3,-1.2 2.5,0t2.5,0t2.5,0" stroke="${LINE}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`
     :face==='open'?`<path d="M${f1(hx-3.6)},${f1(fy+3.6)}q3.6,5.5 7.2,0z" fill="${MOUTH}"/>`
     :face==='yawn'?`<ellipse cx="${f1(hx)}" cy="${f1(fy+5.2)}" rx="3.1" ry="${f1(3.6*(o.mouth??1))}" fill="${MOUTH}"/>`
@@ -586,6 +619,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
     if(hi_){heldPre=hi_.pre;heldPost=hi_.post}
   }
   if(acc&&acc.trav)bodyDeco+=packStraps(by);
+  if(kind==='postman')bodyDeco+=satchelFront(by);
   if(acc&&acc.guard)bodyDeco+=guardFront(by);
   if(acc&&acc.guard&&!(o.whistle>.5))bodyDeco+=whistleFront(hx,hy,fy,by,false);
   // hode (følger hx/by, kan vippes)
@@ -602,9 +636,9 @@ function drawFront(ci,o={},seed=0,look={},kind){
   <ellipse cx="${f1(hx)}" cy="${f1(fy+.6)}" rx="11" ry="10.6" fill="${skin}"/>
   <path d="M${f1(hx-10.5)},${f1(fy-4)}q4,-7 10.5,-6q6.5,-1 10.5,6q-5,-3.5 -10.5,-3q-5.5,-.5 -10.5,3z" fill="${hair}"/>
   <circle cx="${f1(hx-7)}" cy="${f1(fy+3.2)}" r="2.3" fill="#ff7a8a" opacity=".45"/><circle cx="${f1(hx+7)}" cy="${f1(fy+3.2)}" r="2.3" fill="#ff7a8a" opacity=".45"/>
-  ${faceFront(hx,fy,o)}${gum}${hoodCover}
+  ${faceFront(hx,fy,o)}${look.pip&&!o.face&&!hd?pipFace(hx,fy):''}${gum}${hoodCover}
   ${kind==='bearer'?helmetFront(hx,hy,p):''}
-  ${acc&&acc.guard?capFront(hx,hy)+(o.whistle>.5?whistleFront(hx,hy,fy,by,true):''):(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}
+  ${acc&&acc.guard?capFront(hx,hy)+(o.whistle>.5?whistleFront(hx,hy,fy,by,true):''):kind==='postman'?postCapFront(hx,hy):look.pip?pipCap(hx,hy):(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}
   ${kind==='conductor'?topHat(hx+1.5,hy-13.2,-9,p):''}${rh.front}${(()=>{const w=winterWear(look,kind,D,acc&&acc.guard,seed,look.hood);return w==='beanie'?beanieSvg(hx,hy,p):w==='muff'?muffSvg(hx,hy,p):''})()}
   </g>`;
   let topDeco='';
@@ -745,6 +779,7 @@ function drawSide(ci,o={},seed=0,look={},kind){
   let backSpikes='';
   if(hood.body)for(const y of [47,55.5,64])backSpikes+=`<path d="M41.2,${f1(y-3.4+by)}L35.4,${f1(y+by)}L40.4,${f1(y+3.4+by)}Z" fill="${hood.body}" stroke="${hood.body}" stroke-width="2" stroke-linejoin="round"/>`;
   let bodyDeco='';
+  if(kind==='postman')bodyDeco=satchelSide(by);
   if(kind==='acrobat')bodyDeco=`<path d="M44,${f1(41+by)}L50,${f1(39.4+by)}L61.4,${f1(66+by)}L57,${f1(72+by)}Z" fill="#fffaf0" opacity=".95"/>${star(50,48+by,2.8,HONEY)}${star(55.4,59+by,2.8,HONEY)}`;
   let neckDeco=kind==='circus'?collar(53,47.4+by,20):'';
   let sd={pre:''},held=null,twin='';
@@ -780,9 +815,9 @@ function drawSide(ci,o={},seed=0,look={},kind){
   <ellipse cx="59.6" cy="${f1(fy+.5)}" rx="8" ry="10.2" fill="${skin}"/>
   <path d="M52,${f1(fy-5)}q7,-7.5 15,-.5q-7,-2.5 -15,2.5z" fill="${hair}"/>
   <circle cx="58.5" cy="${f1(fy+3.4)}" r="2.2" fill="#ff7a8a" opacity=".45"/>
-  ${eye}${brow}${mouth}
+  ${eye}${brow}${mouth}${look.pip&&!o.face?pipFace(49,fy,1):''}
   ${kind==='bearer'?helmetSide(hy,p):''}
-  ${acc&&acc.guard?capSide(hy):(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}
+  ${acc&&acc.guard?capSide(hy):kind==='postman'?postCapSide(hy):look.pip?pipCap(49,hy,.97):(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}
   ${kind==='conductor'?topHat(48,hy-14,-12,p):''}${rh.front}${(()=>{const w=winterWear(look,kind,D,o.__acc&&o.__acc.guard,seed,look.hood);return w==='beanie'?beanieSvg(49,hy,p,0,1):w==='muff'?muffSvg(48,hy,p,0,1):''})()}
   </g>${neckDeco}${acc&&acc.guard?whistleG(55,51+by,80):''}
   ${D.scarf?'':`<path d="M57,${f1(44+by)}l.8,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/><circle cx="57.9" cy="${f1(51.5+by)}" r="1.4" fill="#fff"/>`}
@@ -1041,7 +1076,7 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
   <circle cx="${f1(hcx)}" cy="${f1(hy)}" r="17" fill="${col}"/>
   ${crescent(hcx,hy,17,3.8*as,sa>0?-1:1,dk,.3)}
   <path d="M${f1(hcx-15)},${f1(hy-6)}a17,17 0 0 1 22,-10" stroke="${lt}" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>
-  ${face}${seam}${helmet}${(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}${hat}${rh.front}${(()=>{const w=winterWear(look,kind,D,o.__acc&&o.__acc.guard,seed,look.hood);return w==='beanie'?beanieSvg(hcx,hy,p,ca,ca<0):w==='muff'?(Math.abs(ca)<.3?muffSvg(hcx,hy,p,0,1):muffSvg(hcx,hy,p,ca)):''})()}
+  ${face}${seam}${helmet}${kind==='postman'?postCapFront(hcx,hy):look.pip?pipCap(hcx,hy):(kind==='conductor'||D.hat)&&look.hood==='unicorn'?'':hood.front}${hat}${rh.front}${(()=>{const w=winterWear(look,kind,D,o.__acc&&o.__acc.guard,seed,look.hood);return w==='beanie'?beanieSvg(hcx,hy,p,ca,ca<0):w==='muff'?(Math.abs(ca)<.3?muffSvg(hcx,hy,p,0,1):muffSvg(hcx,hy,p,ca)):''})()}
   </g>`;
   // snorer (forfra) – to snorer som glir rundt halsen
   let strings='';
@@ -1138,7 +1173,8 @@ export function tileSvg(tile,pose={},t=0,opts={}){
   if(tile&&tile.snowman){const r=snowmanSvg(tile,pose,t);return opts.parts?r:r.lo+r.hi}
   if(opts.parts)return tileParts(tile,pose,opts);
   const seed=tile.id||0,acc=accOf(tile),ci=tile.guard?GUARD_CI:tile.color,kind=tile.kind&&tile.kind!=='normal'?tile.kind:null;
-  const look=withRare(opts.look||{hood:'bear'},tile),raw=opts.raw||pose.raw;
+  let look=withRare(opts.look||{hood:'bear'},tile);const raw=opts.raw||pose.raw;
+  if(tile.pip&&!look.pip)look={...look,pip:true};
   const side=opts.side??pose.side,dir=opts.dir??pose.dir??1;
   const bal=(H,flip)=>{const x=flip?100-H[0]:H[0];return `<g transform="translate(${f1(x)},${f1(H[1])}) rotate(${f1(Math.sin(t*1.7+seed)*5)})">${balloonG(balloonCol(tile.color),'#fff')}</g>`};
   let fx='';
@@ -1213,9 +1249,25 @@ function accTurnOv(acc,ci,seed,pose,q){
   return '';
 }
 function withRare(look,tile){return tile&&tile.rare&&look.rare!==tile.rare?{...look,rare:tile.rare}:look}
+// pass 7 (ytelse): ferdige deler for forfra/fra siden huskes (LRU) – gangsyklusen (20 faser), tomgangsposer og
+// dra-poser kommer igjen og igjen, og strengbyggingen kostet ~15 % av JS-tiden under dra. Nøkkelen er hele posen
+// (JSON) + alt ved figuren som tegnes (hele tile-objektet, utseendet, side/retning/raw). Treff = samme objekt.
+const partsCache=new Map();let partsHit=0,partsMiss=0;
+export const partsStats=()=>({hit:partsHit,miss:partsMiss,size:partsCache.size});
 function tileParts(tile,pose,opts){
+  if(pose.ang&&turnQ(pose.ang))return tilePartsRaw(tile,pose,opts);       // vendingene har sin egen cache
+  let key;
+  try{key=JSON.stringify(tile)+'|'+lookKey(withRare(opts.look||{hood:'bear'},tile))+'|'+(opts.side??pose.side?1:0)+(opts.dir??pose.dir??1)+(opts.raw?1:0)+(opts.noSparkle?1:0)+'|'+JSON.stringify(pose)}catch(e){key=null}
+  if(key!=null){const r=partsCache.get(key);if(r){partsHit++;partsCache.delete(key);partsCache.set(key,r);return r}}
+  partsMiss++;
+  const r=tilePartsRaw(tile,pose,opts);
+  if(key!=null){partsCache.set(key,r);if(partsCache.size>600)partsCache.delete(partsCache.keys().next().value)}
+  return r;
+}
+function tilePartsRaw(tile,pose,opts){
   const seed=tile.id||0,acc=accOf(tile),ci=tile.guard?GUARD_CI:tile.color,kind=tile.kind&&tile.kind!=='normal'?tile.kind:null;
-  const look=withRare(opts.look||{hood:'bear'},tile),raw=opts.raw||pose.raw;
+  let look=withRare(opts.look||{hood:'bear'},tile);const raw=opts.raw||pose.raw;
+  if(tile.pip&&!look.pip)look={...look,pip:true};
   const side=opts.side??pose.side,dir=opts.dir??pose.dir??1;
   const deco={};let ov='';
   if(tile.rare&&!opts.noSparkle)deco.rare=1;
@@ -1232,6 +1284,7 @@ function tileParts(tile,pose,opts){
     if(dir<0)s={lo:mirror(s.lo),hi:mirror(s.hi)};
     if(kind)ov+=spBadge(kind,84,16);
     if(tile.crate&&!raw)ov+=crate();
+    {const x=extraOv(tile,look,dir<0?51:49,29+(o.by||0),raw);if(x)ov+=x;}
     if(tile.sleep&&!raw)deco.zzz=[dir<0?30:70,22+(o.by||0)];
     if(tile.stubborn&&!raw)deco.cloud=1;
     if(kind==='circus')deco.glitter=[50,50+(o.by||0)];
@@ -1268,6 +1321,7 @@ function tileParts(tile,pose,opts){
   }
   if(!raw&&tile.sleep)deco.zzz=[70,22+(o.by||0)*.5];
   if(!raw&&tile.stubborn)deco.cloud=1;
+  ov+=extraOv(tile,look,o.hx??50,29+(o.by||0),raw);
   if(acc&&acc.trav){const H=o.RH||[63,74+(o.by||0)];deco.balloon=[H[0],H[1],tile.color]}
   return {lo:s.lo,hi:s.hi,ov,deco};
 }

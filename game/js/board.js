@@ -35,7 +35,7 @@ import { createPets } from './pets.js';
 // ───────────────────────── konstanter og hjelpere ─────────────────────────
 const STYLE_ID = 'sb-style-v1';
 const HONEY = '#f4a72c';
-const NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus' };
+const NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus', postman: 'Postman' };
 const fmtN = n => String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const escapeHtml = t => String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const QUIPS = [
@@ -117,12 +117,6 @@ function blinkCss() {
   // én klasse på figurene som blunker (ikke et attributt på hele laget: det tvang stilen for alle øyne å regnes om)
   return '.sb-tile.sb-bl .ey{transform:scaleY(.14)}';
 }
-// lag-buffer: svg[data-on=i] viser <g data-s=i> (se setLayer)
-function slotCss() {
-  let a = [];
-  for (let i = 0; i < 48; i++) a.push(`.sb-lo[data-on="${i}"]>g[data-s="${i}"],.sb-hi[data-on="${i}"]>g[data-s="${i}"]`);
-  return a.join(',') + '{display:inline}';
-}
 // stemningslag: tre myke lys, sju støvkorn, tolv snøfnugg. Nøkkelbildene skrives ut med faste tall per element
 // (ingen var() i nøkkelbildene), så de går på kompositoren og ikke koster stilberegning hvert bilde.
 const AMB_B = [['#f4a72c', '-20%', '-25%', '25%', '5%', 46, 0], ['#a46cf0', '45%', '40%', '0%', '55%', 58, -20], ['#3fa7f5', '50%', '-20%', '10%', '20%', 71, -35]];
@@ -185,11 +179,15 @@ const CSS = `
 @keyframes sb-pop{from{transform:translate(-50%,-50%) scale(.2)}to{transform:translate(-50%,-50%) scale(1.12)}}
 @keyframes sb-spin{from{transform:translate(-50%,-50%) scale(.3) rotate(-60deg)}to{transform:translate(-50%,-50%) scale(1.15) rotate(0)}}
 .sb-tile{position:absolute;left:0;top:0;pointer-events:none;will-change:transform;backface-visibility:hidden}
+/* pass 7: en figurs poseskifte skal ikke ugyldiggjøre layout/stil utenfor ruta (ingen paint-containment: hatter,
+   ballonger og navneskilt stikker utenfor ruta). Brettet klipper uansett (overflow:hidden) – paint-containment er trygt */
+.sb-tile{contain:layout style}
+.sb-board{contain:layout paint}
+.sb-banner,.sb-casc{contain:layout style}
 .sb-tile.sb-ease{transition:transform 85ms linear}.sb-tile.sb-soft{transition:transform 1.1s ease-in-out}
 .sb-tile>svg{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
 .sb-tile svg{overflow:visible}
 .sb-lo>g,.sb-hi>g{display:none}
-${slotCss()}
 /* pust: bare overkroppen (hi-laget) løftes og utvides litt rundt hofta – på kompositoren, ingen ny SVG.
    Animasjonen ligger på en <div> rundt svg-en: Chrome kjører aldri animasjoner på SVG-elementer på kompositoren
    (25 pustende svg-er kostet ~20 % CPU i tomgang på en svak telefon) */
@@ -224,6 +222,23 @@ ${twKeyframes()}
 .sb-spg.sb-k-acrobat{--c:#ff6fae}.sb-spg.sb-k-acrobat::after{top:52%;bottom:30%;left:-8%;right:-8%;background:linear-gradient(90deg,transparent,var(--c) 30%,var(--c) 70%,transparent)}
 .sb-spg.sb-k-conductor{--c:#a77bff}.sb-spg.sb-k-conductor::after{inset:4%;border-radius:50%;background:repeating-conic-gradient(from 0deg,color-mix(in srgb,var(--c) 70%,transparent) 0 10deg,transparent 10deg 30deg);-webkit-mask:radial-gradient(closest-side,transparent 45%,#000 60%,transparent 100%);mask:radial-gradient(closest-side,transparent 45%,#000 60%,transparent 100%)}
 .sb-spg.sb-k-guard{--c:#ffd23f;inset:0}.sb-spg.sb-k-guard::before{left:8%;right:8%;top:80%;bottom:0;background:none;border-radius:50%;box-shadow:0 0 0 2.5px #ffd23f,0 0 8px 1px #ffd23faa;opacity:.95}
+.sb-spg.sb-k-postman{--c:#e2412f}.sb-spg.sb-k-postman::after{inset:10%;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 60%,transparent),0 0 10px 1px var(--c)}
+/* pass 7: Pip «↔ next» (hvor han hopper ved rundeslutt), regnbuerad (lucky board), forvarsel: nesten-kjede og levering */
+.sb-pipl{position:absolute;inset:0;pointer-events:none;z-index:505;transition:opacity .2s}
+.sb-pipl.sb-hide,.sb-busy .sb-pipl{opacity:0}
+.sb-pipm{position:absolute;transform:translate(-50%,-50%);font:800 clamp(9px,calc(100cqw / var(--sb-n) * .2),13px)/1 system-ui,sans-serif;color:#fff;background:repeating-linear-gradient(-45deg,#ff8a2b 0 4px,#2b2340 4px 8px);
+  padding:.18em .42em .22em;border-radius:99px;box-shadow:0 0 0 1.5px #fffaf0,0 2px 0 #0006;white-space:nowrap;text-shadow:0 1px 0 #000a;animation:sb-pipb 1.6s ease-in-out infinite}
+.sb-rest .sb-pipm{animation:none}
+@keyframes sb-pipb{50%{transform:translate(-50%,-50%) scale(1.1)}}
+.sb-luckl{position:absolute;inset:0;pointer-events:none;z-index:1;transition:opacity .8s}
+.sb-luckl.sb-off{opacity:0}
+.sb-rbw{position:absolute;left:0;width:100%;border-radius:12px;opacity:.5;background:linear-gradient(90deg,#ff6f91,#ffb347,#ffe66d,#7ee081,#6ec6ff,#b48cff);filter:blur(2px)}
+.sb-fnl{position:absolute;border:2px dashed #fffaf0;border-radius:10px;opacity:.75;box-sizing:border-box}
+.sb-fnt{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:clamp(9px,calc(100cqw / var(--sb-n) * .19),13px);line-height:1;white-space:nowrap;color:#2a1700;background:#fffaf0;opacity:.9;
+  padding:.2em .45em .24em;border-radius:99px;box-shadow:0 2px 0 #0005}
+.sb-fdl{position:absolute;border:2.5px dashed #e2412f;border-radius:12px;box-sizing:border-box;background:color-mix(in srgb,#e2412f 14%,transparent)}
+.sb-fdl i{position:absolute;left:50%;top:50%;width:calc(100cqw / var(--sb-n) * .42);transform:translate(-50%,-50%)}
+.sb-fdl i svg{display:block;width:100%;filter:drop-shadow(0 2px 2px #0007)}
 .sb-spg.sb-k-circus{--c:#3fc4e8}.sb-spg.sb-k-circus::after{inset:10%;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 70%,transparent),0 0 12px 2px var(--c)}
 @keyframes sb-spg{from{opacity:.65}to{opacity:1}}
 .sb-ring{position:absolute;width:46%;height:46%;left:calc(var(--x) * 1% - 23%);top:calc(var(--y) * 1% - 23%);animation:sb-spin 14.4s linear infinite}
@@ -420,7 +435,9 @@ export function createBoard(rootEl, opts = {}) {
   const fcL = document.createElement('div'); fcL.className = 'sb-fcl'; fcL.setAttribute('aria-hidden', 'true');
   const fewL = document.createElement('div'); fewL.className = 'sb-fewl'; fewL.setAttribute('aria-hidden', 'true');
   const holeL = document.createElement('div'); holeL.className = 'sb-holes'; holeL.setAttribute('aria-hidden', 'true');
-  stage.append(bg, holeL, amb, snowL, paintL, hl, hints, ropes, glowL, chainL, pickHl, tilesL, fewL, marks, fcL, lockOv, coachL);
+  const pipL = document.createElement('div'); pipL.className = 'sb-pipl'; pipL.setAttribute('aria-hidden', 'true');
+  const luckL = document.createElement('div'); luckL.className = 'sb-luckl'; luckL.setAttribute('aria-hidden', 'true');
+  stage.append(bg, holeL, luckL, amb, snowL, paintL, hl, hints, ropes, glowL, chainL, pickHl, tilesL, fewL, marks, pipL, fcL, lockOv, coachL);
   boardEl.appendChild(stage); wrap.appendChild(boardEl); rootEl.appendChild(wrap);
   const banner = document.createElement('div'); banner.className = 'sb-banner sb-top'; banner.setAttribute('aria-live', 'polite');
   wrap.appendChild(banner);
@@ -458,7 +475,15 @@ export function createBoard(rootEl, opts = {}) {
   let bday = null, bdayLook = null, bdayBase = null;
   // en venn som kommer tilbake (store.returningFriend): navneskilt over figuren til den reddes igjen
   let friend = null;
+  // pass 7, lucky boards: nattlue på de sovende («Sleepover!»), rundstykke på hodet til bakerens løfter («Bakery!»)
+  let lkBase = null; const lkVar = {};
+  function luckyLook(k) { if (lkBase !== look) { lkBase = look; lkVar.pyj = { ...look, pyj: true }; lkVar.bun = { ...look, bun: true }; } return lkVar[k]; }
   function lookOf(tile) {
+    const L = S && S.lucky;
+    if (L && tile && !(bday && tile.id === bday.id)) {
+      if (L.id === 'sleepover' && !L.used && tile.sleep) return luckyLook('pyj');
+      if (L.id === 'bakery' && tile.id === L.tileId && tile.kind === 'bearer') return luckyLook('bun');
+    }
     if (!bday || !tile || tile.id !== bday.id) return look;
     if (bdayBase !== look) {
       bdayBase = look;
@@ -838,22 +863,52 @@ export function createBoard(rootEl, opts = {}) {
   // Forfra holdes bare noen få (blunk av/på o.l.); fra siden (gange) en hel gangsyklus begge veier (2 × 20).
   // Bytte = ett attributt (data-on) på svg-en; ny tegning gjenbruker den eldste <g>-en (én innerHTML) – så en figur som
   // skifter pose gir 1–2 DOM-endringer, ikke 3–4 (tomgangsbudsjettet: ≤ 30 endringer/s på hele brettet).
+  // pass 7 (ytelse): (1) delte maler – samme tegning (samme streng) tolkes bare én gang for hele brettet og klones
+  // deretter (cloneNode er mye billigere enn innerHTML-tolking; gangsyklusen er lik for alle i en dratt rad med samme
+  // farge/utseende). (2) Synlig <g> slås av/på direkte (style.display på to noder) i stedet for svg[data-on] + 96
+  // attributt-selektorer: ett bytte ugyldiggjør bare de to <g>-ene, ikke hele figurens stil.
+  const TPL = new Map(), TPL_MAX = 800;
+  let tplHit = 0, tplMiss = 0;
+  // første gang: tolkes rett inn i en ny <g> (som huskes); andre gang: en ren kopi av den blir malen. Ingen <g> endres
+  // etter at den er tolket (gamle byttes ut med replaceChild), så kopien er alltid lik strengen.
+  function freshG(str) {
+    const e = TPL.get(str);
+    if (e) {
+      tplHit++; TPL.delete(str); TPL.set(str, e);
+      if (!e.t) { e.t = e.live.cloneNode(true); e.t.removeAttribute('style'); e.live = null; }
+      return e.t.cloneNode(true);
+    }
+    tplMiss++;
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.innerHTML = str;
+    TPL.set(str, { t: null, live: g });
+    if (TPL.size > TPL_MAX) TPL.delete(TPL.keys().next().value);
+    return g;
+  }
+  function showG(svg, g) {
+    const on = svg.__on;
+    if (on === g) return;
+    if (on && on.parentNode === svg) on.style.display = '';
+    g.style.display = 'inline';
+    svg.__on = g; spend(1);
+  }
   function setLayer(svg, str, keep) {
     let m = svg.__c;
-    if (!m) { m = svg.__c = new Map(); svg.textContent = ''; svg.__n = 0; }
+    if (!m) { m = svg.__c = new Map(); svg.textContent = ''; svg.__on = null; }
     let g = m.get(str);
     if (g) m.delete(str);                                    // flytt bakerst (sist brukt)
-    else if (m.size >= keep) {
-      const [k0, g0] = m.entries().next().value; m.delete(k0);
-      g = g0; g.innerHTML = str; spend(1);
-    } else {
-      g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      g.setAttribute('data-s', svg.__free && svg.__free.length ? svg.__free.pop() : svg.__n++);   // ledige plassnumre gjenbrukes (CSS har 48)
-      g.innerHTML = str;
-      svg.appendChild(g); spend(1);
+    else {
+      g = freshG(str);
+      if (m.size >= keep) {
+        // den eldste tegningen byttes ut med den nye (én erstatning, ingen tolking når malen finnes)
+        const [k0, g0] = m.entries().next().value; m.delete(k0);
+        if (g0 === svg.__on) svg.__on = null;
+        svg.replaceChild(g, g0);
+      } else svg.appendChild(g);
+      spend(1);
     }
     m.set(str, g);
-    if (svg.__on !== g) { svg.__on = g; svg.setAttribute('data-on', g.getAttribute('data-s')); spend(1); }
+    showG(svg, g);
     // færre tegninger skal holdes (gangen er over): de eldste fjernes litt om gangen – et lite brett-DOM gjør
     // stilberegningen billig (før: opptil 42 + 42 skjulte <g> per figur, 12 000 elementer på et 5×5-brett)
     trimLayer(svg, keep);
@@ -862,12 +917,12 @@ export function createBoard(rootEl, opts = {}) {
     const m = svg.__c; if (!m) return;
     for (let i = 0; i < 6 && m.size > keep; i++) {
       const [k0, g0] = m.entries().next().value; if (g0 === svg.__on) break;
-      m.delete(k0); g0.remove(); (svg.__free || (svg.__free = [])).push(g0.getAttribute('data-s'));
+      m.delete(k0); g0.remove();
     }
   }
   function setParts(h, p, seedId) {
     if (!p) return;
-    const keep = h.walkKeep ? 22 : 6;
+    const keep = h.walkKeep ? 22 : h.eg > .01 ? 14 : 6;
     if (p.lo !== h.lo) { h.lo = p.lo; setLayer(h.loEl, p.lo, keep); } else if (h.loEl.__c && h.loEl.__c.size > keep) trimLayer(h.loEl, keep);
     if (p.hi !== h.hi) { h.hi = p.hi; setLayer(h.hiEl, p.hi, keep); } else if (h.hiEl.__c && h.hiEl.__c.size > keep) trimLayer(h.hiEl, keep);
     if (p.ov !== h.ov) { h.ov = p.ov; h.ovEl.innerHTML = p.ov; }
@@ -960,7 +1015,9 @@ export function createBoard(rootEl, opts = {}) {
     // skyggen utenfor brettet (ikke synlig) får ikke ny tegning før den kommer inn igjen
     const off = g.x <= -1 || g.x >= N || g.y <= -1 || g.y >= N;
     if (!off && g.shown !== sp.shown) { g.shown = sp.shown; setParts(g, sp.shown, sp.id); }
-    const tf = `translate(${(g.x * 100).toFixed(2)}%,${(g.y * 100).toFixed(2)}%)` + (sp.tf.includes(' scale') ? sp.tf.slice(sp.tf.lastIndexOf(' scale')) : '');
+    // alt etter grunnflyttingen (vekt-skift/skvis med sine translate(0,±46%), vipp, skala) – før ble bare halen fra
+    // siste « scale» kopiert, så den åpnende translate(0,46%) manglet og kopien sto en halv rute for høyt
+    const tf = `translate(${(g.x * 100).toFixed(2)}%,${(g.y * 100).toFixed(2)}%)` + sp.tf.slice(sp.tf.indexOf(')') + 1);
     if (tf !== g.tf) { g.tf = tf; g.el.style.transform = tf; }
     if (g.zs !== sp.zs) { g.zs = sp.zs; g.el.style.zIndex = sp.zs; }
     if (g.br !== sp.br) { g.br = sp.br; g.el.className = sp.el.className; g.el.classList.remove('sb-bl', 'sb-ease', 'sb-soft'); /* ingen CSS-glid på wrap-kopien: den hopper fra kant til kant */ g.el.style.cssText += `;--bd:${sp.el.style.getPropertyValue('--bd')};--bdl:${sp.el.style.getPropertyValue('--bdl')}`; }
@@ -1106,8 +1163,43 @@ export function createBoard(rootEl, opts = {}) {
     if (coach && coach.hint) setCoach(null);
     updateHints();
     redrawAll();
-    kick();
+    syncExtras();
+    poke();
   }
+  // ── pass 7: Pip-merket, ivrige figurer, lucky board ──
+  let eagerList = [], eagerAt = 0, eagerI = 0, pipKey = '';
+  const luckDone = new WeakSet();
+  function syncExtras() {
+    try { eagerList = (S && (S.eager || (typeof ENG.eagerTiles === 'function' ? ENG.eagerTiles(S) : null))) || []; } catch (e) { eagerList = []; }
+    if (eagerList.length && !eagerAt) eagerAt = performance.now() + 1500;
+    renderPip(null);
+    renderLucky();
+  }
+  function renderPip(grid) {
+    let list = [];
+    if (S && S.pipNext && S.pipNext.length && typeof ENG.pipTargets === 'function') { try { list = ENG.pipTargets(grid ? { ...S, grid } : S) || []; } catch (e) { list = []; } }
+    const key = list.map(p => p.to ? `${p.r},${p.c}>${p.to[0]},${p.to[1]}` : '').join('|');
+    if (key === pipKey) return;
+    pipKey = key;
+    let h = '';
+    for (const p of list) {
+      if (!p.to) continue;
+      const x = (p.c + p.to[1]) / 2 + .5, y = (p.r + p.to[0]) / 2 + .5, vert = p.to[1] === p.c;
+      h += `<div class="sb-pipm" style="left:${(x / N * 100).toFixed(3)}%;top:${(y / N * 100).toFixed(3)}%">${vert ? '↕' : '↔'} next</div>`;
+    }
+    pipL.innerHTML = h;
+  }
+  function renderLucky() {
+    const L = S && S.lucky;
+    if (L && L.id === 'rainbow' && L.row != null && !luckDone.has(L)) {
+      if (luckL._for !== L) {
+        luckL._for = L; luckL.classList.remove('sb-off');
+        luckL.innerHTML = `<div class="sb-rbw" style="top:${(L.row / N * 100).toFixed(3)}%;height:${(100 / N).toFixed(3)}%"></div>`;
+        later(DUR(500), () => { for (let c = 0; c < N; c += 2) FX.sparkle(c + .5, L.row + .3, ['#ff6f91', '#ffe66d', '#7ee081', '#6ec6ff', '#b48cff'], 8, { power: .7 }); });
+      }
+    } else if (luckL._for) { luckL._for = null; luckL.classList.add('sb-off'); }
+  }
+  function endLucky() { const L = S && S.lucky; if (L && L.id === 'rainbow') { luckDone.add(L); renderLucky(); } }
   let pendingState = null;
   // la brikkene gli til nye plasser (brukes ved angre)
   // Angre: raden/kolonnen går tilbake – figurene snur seg dit de skal og går (rad) eller klatrer (kolonne).
@@ -1200,7 +1292,7 @@ export function createBoard(rootEl, opts = {}) {
       else anim(sp, 200, (k, s) => { s.op = 1 - smooth(k); return null; }, { kill: true });
     }
   }
-  function redrawAll() { for (const sp of sprites.values()) { sp.key = ''; if (sp.parts) sp.parts = { ...sp.parts }; } poseDirty = true; }
+  function redrawAll() { for (const sp of sprites.values()) { sp.key = ''; sp.rest = false; if (sp.parts) sp.parts = { ...sp.parts }; } poseDirty = true; }
 
   // ─────────── treffvisning ───────────
   let hintKey = '';
@@ -1324,6 +1416,22 @@ export function createBoard(rootEl, opts = {}) {
     r.shadowK = Math.max(0, Math.min(1, q(17))); r.shadow = r.shadowK > .02;
     return r;
   }
+  // pass 7: tomgangsposer rundes til et grovere rutenett (hender/føtter ½ enhet = ¼ px på en 50 px rute, blikk ¼) –
+  // overganger (hopp-vern, blikk, iver) gir da langt færre unike tegninger, så de gjenbrukes i stedet for å tolkes
+  const qh = v => Math.round(v * 2) / 2, qq = v => Math.round(v * 4) / 4;
+  const qP = p => (p ? [qh(p[0]), qh(p[1])] : p);
+  function quantPose(o) {
+    const r = { ...o };
+    if (o.LH) r.LH = qP(o.LH); if (o.RH) r.RH = qP(o.RH); if (o.LF) r.LF = qP(o.LF); if (o.RF) r.RF = qP(o.RF);
+    for (const k of ['by', 'hx', 'lx', 'ly', 'nod', 'cby']) if (typeof o[k] === 'number') r[k] = qq(o[k]);
+    for (const k of ['tilt', 'lean']) if (typeof o[k] === 'number') r[k] = qh(o[k]);
+    // standardverdier fjernes (hopp-vernet fyller dem ut): samme tegning = samme nøkkel
+    if (r.LF && r.LF[0] === 43 && r.LF[1] === 95) delete r.LF; if (r.RF && r.RF[0] === 57 && r.RF[1] === 95) delete r.RF;
+    for (const k of ['by', 'tilt', 'lean', 'nod', 'cby', 'lx', 'ly']) if (r[k] === 0) delete r[k];
+    if (r.hx === 50) delete r.hx;
+    if (r.shadowK === 1 && r.shadow !== false) { delete r.shadowK; delete r.shadow; }
+    return r;
+  }
   function guardReset(sp, pose) { sp.gV = pose ? poseVec(pose) : null; sp.gV2 = null; sp.gD = null; sp.gOut = pose || null; sp.gTl = T; }
   function guard(sp, o, m = 1) {
     const v = poseVec(o), p1 = sp.gV, p2 = sp.gV2;
@@ -1442,7 +1550,7 @@ export function createBoard(rootEl, opts = {}) {
     const dur = g === 4 ? 200 : 125;
     for (const sp of sprites.values()) if (sp.bk === g && !sp.dying) { sp.el.classList.add('sb-bl'); bkEls.push(sp.el); }
     bkOff = now + dur;
-    bkAt = bkAgain >= 0 ? now + dur + 110 : now + 350 + Math.random() * 350;
+    bkAt = bkAgain >= 0 ? now + dur + 110 : now + (350 + Math.random() * 350) * (resting ? 2.6 : 1);   // hvile: roligere blunking
   }
   // DOM-budsjett i rolig tomgang: ~22 endringer/s på brettet (bøtte som fylles; handlinger kan låne litt)
   const BUDGET_RATE = 20, budget = { tok: 10, t: 0 };
@@ -1450,6 +1558,14 @@ export function createBoard(rootEl, opts = {}) {
   function spend(n) { domOps += n; if (calmNow) budget.tok = Math.max(-6, budget.tok - n); }
   const budgetLow = () => calmNow && budget.tok < 2;
   let calmOn = opts.calm !== false, calmNow = false, calmDt = 0, lastTick = 0;
+  // hvile (se frame): sist spilleren gjorde noe (performance.now())
+  const REST_MS = 4500, REST_PICK = 7500;
+  let lastAct = performance.now(), resting = false, restPickAt = 0;
+  function poke() {
+    lastAct = performance.now();
+    if (resting) { resting = false; boardEl.classList.remove('sb-rest'); quietTicks = 0; }
+    kick();
+  }
   // nær linja som dras (±1 rad/kolonne), eller med i et treff som er i ferd med å oppstå
   function nearLine(rc) {
     const d = drag; if (!d || !d.axis) return true;
@@ -1491,7 +1607,15 @@ export function createBoard(rootEl, opts = {}) {
     // alt annet liv glir også mykt tilbake (~150 ms) når spilleren tar i brettet, en runde spilles eller brettet endres
     hushNow = !!(busy || drag || picking || !inputOn);
     if (hushNow || viewVer !== lifeVer) { life.hush(T); lifeVer = viewVer; }
-    if (!busy && !reduced && !dragOn && life.wantPick(T)) {
+    // hvile (pass 7): etter REST_MS uten berøring står brettet stille – bare CSS-pusten og blunk går, og høyst én
+    // liten handling / gag om gangen (hvert ~4. s). Løkka stopper helt mellom dem (tomgang 50–60 % → ~10 % CPU på en
+    // svak telefon). Berøring, dra, avspilling, ny tilstand eller hint vekker alt med en gang (poke).
+    const restOk = !busy && !dragOn && !picking && !reduced && inputOn && !cheerAll && !flinches.length && !watch && !glow && !waiters.length && !btimers.length &&
+      !(coach && (coach.axis || coach.target)) && zoom.ts === 1;
+    if (!restOk) lastAct = Math.max(lastAct, now - REST_MS + 1500);
+    else if (!resting && now - lastAct > REST_MS) { resting = true; restPickAt = now + 900; boardEl.classList.add('sb-rest'); }
+    const restPick = !resting || (now >= restPickAt && !life.gagOn() && ![...sprites.values()].some(x => x.lbusy));
+    if (!busy && !reduced && !dragOn && restPick && life.wantPick(T)) {
       const cands = [];
       for (const sp of sprites.values()) {
         if (sp.anim || sp.dying || (drag && drag.lineIds && drag.lineIds.has(sp.id))) continue;
@@ -1499,8 +1623,15 @@ export function createBoard(rootEl, opts = {}) {
         const t = sp.tile; if (t.snowman) continue;
         cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, rare: t.rare ? rareKey(t.rare) : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!o.free });
       }
-      const pk = life.pick(T, cands, { noGag: !!(drag || picking || !inputOn), lite: strained || budgetLow(), calm: calmNow, ptr: hover && T - hover.t < 6000 ? [hover.x, hover.y] : null });
+      const pk = life.pick(T, cands, { noGag: !!(drag || picking || !inputOn), lite: strained || budgetLow() || resting, calm: calmNow, ptr: hover && T - hover.t < 6000 ? [hover.x, hover.y] : null });
       if (pk && pk.gag) gagVer = viewVer;
+      if (resting) restPickAt = now + REST_PICK + Math.random() * 1500;
+    }
+    // ivrige siste: én av dem vinker innimellom (~hvert 3. s)
+    if (eagerList.length && !busy && !dragOn && !picking && !reduced && inputOn && now >= eagerAt) {
+      eagerAt = now + 2600 + Math.random() * 1600;
+      const e = eagerList[eagerI++ % eagerList.length], sp = e && sprites.get(e.tileId);
+      if (sp && !sp.anim && !sp.dying && !life.active(sp.id) && cellOf.has(sp.id)) waveEager(sp);
     }
     rebBudget = 2;
     // Rolig tomgang (ingen avspilling, dra, jubel eller hammer): figurene i ro tegnes «på toere» (~12 bilder/s, alle
@@ -1525,6 +1656,8 @@ export function createBoard(rootEl, opts = {}) {
       if (dragOn && sp.rest && sp.parts && (frameNo + sp.id) % (nearLine(rc) ? 4 : 12)) { sp.napped = true; continue; }
       // rolig tomgang: en figur som står helt i ro (ingen handling, ingen utjevning) sjekkes annenhver gang
       if (calmNow && sp.rest && !sp.lbusy && sp.parts && ((idleTickNo + sp.id) & 1)) { sp.skipDt = (sp.skipDt || 0) + idt; continue; }
+      // hvile: figurer uten handling står i posen de har (grunnlivet venter; hopp-vernet glatter når det våkner)
+      if (resting && sp.rest && !sp.lbusy && sp.parts && !sp.ghost) { sp.skipDt = 0; continue; }
       idleFrame(sp, rc, idt + (sp.skipDt || 0)); sp.skipDt = 0;
       if (sp.lbusy || !sp.rest) lifeBusy = true;
     }
@@ -1536,6 +1669,11 @@ export function createBoard(rootEl, opts = {}) {
     updateRopes(dt);
     try { pets.frame(T); } catch (e) { console.warn(e); }
     if (PETS_ON_BOARD || needsFrames()) raf = requestAnimationFrame(frame);
+    else if (resting && quietTicks >= 1 && !lifeBusy) {
+      // helt stille: våkn bare til neste blunk eller neste lille handling
+      const nx = Math.min(restPickAt, bkOff || bkAt, eagerList.length ? eagerAt : Infinity) - performance.now();
+      idleTimer = setTimeout(idleWake, Math.max(IDLE_TICK, nx));
+    }
     else idleTimer = setTimeout(idleWake, Math.max(10, IDLE_TICK * (quietTicks >= 3 ? 2 : 1) - (performance.now() - now) - 6));
   }
   // én figur som står på plassen sin: grunnpose + reaksjoner + liv, glatt (hopp-vakt), og ny SVG bare ved ny pose
@@ -1555,7 +1693,6 @@ export function createBoard(rootEl, opts = {}) {
     const ex = { lean: 0, dx: 0, dy: 0, qx: 1, qy: 1, sc: 1, rot: 0 };
     if (cheerAll) reactCheer(sp, o, ex);
     if (flinches.length) reactFlinch(sp, o, ex);
-    if (watch) reactWatch(sp, o);
     reactEager(sp, o, dt);
     const hv = hover && T - hover.t < 6000 && !hushNow ? [hover.x - rc[1] - .5, hover.y - rc[0] - .5] : null;
     const le = life.apply(sp.id, o, T, { color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, rare: t.rare ? rareKey(t.rare) : null, free, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate,
@@ -1571,6 +1708,9 @@ export function createBoard(rootEl, opts = {}) {
     sp.sc = (le.sc || 1) * ex.sc; sp.rot = (le.rot || 0) + ex.rot;
     // etter en pause i oppdateringen (fjernt under dra) glattes selv små endringer
     o = guard(sp, o, sp.napped ? .2 : 1); sp.napped = false;
+    o = quantPose(o);
+    // blikket mot raden som dras legges på etter hopp-vernet: øynene hopper (sakkader), ingen glidende mellomposer
+    if (watch) reactWatch(sp, o);
     const key = poseKey(t, o);
     // svak maskin (bildene tar for lang tid): bakgrunnsfigurene tegner ny pose annethvert bilde, på omgang
     let skip = strained && sp.key && sp.parts && sp.facing === 'F' && ((frameNo + sp.id) & 1);
@@ -1687,7 +1827,9 @@ export function createBoard(rootEl, opts = {}) {
     if (w <= 0.01 || d < .2) return;
     // blikket flytter seg i små rykk (som ekte øyne), ikke for hvert bilde: holder til målet er > 0,7 unna
     const nx = dx / d, ny = dy / d;
-    const tx = lerp(o.lx || 0, nx * 2, w), ty = lerp(o.ly || 0, ny * 1.6, w), th = lerp(o.hx ?? 50, 50 + nx * 2.2, w);
+    // øynene hopper (sakkader): fullt blikk eller ikke noe, på et grovt rutenett – færre unike tegninger under dra
+    w = w > .45 ? 1 : 0; if (!w) return;
+    const tx = Math.round(lerp(o.lx || 0, nx * 2, w) * 2) / 2, ty = Math.round(lerp(o.ly || 0, ny * 1.6, w) * 2) / 2, th = Math.round(lerp(o.hx ?? 50, 50 + nx * 2.2, w) * 2) / 2;
     const g = sp.gz;
     if (!g || g.t !== watch.t0 || Math.abs(g.lx - tx) + Math.abs(g.ly - ty) > .7 || Math.abs(g.hx - th) > .7) sp.gz = { t: watch.t0, lx: tx, ly: ty, hx: th };
     o.lx = sp.gz.lx; o.ly = sp.gz.ly; o.hx = sp.gz.hx;
@@ -1704,7 +1846,9 @@ export function createBoard(rootEl, opts = {}) {
     if (sp.eg < .01) { sp.eg = 0; return; }
     const e = smooth(sp.eg), by = o.by || 0;          // myk start: armene akselererer opp, ingen rykk
     if (!sp.tile.stubborn) { handTo(o, 'LH', [30, 30 + by], e * .9, 4); handTo(o, 'RH', [70, 30 + by], e * .9, 4); o.thumb = null; }
-    liftPose(o, Math.abs(Math.sin(T / 1000 * TAU * 2.3 + sp.id)) * 3.2 * e);
+    // hoppet i 10 faser (som gangen): tegningene går igjen og gjenbrukes (ikke en ny SVG hvert bilde)
+    const eph = Math.round((T / 1000 * 2.3 + sp.id / TAU) * 10) / 10;
+    liftPose(o, Math.abs(Math.sin(eph * TAU)) * 3.2 * (e > .97 ? 1 : Math.round(e * 6) / 6));
     if (e > .35) o.face = sp.tile.stubborn ? 'stubborn' : 'open';
   }
 
@@ -1736,7 +1880,7 @@ export function createBoard(rootEl, opts = {}) {
   }
   let picking = null;
   function onDown(e) {
-    kick();
+    poke();
     hushGags();
     if (picking && S && !busy) {
       const { r, c } = cellAt(e);
@@ -1760,7 +1904,7 @@ export function createBoard(rootEl, opts = {}) {
     e.preventDefault();
   }
   function onMove(e) {
-    if (!drag && e.pointerType === 'mouse') { const b = boardEl.getBoundingClientRect(), cs = b.width / (N || 1); hover = { x: (e.clientX - b.left) / cs, y: (e.clientY - b.top) / cs, t: T }; kick(); }
+    if (!drag && e.pointerType === 'mouse') { const b = boardEl.getBoundingClientRect(), cs = b.width / (N || 1); hover = { x: (e.clientX - b.left) / cs, y: (e.clientY - b.top) / cs, t: T }; poke(); }
     if (picking && !drag) {
       const { r, c } = cellAt(e);
       if (r >= 0 && c >= 0 && r < N && c < N) { pickHl.style.width = pickHl.style.height = (100 / N) + '%'; pickHl.style.transform = `translate(${c * 100}%,${r * 100}%)`; }
@@ -1782,6 +1926,8 @@ export function createBoard(rootEl, opts = {}) {
     drag.raw = cl;
     drag.off = magnet(cl) + Math.sign(over) * Math.min(.25, Math.abs(over) * .2);   // litt gummistrikk forbi maks
     if (Math.abs(drag.off - prev) > .004) { drag.dir = Math.sign(drag.off - prev); drag.lastMove = performance.now(); }
+    drag.trav = (drag.trav || 0) + Math.abs(drag.off - prev);
+    if (!drag.dizzy && !drag.door && drag.M > 1 && drag.trav >= 3 * drag.M) dizzyLine(drag);
     const steps = Math.round(cl);
     drag.near = Math.abs(drag.off - Math.round(drag.off)) < NEAR;
     if (steps !== drag.steps) setPreview(steps);
@@ -1849,6 +1995,7 @@ export function createBoard(rootEl, opts = {}) {
     d.pcell = new Map(); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = d.pgrid[r][c]; if (t) d.pcell.set(t.id, [r, c]); }
     d.A = analysisOf(d.pgrid);
     d.F = forecastFor(d.pgrid, steps);
+    if (pipKey || (S.pipNext && S.pipNext.length)) renderPip(d.pgrid);
     renderHints(d.A, d.near, false);
     renderForecast(d.F, d.near && steps !== 0);
     poseDirty = true;
@@ -1856,8 +2003,8 @@ export function createBoard(rootEl, opts = {}) {
   // ─────────── forvarsel under dra ───────────
   // Hva treffet i den viste stillingen gir med en gang (engine.dragPreview – bare synlig informasjon): et lite merke
   // der en spesial dannes («Lifter!»), navnet på en superkombo mellom de to, og et blink på hindringer som treffes.
-  const FC_NAME = { bearer: 'Lifter', acrobat: 'Acrobat', conductor: 'Conductor', circus: 'Circus' };
-  const FC_COL = { bearer: '#f4a72c', acrobat: '#ff6fae', conductor: '#a77bff', circus: '#3fc4e8' };
+  const FC_NAME = { bearer: 'Lifter', acrobat: 'Acrobat', conductor: 'Conductor', circus: 'Circus', postman: 'Postman' };
+  const FC_COL = { bearer: '#f4a72c', acrobat: '#ff6fae', conductor: '#a77bff', circus: '#3fc4e8', postman: '#e2412f' };
   const FC_HIT = { wake: '#9fd0ff', crate: '#e2a865', guard: '#ffd23f', snowman: '#e9f4ff', stubborn: '#c9c2e6', umbrella: '#ff9ec7', snow: '#ffffff' };
   function forecastFor(grid, steps) {
     if (!steps || typeof ENG.dragPreview !== 'function' || !S) return null;
@@ -1865,13 +2012,31 @@ export function createBoard(rootEl, opts = {}) {
   }
   let fcKey = '';
   function renderForecast(F, show) {
-    const has = !!(F && ((F.specials && F.specials.length) || (F.superCombos && F.superCombos.length) || (F.hits && F.hits.length)));
-    const key = has ? JSON.stringify([F.specials, (F.superCombos || []).map(x => [x.cells, x.name]), (F.hits || []).filter(h => h.type !== 'snow')]) : '';
+    const nl = F && F.nearLinks && F.nearLinks[0], dl = (F && F.deliveries) || [];
+    const has = !!(F && ((F.specials && F.specials.length) || (F.superCombos && F.superCombos.length) || (F.hits && F.hits.length) || nl || dl.length));
+    const key = has ? JSON.stringify([F.specials, (F.superCombos || []).map(x => [x.cells, x.name]), (F.hits || []).filter(h => h.type !== 'snow'), nl ? [nl.cells, nl.links] : 0, dl.map(x => x.to)]) : '';
     if (key !== fcKey) {
       fcKey = key;
       const pc = v => (clamp(v, .25, N - .25) / N * 100).toFixed(3) + '%';
       let h = '';
       if (has) {
+        // nesten-kjede (pass 7): ett steg til gir en kjede – svak stiplet ramme rundt løpene og «×2 – one step»
+        if (nl && nl.runs && !(F.superCombos && F.superCombos.length)) {
+          const pp = v => (v / N * 100).toFixed(3) + '%';
+          for (const run of nl.runs) {
+            let r0 = N, r1 = -1, c0 = N, c1 = -1; for (const [r, c] of run) { r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c); }
+            h += `<div class="sb-fnl" style="left:${pp(c0 + .06)};top:${pp(r0 + .06)};width:${pp(c1 - c0 + .88)};height:${pp(r1 - r0 + .88)}"></div>`;
+          }
+          const [cx0, cy0] = centroid(nl.cells);
+          h += `<div class="sb-fnt" style="left:${pc(cx0)};top:${pc(cy0)}">×${nl.links} – one step</div>`;
+        }
+        // Postbudet går av: hvor pakken havner (3×3)
+        for (const x of dl) {
+          if (!x.to) continue;
+          const [tr, tc] = x.to, pp = v => (clamp(v, 0, N) / N * 100).toFixed(3) + '%';
+          const a0 = Math.max(0, tc - 1), b0 = Math.max(0, tr - 1), a1 = Math.min(N, tc + 2), b1 = Math.min(N, tr + 2);
+          h += `<div class="sb-fdl" style="left:${pp(a0 + .04)};top:${pp(b0 + .04)};width:${pp(a1 - a0 - .08)};height:${pp(b1 - b0 - .08)}"><i>${spIcon('postman', '#e2412f')}</i></div>`;
+        }
         for (const x of F.hits || []) {
           if (x.type === 'snow') continue;               // snøen er under alle treff – ikke støy
           const col = FC_HIT[x.type] || '#fff';
@@ -1894,6 +2059,7 @@ export function createBoard(rootEl, opts = {}) {
     const st = 'stroke="#2a1700" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"';
     const sym = kind === 'bearer' ? `<path d="M0,-5.6V5.6M-3.4,-2.6L0,-6L3.4,-2.6M-3.4,2.6L0,6L3.4,2.6" ${st}/>`
       : kind === 'acrobat' ? `<path d="M-5.6,0H5.6M-2.6,-3.4L-6,0L-2.6,3.4M2.6,-3.4L6,0L2.6,3.4" ${st}/>`
+      : kind === 'postman' ? `<rect x="-5.6" y="-4" width="11.2" height="8" rx="1.2" fill="#fffaf0" stroke="#2a1700" stroke-width="1.8"/><path d="M-5,-3.4L0,.8L5,-3.4" stroke="#2a1700" stroke-width="1.8" fill="none" stroke-linejoin="round"/>`
       : kind === 'conductor' ? `<path d="M0,-6L1.8,-1.9L6,-1.6L2.8,1.2L3.7,5.4L0,3.2L-3.7,5.4L-2.8,1.2L-6,-1.6L-1.8,-1.9Z" fill="#2a1700"/>`
       : `<circle r="2" fill="#2a1700"/><path d="M0,-6.2V-3.8M0,6.2V3.8M-6.2,0H-3.8M6.2,0H3.8" stroke="#2a1700" stroke-width="2" stroke-linecap="round"/>`;
     return `<svg viewBox="-11 -11 22 22"><circle r="10" fill="${col}" stroke="#fffaf0" stroke-width="1.8"/>${sym}</svg>`;
@@ -2097,6 +2263,7 @@ export function createBoard(rootEl, opts = {}) {
       }
     }
     for (const row of view) for (const t of row) if (t) { const sp = sprites.get(t.id); if (sp) sp.tile = t; }
+    if (d.dizzy && !reduced) dizzyAfter(d.dizzy, d.tiles.map(t => t.id));
     updateHints(); syncFew();
     poseDirty = true;
     if (ok) { try { onChange && onChange(S); } catch (e) { console.warn(e); } }
@@ -2117,7 +2284,7 @@ export function createBoard(rootEl, opts = {}) {
   // som dra: låser, maks lengde og commit). Enter/mellomrom velger ruta når en booster venter på et mål (hammer).
   // Enter = Ferdig, Z/Backspace = Angre og H = hint tas av main.js. Fokusringen vises bare etter tastebruk.
   const COLOR_NAMES = ['red', 'yellow', 'green', 'blue', 'purple', 'orange'];
-  const KIND_NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus star' };
+  const KIND_NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus star', postman: 'Postman' };
   let foc = { r: 0, c: 0 }, kbd = false;
   const focEl = document.createElement('div'); focEl.className = 'sb-focus'; focEl.setAttribute('aria-hidden', 'true');
   const srEl = document.createElement('div'); srEl.className = 'sb-sr'; srEl.setAttribute('aria-live', 'polite');
@@ -2194,6 +2361,7 @@ export function createBoard(rootEl, opts = {}) {
     return true;
   }
   function onKey(e) {
+    poke();
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const k = e.key, arrows = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
     if (picking && (k === 'Enter' || k === ' ')) {
@@ -2435,7 +2603,7 @@ export function createBoard(rootEl, opts = {}) {
     await wait(470);
   }
   async function playRemove(ev, ctx) {
-    if (ev.reason === 'special') {          // animert av activate – bare rydd
+    if (ev.reason === 'special' || ev.reason === 'hop') {          // animert av activate / hop – bare rydd
       for (const [r, c] of ev.cells) { const t = view[r][c]; if (!t) continue; const sp = sprites.get(t.id); if (sp && !sp.dying) hopOut(sp, r, c, 0, 0); if (t.rare) (ctx.rareAt || (ctx.rareAt = new Map())).set(t.id, [r, c]); view[r][c] = null; }
       reindex();
       return;
@@ -2450,7 +2618,8 @@ export function createBoard(rootEl, opts = {}) {
       const dx = c + .5 - ctr[0], dy = r + .5 - ctr[1], d = Math.hypot(dx, dy);
       const delay = Math.min(170, d * 48);
       maxDelay = Math.max(maxDelay, delay);
-      if (sp) { if (t.rare && !reduced) rareWave(sp, r, c, delay); else hopOut(sp, r, c, delay, d > .3 ? clamp(dx / d, -1, 1) : 0, { hammer: ev.reason === 'hammer' }); any = true; }
+      if (sp && sp.ownExit) { /* Pip fanget: går sin egen vei */ }
+      else if (sp) { if (t.rare && !reduced) rareWave(sp, r, c, delay); else hopOut(sp, r, c, delay, d > .3 ? clamp(dx / d, -1, 1) : 0, { hammer: ev.reason === 'hammer' }); any = true; }
       if (t.rare) (ctx.rareAt || (ctx.rareAt = new Map())).set(t.id, [r, c]);
       view[r][c] = null;
     }
@@ -2494,6 +2663,7 @@ export function createBoard(rootEl, opts = {}) {
       case 'conductor': p = conductor(ev, sp, cellsSp); break;
       case 'acrobat': p = acrobat(ev, sp, cellsSp); break;
       case 'circus': p = circus(ev, sp, cellsSp); break;
+      case 'postman': p = postman(ev, sp, cellsSp); break;
       default: hopOut(sp, ev.r, ev.c, 0, 0); for (const x of cellsSp) hopOut(x.sp, x.r, x.c, 40, 0); p = wait(400);
     }
     // Festparaden: neste spesial går av mens denne fortsatt er på vei ut (overlapp) – vent bare til «smellet»
@@ -2501,7 +2671,7 @@ export function createBoard(rootEl, opts = {}) {
     return p;
   }
   // når effekten har tatt brikkene (ms på brettets klokke): derfra kan neste spesial i paraden starte
-  const FINALE_BEAT = { bearer: 240 + 700 * .32, acrobat: 380, conductor: 400 + 260, circus: 440 + 140 };
+  const FINALE_BEAT = { bearer: 240 + 700 * .32, acrobat: 380, conductor: 400 + 260, circus: 440 + 140, postman: 420 };
   // Bæreren: setter seg på huk, løfter – hele kolonnen bæres opp og ut
   async function bearer(ev, sp, cells) {
     const { r, c } = ev, all = [{ r, c, sp, me: true }, ...cells];
@@ -2654,6 +2824,166 @@ export function createBoard(rootEl, opts = {}) {
     await wait(560);
   }
 
+  // Postbudet (pass 7): sykler til leveringsstedet (ev.to), slipper pakken – alt i 3×3 rundt den blåses ut – og sykler av brettet
+  const BIKE = (dir, ph) => {
+    const sp = (cx, cy) => { let d = ''; for (let i = 0; i < 3; i++) { const a = ph + i * TAU / 3; d += `M${cx},${cy}l${(Math.cos(a) * 8.6).toFixed(1)},${(Math.sin(a) * 8.6).toFixed(1)}`; } return d; };
+    const g = `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="25" cy="87" r="10" stroke="#2a1d2e" stroke-width="3.4"/><circle cx="77" cy="87" r="10" stroke="#2a1d2e" stroke-width="3.4"/>` +
+      `<path d="${sp(25, 87)}${sp(77, 87)}" stroke="#9aa3b5" stroke-width="1.2"/><path d="M25,87L44,72L68,72L77,87M44,72L52,88L25,87M68,72L71,60l6,-1.6" stroke="#e2412f" stroke-width="3.6"/>` +
+      `<path d="M40,69h9" stroke="#2a1d2e" stroke-width="3.4"/></g><rect x="13" y="66" width="16" height="11" rx="2" fill="#c98b4b" stroke="#8a5a2b" stroke-width="1.4"/><path d="M13,70.5h16M21,66v11" stroke="#8a5a2b" stroke-width="1.2"/>`;
+    return dir < 0 ? `<g transform="translate(100 0) scale(-1 1)">${g}</g>` : g;
+  };
+  async function postman(ev, sp, cells) {
+    const { r, c } = ev, to = Array.isArray(ev.to) && ev.to.length === 2 && !Array.isArray(ev.to[0]) ? ev.to : [r, c];
+    const [tr, tc] = to, dx = tc - c, dy = tr - r, dist = Math.hypot(dx, dy);
+    const dir = dx < -.01 ? -1 : dx > .01 ? 1 : (c < (N - 1) / 2 ? 1 : -1);
+    const RIDE = dist < .5 ? 200 : clamp(220 + dist * 110, 280, 720), DROP = 220, OFF = 480, offD = dir > 0 ? N - tc + .6 : tc + 1.6;
+    A_().whoosh(.5);
+    const ride = (ph, by) => withOv(svgOf(sp.tile, walkPose(ph, { by: by - 3, shadow: false }), 1, dir), BIKE(dir, ph));
+    anim(sp, RIDE + DROP + OFF, (k, s, local) => {
+      s.z = 360;
+      if (local < RIDE) {
+        const e = smooth(local / RIDE), ph = Math.round(local / 1000 * TAU * 2.4 * 5) / 5;
+        s.x = lerp(c, tc, e); s.y = lerp(r, tr, e) - Math.sin(Math.PI * e) * Math.min(.45, dist * .08);
+        return [ride(ph, 0), dir < 0 ? 'L' : 'R'];
+      }
+      if (local < RIDE + DROP) {                       // bremser og løfter pakken høyt
+        s.x = tc; s.y = tr; const u = smooth((local - RIDE) / 120);
+        return [withOv(svgOf(s.tile, { face: 'happy', LH: lerpP(DEF_LH(0), [30, 12], u), RH: lerpP(DEF_RH(0), [70, 12], u), straight: u > .6, by: -3, LF: [44, 95], RF: [56, 95], shadow: false }), BIKE(dir, 0))];
+      }
+      const u = (local - RIDE - DROP) / OFF, e = inQ(u);
+      s.x = tc + dir * e * offD; s.y = tr; s.op = 1 - smooth((u - .55) / .45);
+      return [ride(Math.round(u * 30) / 5, 0), dir < 0 ? 'L' : 'R'];
+    }, { kill: true, cues: [{ at: RIDE + 60, fn: () => {
+      FX.burst(tc + .5, tr + .5, '#e2412f', { n: 12, radius: 46, power: 1.2 });
+      FX.sparkle(tc + .5, tr + .45, ['#fffaf0', '#e2412f', HONEY], 26, { power: 1.1 });
+      FX.shake(6, 300); flinch(tc + .5, tr + .5, 2.6, .9); A_().stomp(); A_().pop();
+    } }] });
+    sp.dying = true;
+    for (const x of cells) {
+      const ddx = x.c - tc, ddy = x.r - tr, d = Math.hypot(ddx, ddy) || 1;
+      x.sp.dying = true;
+      anim(x.sp, RIDE + 60 + d * 30, (k, s2, local) => {
+        s2.x = x.c; s2.y = x.r;
+        const o = idlePose(s2), px = lerp(c, tc, smooth(clamp01(local / RIDE))) - x.c, py = lerp(r, tr, smooth(clamp01(local / RIDE))) - x.r, pd = Math.hypot(px, py) || 1;
+        o.lx = Math.round(px / pd * 4) / 2; o.ly = Math.round(py / pd * 3) / 2; o.face = 'open';
+        return [svgOf(s2.tile, o)];
+      }, { then: s2 => { const v = Math.max(1.8, 3.4 - d * .5); fling(s2, x.r, x.c, 0, ddx / d * v, ddy / d * v - 2.2, (ddx >= 0 ? 1 : -1) * 240, { dur: 480, fade: [.1, .42], shrink: .45 }); } });
+    }
+    await wait(RIDE + 60 + 420);
+  }
+  // ── pass 7: ivrige siste (hop), Pip (tag / fanget / bytter plass) ──
+  async function playHop(ev, ctx) {
+    const ids = ev.tileIds || [], cells = ev.cells || [], tos = ev.to || [];
+    let maxT = 0;
+    ids.forEach((id, i) => {
+      const sp = sprites.get(id), from = cells[i], to = tos[i] || from; if (!sp || !from) return;
+      const [r0, c0] = from, [r1, c1] = to, D = 560, delay = i * 70;
+      maxT = Math.max(maxT, delay + D);
+      sp.dying = true;
+      anim(sp, D, (k, s) => {
+        const e = smooth(clamp01(k / .7));
+        s.x = lerp(c0, c1, e); s.y = lerp(r0, r1, e) - Math.sin(Math.PI * e) * .55; s.z = 380;
+        s.rot = (c1 - c0 || 1) * Math.sin(Math.PI * e) * 10;
+        if (k > .7) { const q = (k - .7) / .3; s.y = r1 - .5 * outQ(q); s.op = 1 - smooth(q); s.sc = 1 - .15 * q; }
+        const up = smooth(k / .25);
+        return [svgOf(s.tile, { face: 'wee', LH: lerpP(DEF_LH(0), [26, 12], up), RH: lerpP(DEF_RH(0), [74, 12], up), straight: up > .6, LF: [44, 94], RF: [56, 94], shadow: false, blink: 0 })];
+      }, { delay, kill: true, cues: [{ at: D * .68, fn: () => { FX.burst(c1 + .5, r1 + .6, COLS[sp.tile.color], { n: 7, radius: 22, power: .8 }); A_().pop(); } }] });
+      if (i === 0) later(DUR(delay + 60), () => FX.bubble(c0 + .5, r0 + .05, ['Me too!', 'Wait for me!', 'Count me in!'][id % 3], 900));
+    });
+    await wait(Math.min(420, maxT));
+  }
+  async function playPipTag(ev) {
+    (ev.tileIds || []).forEach((id, i) => {
+      const sp = sprites.get(id), rc = cellOf.get(id); if (!sp || !rc) return;
+      const [r, c] = rc, hits = (ev.hits || [])[i] | 0;
+      const t = view[r][c]; if (t) { t.pipHits = hits; sp.tile = t; sp.key = ''; }
+      FX.burst(c + .5, r + .3, '#ffd23f', { n: 6, radius: 18, power: .7 });
+      anim(sp, 560, (k, s, local) => {
+        s.x = c + Math.sin(local / 30) * .03 * (1 - k); s.y = r - Math.sin(Math.PI * clamp01(k / .5)) * .12;
+        const o = idlePose(s); o.face = k < .5 ? 'oh' : 'giggle'; o.LH = [36, 30]; o.RH = [64, 30];
+        return [svgOf(s.tile, o)];
+      });
+      if (hits < 2) later(DUR(120), () => FX.bubble(c + .5, r + .05, ['Hey!', 'Missed me!', 'Nearly!'][(id + hits) % 3], 1000));
+    });
+    A_().pop();
+    await wait(300);
+  }
+  async function playPipCaught(ev) {
+    (ev.tileIds || []).forEach(id => {
+      const sp = sprites.get(id), rc = cellOf.get(id); if (!sp || !rc) return;
+      const [r, c] = rc, D = 1150;
+      sp.ownExit = true; sp.dying = true;
+      FX.bubble(c + .5, r + .05, 'Okay, okay – you got me!', 1300);
+      anim(sp, D, (k, s, local) => {
+        s.x = c; s.y = r; s.z = 360;
+        if (local < 650) {                              // hendene opp, skuldertrekk, et frekt flir
+          const u = smooth(local / 160), w = Math.sin(local / 1000 * TAU * 2) * 3;
+          const o = { face: local < 330 ? 'oh' : 'laugh', LH: lerpP(DEF_LH(0), [27, 16 + w], u), RH: lerpP(DEF_RH(0), [73, 16 - w], u), straight: u > .6, by: Math.abs(w) * .4 };
+          return [svgOf(s.tile, o)];
+        }
+        const q = (local - 650) / (D - 650), e = outQ(q);          // hopper av gårde til byen
+        s.y = r - 1 * e; s.x = c + .4 * q; s.rot = 14 * q; s.op = 1 - smooth((q - .25) / .6);
+        return [svgOf(s.tile, { face: 'wee', LH: [29, 10], RH: [71, 10], straight: true, LF: [46, 96], RF: [54, 96], shadow: false })];
+      }, { kill: true, cues: [{ at: 650, fn: () => { FX.sparkle(c + .5, r + .4, ['#ff8a2b', '#fff6c2', '#ffffff'], 26, { power: 1 }); A_().cheer(6); } }] });
+    });
+    await wait(800);
+  }
+  async function playPipSwap(ev) {
+    const [pid, oid] = ev.tileIds || [], [r0, c0] = ev.from || [], [r1, c1] = ev.to || [];
+    if (r0 == null || r1 == null) return;
+    const a = view[r0] && view[r0][c0], b = view[r1] && view[r1][c1];
+    if (!a || !b || a.id !== pid || (oid != null && b.id !== oid)) return;      // visningen er ikke i takt – resync tar det
+    view[r0][c0] = b; view[r1][c1] = a; reindex();
+    const pa = sprites.get(a.id), pb = sprites.get(b.id), D = 560;
+    A_().whoosh(.4);
+    if (pa) anim(pa, D, (k, s) => {
+      const e = smooth(k); s.x = lerp(c0, c1, e); s.y = lerp(r0, r1, e) - Math.sin(Math.PI * e) * .6; s.z = 380; s.rot = (c1 - c0 || r0 - r1) * 360 * e;
+      return [svgOf(s.tile, { face: 'giggle', LH: [36, 40], RH: [64, 40], LF: [44, 88], RF: [56, 88], shadow: false, blink: 0 })];
+    }, { then: s => land(s, 'hop', r1, c1) });
+    if (pb) anim(pb, D, (k, s) => {
+      const e = smooth(k); s.x = lerp(c1, c0, e); s.y = lerp(r1, r0, e); s.z = 200;
+      const o = idlePose(s); o.face = 'oh'; o.lx = Math.sign(c1 - c0) * 1.6; o.ly = Math.sign(r1 - r0) * 1.4;
+      return [svgOf(s.tile, o)];
+    }, { then: s => land(s, 'hop', r0, c0) });
+    later(DUR(D * .5), () => FX.bubble(c1 + .5, r1 + .05, ['Ha!', 'Swapsies!', 'Over here!'][pid % 3], 900));
+    await wait(D + 80);
+  }
+  // ivrig figur (de siste i en redningsfarge): vinker til spilleren og småhopper
+  function waveEager(sp) {
+    const rc = cellOf.get(sp.id); if (!rc) return;
+    const [r, c] = rc, D = 1300;
+    anim(sp, D, (k, s, local) => {
+      s.x = c; s.y = r;
+      const o = idlePose(s), by0 = o.by || 0, up = smooth(local / 180) * (1 - smooth((local - D + 220) / 220));
+      const ph = Math.round(local / 1000 * 3.2 * 8) / 8, w = Math.sin(ph * TAU) * 6;
+      o.RH = lerpP(o.RH || DEF_RH(by0), [74 + w, 14], up); o.straight = false; o.face = up > .3 ? 'happy' : o.face; o.ly = .6 * up;
+      liftPose(o, Math.abs(Math.sin(ph * Math.PI)) * 2.2 * up);
+      return [svgOf(s.tile, o)];
+    });
+  }
+  // svimmel (easteregg): linja dratt rundt 3+ ganger i ett drag – spiraløyne, vingling, kanskje et nys. Ingen spilleffekt.
+  function dizzyLine(d) {
+    const loops = Math.floor((d.trav || 0) / Math.max(1, d.M)), sneeze = Math.random() < .3;
+    const tileIds = (d.tiles || []).map(t => t.id);
+    let told = false;
+    try { if (typeof opts.onDizzy === 'function') { opts.onDizzy({ axis: d.axis, idx: d.idx, loops, tileIds, sneeze }); told = true; } } catch (e) { console.warn(e); }
+    d.dizzy = { sneeze, told, who: tileIds[(Math.random() * tileIds.length) | 0] };
+  }
+  function dizzyAfter(dz, ids) {
+    for (const id of ids) {
+      const sp = sprites.get(id), rc = cellOf.get(id); if (!sp || !rc || sp.dying) continue;
+      const [r, c] = rc, D = 1700 + (id % 4) * 120;
+      anim(sp, D, (k, s, local) => {
+        s.x = c; s.y = r;
+        const f = 1 - smooth((local - D + 400) / 400), wob = Math.sin(local / 1000 * TAU * 1.6 + id) * f;
+        s.rot = Math.round(wob * 8) ; s.ox = 0;
+        const o = idlePose(s); o.face = f > .3 ? 'dizzy' : o.face; o.tilt = Math.round(wob * 10); o.hx = 50 + Math.round(wob * 4) / 2;
+        return [svgOf(s.tile, o)];
+      }, { then: s => { s.rot = 0; if (dz.sneeze && id === dz.who) life.start(id, 'sneeze', T + 80); } });
+    }
+    if (!dz.told) { const rc = cellOf.get(dz.who); if (rc) FX.bubble(rc[1] + .5, rc[0] + .05, 'Whoa… again!', 1300); }
+  }
+
   // ── superkombo: de to møtes, holder hender, glød bygger seg opp, kort sakte film med navnet, så smell ──
   async function playCombo(ev, ctx) {
     renderHints(null, false, false);
@@ -2662,12 +2992,16 @@ export function createBoard(rootEl, opts = {}) {
     const col = COLS[ev.color] || HONEY, col2 = COLS[ev.partnerColor] || HONEY;
     if (slowOn) setSlow(false);
     ctx.slowSpecial = true;
-    setZoom(1.07, c + .5, r + .5);
     mood = { focus: [[c + .5, r + .5]], t0: T, t1: 0 };
     const dist = Math.hypot(pr - r, pc - c);
     // kjent kombo (sett ≥ 10 ganger): kortere oppladning og kortere sakte film – første gangene får hele forestillingen
     const fam = !ctx.finale && famSeen('combo:' + (ev.key || ev.name)) >= FAM_AFTER;
-    const MEET = clamp(240 + 130 * dist, 320, 820) * (fam ? .7 : 1), GLOW = fam ? 340 : 680, SLOWPH = fam ? 160 : 300, BANG = MEET + GLOW + SLOWPH;
+    // pass 7: bare den første superkomboen i en runde får hele forestillingen; nr. 2, 3 … er et kort «stikk» (≤ 0,8 s
+    // fram til smellet, ingen sakte film) og navnet havner i lista i hjørnet (fx.comboList) – ikke en ny stor tittel
+    ctx.comboN = (ctx.comboN || 0) + 1;
+    const sting = !ctx.finale && ctx.comboN > 1;
+    const MEET = sting ? clamp(160 + 70 * dist, 220, 380) : clamp(240 + 130 * dist, 320, 820) * (fam ? .7 : 1),
+      GLOW = sting ? 220 : fam ? 340 : 680, SLOWPH = sting ? 120 : fam ? 160 : 300, BANG = MEET + GLOW + SLOWPH;
     // møteplass: side om side i midtruta
     const bLeft = pc < c;
     const ax = c + (bLeft ? .21 : -.21), bx = c + (bLeft ? -.21 : .21);
@@ -2716,6 +3050,7 @@ export function createBoard(rootEl, opts = {}) {
         return [svgOf(s.tile, { LH: [24, 10], RH: [76, 10], straight: true, LF: [44, 95], RF: [56, 95], face: 'open', shadow: false, blink: 0 })];
       }, { kill: true, cues: !isB ? [{ at: MEET, fn: () => { A_().clasp(); A_().charge((GLOW + SLOWPH / .35) / 1000); } }] : [] });
     };
+    setZoom(sting ? 1.03 : 1.07, c + .5, r + .5);
     const T0 = T;
     pair(a, c, r, ax, false);
     pair(b, pc, pr, bx, true);
@@ -2750,15 +3085,16 @@ export function createBoard(rootEl, opts = {}) {
       fling(sp, rr, cc, 0, vx, vy, (dx >= 0 ? 1 : -1) * (220 + (sp.id % 5) * 50), { dur: 520, fade: [.1, .45], shrink: .45 });
     };
     const key = ev.key;
+    const dests = Array.isArray(ev.to) ? (Array.isArray(ev.to[0]) ? ev.to : ev.to.length === 2 ? [ev.to] : []) : [];
     const modeFor = kind => kind === 'bearer' ? 'up' : kind === 'acrobat' ? 'side' : 'radial';
     let total = BANG + 650;
     if (ev.parts && ev.parts.length) {
       // dirigent-kombo: fargen får spesialpynt én etter én, så går de av etter tur
-      const n = ev.parts.length, MARK = 110, STEP = clamp(1400 / n, 110, 170);
-      const fireAt0 = BANG + 260 + n * 55 + 200;
+      const n = ev.parts.length, MARK = 110, STEP = sting ? clamp(700 / n, 60, 110) : clamp(1400 / n, 110, 170), MSTEP = sting ? 30 : 55;
+      const fireAt0 = BANG + (sting ? 160 : 260) + n * MSTEP + (sting ? 100 : 200);
       ev.parts.forEach((p, i) => {
         const sp = spriteAt(p.r, p.c);
-        const markAt = BANG + MARK + i * 55, fireAt = fireAt0 + i * STEP;
+        const markAt = BANG + MARK + i * MSTEP, fireAt = fireAt0 + i * STEP;
         if (sp) {
           sp.dying = true;
           let marked = false;
@@ -2789,17 +3125,35 @@ export function createBoard(rootEl, opts = {}) {
       for (const [rr, cc] of ev.cells) {
         const csp = spriteAt(rr, cc); if (!csp || csp.dying) continue;
         const d = Math.hypot(rr - r, cc - c);
-        look(csp, rr, cc, BANG + Math.min(380, d * 34), s => flingOut(s, rr, cc, [cx, cy], mode));
+        // Postbud-kombo: blåses ut fra nærmeste leveringssted
+        let from = [cx, cy];
+        if (dests.length) { let bd = 1e9; for (const [tr, tc] of dests) { const q = Math.hypot(tr - rr, tc - cc); if (q < bd) { bd = q; from = [tc + .5, tr + .5]; } } }
+        look(csp, rr, cc, BANG + Math.min(380, d * 34), s => flingOut(s, rr, cc, from, mode));
         total = Math.max(total, BANG + Math.min(380, d * 34) + 560);
       }
     }
     await wait(MEET + GLOW);
-    // sakte film: navnet på komboen
-    setSlow(true, fam ? .6 : .35);
-    if (fx && fx.title) fx.title(ev.name + '!', `+${fmtN(ev.points)}`, reduced ? 1100 : fam ? 1200 : 1800);
-    A_().hei(6, [a && a.tile, b && b.tile].filter(Boolean).map(who_));
-    await wait(SLOWPH);
-    setSlow(false);
+    // sakte film: navnet på komboen (første i runden); de neste: navnet rett inn i hjørnelista, ingen sakte film
+    const ord = ['', '', '2nd combo!', '3rd combo!'][ctx.comboN] || `${ctx.comboN}th combo!`;
+    if (sting) {
+      if (fx && fx.comboList) {
+        // lista samler rundens komboer: den første kommer inn sammen med den andre
+        fx.hurryTitles?.();
+        if (ctx.firstCombo && !ctx.firstCombo.listed) { ctx.firstCombo.listed = true; fx.comboList(ctx.firstCombo.name, ctx.firstCombo.pts, '', { quiet: true }); }
+        fx.comboList(ev.name + '!', `+${fmtN(ev.points)}`, ord);
+      }
+      else if (fx && fx.title) fx.title(ev.name + '!', `+${fmtN(ev.points)}`, 900);
+      A_().hei(5, [a && a.tile, b && b.tile].filter(Boolean).map(who_));
+      await wait(SLOWPH);
+    } else {
+      setSlow(true, fam ? .6 : .35);
+      const ms = reduced ? 1100 : fam ? 1200 : 1800;
+      if (fx && fx.title) fx.title(ev.name + '!', `+${fmtN(ev.points)}`, ms);
+      if (!ctx.finale) ctx.firstCombo = { name: ev.name + '!', pts: `+${fmtN(ev.points)}` };
+      A_().hei(6, [a && a.tile, b && b.tile].filter(Boolean).map(who_));
+      await wait(SLOWPH);
+      setSlow(false);
+    }
     // smell
     const big = ev.cells.length + (ev.parts ? ev.parts.length : 0);
     const [fxX, fxY] = fxPt(cx, cy);
@@ -2809,6 +3163,11 @@ export function createBoard(rootEl, opts = {}) {
     FX.burst(cx, cy, col, { n: 16, radius: 80, power: 1.7 });
     FX.burst(cx, cy, col2, { n: 10, radius: 120, power: 1.2 });
     FX.shake(Math.min(14, 7 + big * .2), 620); flinch(cx, cy, 4.2, 1);
+    // pakkene lander: rødt smell og glimt på hvert leveringssted, ett etter ett
+    dests.forEach(([tr, tc], i) => later(DUR(60 + i * 110), () => {
+      FX.burst(tc + .5, tr + .5, '#e2412f', { n: 10, radius: 40, power: 1.1 });
+      FX.sparkle(tc + .5, tr + .45, ['#fffaf0', '#e2412f', HONEY], 16, { power: 1 }); flinch(tc + .5, tr + .5, 2, .7); A_().pop();
+    }));
     later(DUR(380), () => cheerBoard(cx, cy));
     A_().boom(Math.min(1.4, .7 + big / 40)); A_().cheer(12);
     try { navigator.vibrate && navigator.vibrate([30, 40, 60]); } catch (e) {}
@@ -2920,7 +3279,7 @@ export function createBoard(rootEl, opts = {}) {
   }
   // Spesialens navn i en boble: høyst én slik tekst per runde (tilbakemeldingskøen). Lages flere i samme steg, samles
   // de i én boble («3 Acrobats!», «Lifter + Acrobat!»). main kan stenge (talkGate() -> false) og får vite når (onTalk).
-  const PLURAL = { bearer: 'Lifters', conductor: 'Conductors', acrobat: 'Acrobats', circus: 'Circuses' };
+  const PLURAL = { bearer: 'Lifters', conductor: 'Conductors', acrobat: 'Acrobats', circus: 'Circuses', postman: 'Postmen' };
   function specialLabel(events, i) {
     const kinds = [];
     for (let j = i; j < events.length; j++) {
@@ -3259,7 +3618,8 @@ export function createBoard(rootEl, opts = {}) {
     cancelDrag(true);
     if (coach && coach.hint) setCoach(null);
     hushGags(4000);
-    busy = true; boardEl.classList.add('sb-busy');
+    busy = true; boardEl.classList.add('sb-busy'); poke();
+    endLucky();
     reduced = reducedMotion();
     try { pets.round(); } catch (e) {}
     if (!viewMatches(events, view) && prevView && viewMatches(events, prevView)) {
@@ -3319,6 +3679,10 @@ export function createBoard(rootEl, opts = {}) {
           case 'bank': await playBank(ev); break;
           case 'specialCreated': await playSpecialCreated(ev, ctx, events, i); break;
           case 'rare': await playRare(ev, ctx); break;
+          case 'hop': await playHop(ev, ctx); break;
+          case 'pip': await playPipTag(ev); break;
+          case 'pipCaught': await playPipCaught(ev); break;
+          case 'pipSwap': await playPipSwap(ev); break;
           case 'fillStep': {
             if (!fillStarted) {
               fillStarted = true;
@@ -3355,6 +3719,7 @@ export function createBoard(rootEl, opts = {}) {
       // synk med motorens tilstand (skal allerede være lik)
       const st = pendingState || S; pendingState = null;
       resync(st);
+      syncExtras();
       if (stage.classList.contains('sb-dip')) { void getComputedStyle(stage).opacity; stage.classList.remove('sb-dip'); }
       release();
     }
@@ -3367,7 +3732,7 @@ export function createBoard(rootEl, opts = {}) {
     for (let r = 0; r < N && same; r++) for (let c = 0; c < N; c++) {
       const a = view[r] && view[r][c], b = nv[r][c];
       if ((a && a.id) !== (b && b.id) || (a && b && (a.kind !== b.kind || !!a.sleep !== !!b.sleep || !!a.crate !== !!b.crate || !!a.stubborn !== !!b.stubborn || a.color !== b.color ||
-        !!a.umbrella !== !!b.umbrella || !!a.guard !== !!b.guard || !!a.home !== !!b.home || (a.snowman | 0) !== (b.snowman | 0)))) { same = false; break; }
+        !!a.umbrella !== !!b.umbrella || !!a.guard !== !!b.guard || !!a.home !== !!b.home || (a.snowman | 0) !== (b.snowman | 0) || !!a.pip !== !!b.pip || (a.pipHits | 0) !== (b.pipHits | 0)))) { same = false; break; }
       if (b && (!sprites.get(b.id) || sprites.get(b.id).dying)) { same = false; break; }
     }
     if (!same) { setState(state, { force: true }); return; }
@@ -3462,7 +3827,7 @@ export function createBoard(rootEl, opts = {}) {
     } else if (spec.target) { bannerSide(spec.pos || 'top'); makeHand(true); }
     else { bannerSide(spec.pos || 'top'); dropHand(); }
     setBanner(spec.text);
-    kick();
+    poke();
   }
   // spøkelseslinja: øyeblikksbilder av figurene i linja (bare lagene som vises nå), to kopier for wrap
   function buildGhost() {
@@ -3501,7 +3866,7 @@ export function createBoard(rootEl, opts = {}) {
       const ri = ring.indexOf(i);
       for (const k of door ? [0] : useRing ? [0, -N] : [-N, 0, N]) {
         const el = sp.el.cloneNode(true);
-        for (const g of el.querySelectorAll('svg > g')) if (g.style.display === 'none') g.remove();
+        for (const g of el.querySelectorAll('svg.sb-lo > g, svg.sb-hi > g')) if (g.style.display !== 'inline') g.remove();
         el.style.opacity = ''; el.style.zIndex = '';
         const x = row ? i + k : c.idx, y = row ? c.idx : i + k;
         el.style.transform = `translate(${x * 100}%,${y * 100}%)`;
@@ -3906,7 +4271,9 @@ export function createBoard(rootEl, opts = {}) {
     note(text, ms) { note(text, ms); },
     get busy() { return busy; },
     get _T() { return T; },
-    get _frames() { return frameNo; },          // testhjelp: antall bilder brettet har tegnet (tomgang: ~12/s)
+    get _frames() { return frameNo; },
+    // testhjelp (pass 7): mal-cache og hvile
+    debugPerf() { let n = 0; for (const sp of sprites.values()) n += (sp.loEl.__c ? sp.loEl.__c.size : 0) + (sp.hiEl.__c ? sp.hiEl.__c.size : 0); return { tplHit, tplMiss, tpl: TPL.size, layers: n, resting, domOps, active: [...sprites.values()].filter(sp => !sp.rest || sp.lbusy).map(sp => [sp.id, sp.lbusy ? 1 : 0, life.active(sp.id), sp.gD ? 1 : 0, sp.anim ? 1 : 0, sp.key]) }; },          // testhjelp: antall bilder brettet har tegnet (tomgang: ~12/s)
     destroy() {
       destroyed = true; if (raf) cancelAnimationFrame(raf); raf = 0; clearTimeout(idleTimer); idleTimer = 0;
       boardEl.removeEventListener('pointerdown', onDown); boardEl.removeEventListener('pointermove', onMove);

@@ -209,7 +209,7 @@ export const LEVELS = [
   {
     id: 10, chapter: 3, name: 'Hand in Hand', teach: 'chain', hintAfterTutorial: true,
     intro: 'Two matches of different colors end to end in the same line hold hands: a chain! Every figure holding hands counts. Line up both before you tap “Done”.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'hand-i-hand',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 9, seed: 'hand-i-hand',
     layout: [
       '0 3 2 2 3 2',
       '1 1 0 1 0 3',
@@ -232,8 +232,8 @@ export const LEVELS = [
   },
   {
     id: 12, chapter: 3, name: 'Circus!', teach: 'circus', noStreakBonus: true,
-    intro: 'Five alike in an L or a T – one row and one column sharing a corner – become the Circus! When it joins a match, the big top goes off with a bang and everything around it vanishes.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'sirkus',
+    intro: 'Five alike in an L or a T – one row and one column sharing a corner – become the Circus! When it joins a match, the big top goes off with a bang and everything around it vanishes. Four slides per round here.',
+    N: 7, C: 5, moves: 4, maxLen: 2, rounds: 7, seed: 'sirkus',
     // pass 6: en L av lilla ligger ett skyv unna (rad 3 to steg til høyre: 4 4 4 i hjørnet under to lilla)
     layout: [
       '. . . . . . .',
@@ -244,7 +244,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'special', kind: 'circus', n: 2 }, { type: 'rescue', color: 4, n: 31 }], starRounds: [6, 5],
+    goals: [{ type: 'special', kind: 'circus', n: 2 }, { type: 'rescue', color: 4, n: 33 }], starRounds: [6, 5],
   },
   {
     id: 13, chapter: 3, name: 'Best Friends', hard: true, teach: 'combo', noStreakBonus: true,
@@ -311,8 +311,8 @@ export const LEVELS = [
   // ------------------------------------------------------------------ 5 Sta
   {
     id: 17, chapter: 5, name: 'Stubborn as a Mule', teach: 'stubborn',
-    intro: 'Stubborn figures stay put the first time they’re in a match. The second time, they come along! Rescue the yellows.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'sta-esel',
+    intro: 'Stubborn figures stay put the first time they’re in a match. The second time, they come along! Four slides per round – rescue the yellows.',
+    N: 6, C: 4, moves: 4, maxLen: 2, rounds: 7, seed: 'sta-esel',
     layout: [
       '. . . . . .',
       '. . 1s . . .',
@@ -321,27 +321,27 @@ export const LEVELS = [
       '. . . 1s . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 1, n: 30 }], starRounds: [6, 5],
+    goals: [{ type: 'rescue', color: 1, n: 34 }], starRounds: [6, 5],
   },
   {
-    id: 18, chapter: 5, name: 'Mule Gang', teach: 'stubborn',
-    intro: 'A whole gang of mules in the middle. Five short slides per round – win them over and rescue the blues.',
+    id: 18, chapter: 5, name: 'Mule Gang', teach: 'pip',
+    intro: 'A gang of mules in the middle – and Pip the Mischief Kid in the striped hood! Every round he swaps places with a neighbour (the arrow shows where). Match right next to him twice to catch him. Five short slides per round.',
     N: 7, C: 5, moves: 5, maxLen: 1, rounds: 10, seed: 'stabukker',
     layout: [
       '. . . . . . .',
-      '. . . . . . .',
+      '. . . . . p .',
       '. . 3s 0s 3s . .',
       '. . 1s 3s 1s . .',
       '. . 3s 2s 3s . .',
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 3, n: 39 }], starRounds: [6, 5],
+    goals: [{ type: 'pip', n: 'all' }, { type: 'rescue', color: 3, n: 37 }], starRounds: [6, 4],
   },
   {
     id: 19, chapter: 5, name: 'Stubborn and Sleepy', hard: true, teach: 'stubborn',
     intro: 'Stubborn guards watch over the sleepers. Get past them and wake them up!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'sta-og-sovnig-v2',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'sta-og-sovnig-v2-d1',
     layout: [
       '. . . . . . .',
       '. 0s 1z 2s . . .',
@@ -351,7 +351,7 @@ export const LEVELS = [
       '. 4s 0z 1s . . .',
       '. . 2s . . . .',
     ],
-    goals: [{ type: 'wake', n: 3 }, { type: 'rescue', color: 0, n: 35 }], starRounds: [8, 7],
+    goals: [{ type: 'wake', n: 3 }, { type: 'rescue', color: 0, n: 37 }], starRounds: [8, 7],
   },
 
   // ------------------------------------------------------------------ 6 Kasser
@@ -371,8 +371,8 @@ export const LEVELS = [
   },
   {
     id: 21, chapter: 6, name: 'The Warehouse', teach: 'crate',
-    intro: 'The crates come in pairs. Smash them one by one – that frees up the rows.',
-    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 4, seed: 'lageret',
+    intro: 'The crates come in pairs. Smash them one by one – that frees up the rows. Three slides per round, each up to three steps.',
+    N: 7, C: 4, moves: 3, maxLen: 3, rounds: 4, seed: 'lageret',
     layout: [
       '. . . . . . .',
       '. 1k 2k . . . .',
@@ -385,24 +385,25 @@ export const LEVELS = [
     goals: [{ type: 'crate', n: 6 }, { type: 'rescue', color: 1, n: 27 }], starRounds: [4, 3],
   },
   {
-    id: 22, chapter: 6, name: 'Parcel Post', teach: 'crate',
-    intro: 'Crates along the edge. Special figures smash crates too – make some! Two long slides per round.',
-    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 6, seed: 'pakkeposten',
+    // pass 7: Postmannens leksjon (idé #9). Grønn kolonne 3 tre steg opp gir en P-form (2×2 + én i forlengelsen) = Postmann.
+    id: 22, chapter: 6, name: 'Parcel Post', teach: 'postman', noStreakBonus: true,
+    intro: 'Meet the Postman! A 2×2 square with one more in line – a P shape – makes him. When he joins a match, he rides off and drops a parcel right where you need it most. Crates love parcels!',
+    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 5, seed: 'pakkeposten-d2',
     layout: [
-      '. . 2k . . . .',
-      '. . . . . . 4k',
-      '. . . . . . .',
-      '0k . . . . . .',
-      '. . . . . . 3k',
-      '. . . . . . .',
-      '. 1k . . . 0k .',
+      '. . 2k 2 . . .',
+      '. . . 4 3 . 4k',
+      '. . 1 . 2 3 .',
+      '0k . 3 . 2 1 .',
+      '. . 0 . 0 . 3k',
+      '. . . 2 . . .',
+      '. 1k . 2 . 0k .',
     ],
-    goals: [{ type: 'crate', n: 6 }, { type: 'special', n: 10 }], starRounds: [5, 4],
+    goals: [{ type: 'crate', n: 6 }, { type: 'special', kind: 'postman', n: 1 }, { type: 'rescue', color: 3, n: 12 }], starRounds: [4, 3],
   },
   {
     id: 23, chapter: 6, name: 'Locked In', hard: true, teach: 'crate',
-    intro: 'Nine crates lock almost everything. Start with the few lines you can slide.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'last-inne',
+    intro: 'Nine crates lock almost everything. Two long slides per round – start with the few lines you can slide.',
+    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 7, seed: 'last-inne',
     layout: [
       '. . . . . . .',
       '. 0k . 2k . 1k .',
@@ -412,23 +413,23 @@ export const LEVELS = [
       '. 2k . 1k . 3k .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 26 }], starRounds: [6, 5],
+    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 22 }], starRounds: [6, 5],
   },
 
   // ------------------------------------------------------------------ 7 Dører
   {
     id: 24, chapter: 7, name: 'Door Ajar', teach: 'door',
-    intro: 'The middle row has doors. Whatever you slide out goes out the door – and new figures come in on the other side.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'dor-pa-glott',
+    intro: 'The middle row has doors. Whatever you slide out goes out the door – and new figures come in on the other side. Six little one-step slides per round!',
+    N: 6, C: 4, moves: 6, maxLen: 1, rounds: 5, seed: 'dor-pa-glott',
     doors: { rows: [2], cols: [] },
-    goals: [{ type: 'rescue', color: 2, n: 18 }], starRounds: [4, 3],
+    goals: [{ type: 'rescue', color: 2, n: 19 }], starRounds: [4, 3],
   },
   {
     id: 25, chapter: 7, name: 'Drafty', teach: 'door',
     intro: 'Doors every which way. Bring in new figures and rescue the yellows. One long slide per round!',
     N: 7, C: 5, moves: 1, maxLen: 4, rounds: 6, seed: 'gjennomtrekk',
     doors: { rows: [1, 5], cols: [3] },
-    goals: [{ type: 'rescue', color: 1, n: 12 }], starRounds: [5, 3],
+    goals: [{ type: 'rescue', color: 1, n: 16 }], starRounds: [4, 3],
   },
   {
     id: 26, chapter: 7, name: 'Revolving Doors', hard: true, teach: 'door',
@@ -450,10 +451,10 @@ export const LEVELS = [
   // ------------------------------------------------------------------ 8 Alt sammen
   {
     id: 27, chapter: 8, name: 'Carnival', teach: 'mix',
-    intro: 'Sleepers, stubborn ones and crates on the same board. Here we go!',
+    intro: 'Sleepers, stubborn ones, crates – and Pip is back, swapping places all over the carnival. Here we go!',
     N: 7, C: 5, moves: 4, maxLen: 1, rounds: 9, seed: 'karneval',
     layout: [
-      '. . . . . . .',
+      '. . . p . . .',
       '. 2z . 0k . 0s .',
       '. . . . . . .',
       '. 3s . 1k . 2z .',
@@ -461,12 +462,12 @@ export const LEVELS = [
       '. 4z . 3k . 1s .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 3 }, { type: 'crate', n: 3 }, { type: 'rescue', color: 2, n: 18 }], starRounds: [4, 3],
+    goals: [{ type: 'wake', n: 3 }, { type: 'crate', n: 3 }, { type: 'pip', n: 'all' }, { type: 'rescue', color: 2, n: 23 }], starRounds: [5, 4],
   },
   {
     id: 28, chapter: 8, name: 'Grand Parade', teach: 'mix',
     intro: 'A big board with doors, crates and a sleepy cluster in the middle. Three long slides per round – line up chains for the parade!',
-    N: 8, C: 5, moves: 3, maxLen: 3, rounds: 7, seed: 'stor-parade-v3',
+    N: 8, C: 5, moves: 3, maxLen: 3, rounds: 8, seed: 'stor-parade-v3',
     doors: { rows: [0, 7], cols: [] },
     layout: [
       '. . . . . . . .',
@@ -482,8 +483,8 @@ export const LEVELS = [
   },
   {
     id: 29, chapter: 8, name: 'Circus Night', teach: 'mix',
-    intro: 'Six colors and a circus in every corner. Make special figures and let them pop!',
-    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 6, seed: 'sirkusnatt',
+    intro: 'Six colors and a circus in every corner. Four slides per round – make special figures and let them pop!',
+    N: 8, C: 6, moves: 4, maxLen: 2, rounds: 6, seed: 'sirkusnatt',
     layout: [
       '5C . . . . . . 1C',
       '. . . . . . . .',
@@ -494,7 +495,7 @@ export const LEVELS = [
       '. . . . . . . .',
       '3C . . . . . . 4C',
     ],
-    goals: [{ type: 'wake', n: 4 }, { type: 'special', n: 11 }], starRounds: [5, 4],
+    goals: [{ type: 'wake', n: 4 }, { type: 'special', n: 14 }], starRounds: [5, 4],
   },
   {
     id: 30, chapter: 8, name: 'The Finale', hard: true, teach: 'mix',
@@ -511,19 +512,19 @@ export const LEVELS = [
       '. 4z . . . . 2z .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 32 }], starRounds: [8, 6],
+    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 35 }], starRounds: [8, 6],
   },
   // ------------------------------------------------------------------ 9 Ute på tur (paint, home, umbrella, bank)
   {
     id: 31, chapter: 9, name: 'Chalk the Square', teach: 'paint',
-    intro: 'Every match leaves festive chalk on the ground. Chalk every square!',
-    N: 6, C: 5, moves: 2, maxLen: 2, rounds: 7, seed: 'kritt-torget-v3',
-    goals: [{ type: 'paint', n: 'all' }], starRounds: [5, 4],
+    intro: 'Party board – only three colours, so everything matches! Every match leaves festive chalk on the ground. Chalk every square and rescue a crowd of yellows.',
+    N: 8, C: 3, moves: 2, maxLen: 2, rounds: 5, seed: 'kritt-torget-v3',
+    goals: [{ type: 'paint', n: 'all' }, { type: 'rescue', color: 1, n: 60 }], starRounds: [4, 3],
   },
   {
     id: 32, chapter: 9, name: 'Balloon Day', teach: 'home',
-    intro: 'Travellers with balloons can’t join matches. Get them to the bottom row and they wave goodbye and walk home!',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'ballongdag',
+    intro: 'Travellers with balloons can’t join matches. Get them to the bottom row and they wave goodbye and walk home! Two long slides per round.',
+    N: 6, C: 4, moves: 2, maxLen: 4, rounds: 8, seed: 'ballongdag',
     layout: [
       '. h . . . .',
       '. . . . h .',
@@ -533,12 +534,12 @@ export const LEVELS = [
       '. . . . . .',
     ],
     travellers: { max: 2, total: 5 },
-    goals: [{ type: 'home', n: 5 }, { type: 'rescue', color: 2, n: 13 }], starRounds: [5, 4],
+    goals: [{ type: 'home', n: 5 }, { type: 'rescue', color: 2, n: 13 }], starRounds: [7, 5],
   },
   {
     id: 33, chapter: 9, name: 'Rainy Day', teach: 'umbrella',
-    intro: 'Umbrellas keep their owners dry: the first match only pops the umbrella. Match them again to clear them!',
-    N: 6, C: 5, moves: 2, maxLen: 3, rounds: 7, seed: 'regnvaer',
+    intro: 'Umbrellas keep their owners dry: the first match only pops the umbrella. Pop every umbrella and chalk the whole square!',
+    N: 6, C: 5, moves: 2, maxLen: 3, rounds: 6, seed: 'regnvaer',
     layout: [
       '. . . . . .',
       '. . u . u .',
@@ -547,18 +548,18 @@ export const LEVELS = [
       '. u . u . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'paint', n: 'all' }], starRounds: [6, 5],
+    goals: [{ type: 'umbrella', n: 'all' }, { type: 'paint', n: 'all' }], starRounds: [5, 4],
   },
   {
     id: 34, chapter: 9, name: 'Piggy Bank', teach: 'bank',
     intro: 'Slides you don’t use go into the piggy bank (up to two) and come back next round. Save up for a big round of squares!',
-    N: 6, C: 4, moves: 2, maxLen: 2, rounds: 8, seed: 'sparegris', bank: 2,
-    goals: [{ type: 'square', n: 9 }], starRounds: [5, 4],
+    N: 6, C: 4, moves: 2, maxLen: 2, rounds: 8, seed: 'sparegris-d1', bank: 2,
+    goals: [{ type: 'square', n: 10 }], starRounds: [6, 5],
   },
   {
     id: 35, chapter: 9, name: 'Picnic', teach: 'mix',
     intro: 'Travellers are heading home through a rainy picnic. Help them along and keep the blankets coming!',
-    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 9, seed: 'piknik-v3', bank: 2,
+    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 10, seed: 'piknik-v3', bank: 2,
     layout: [
       '. . h . . . .',
       '. . . . . h .',
@@ -569,12 +570,12 @@ export const LEVELS = [
       '. . . . . . .',
     ],
     travellers: { max: 2, total: 4 },
-    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 26 }], starRounds: [5, 3],
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 28 }], starRounds: [5, 3],
   },
   {
     id: 36, chapter: 9, name: 'Parade Route', hard: true, teach: 'mix',
     intro: 'Chalk the whole parade route while the travellers march home. Save slides for the big moments!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'paraderuta', bank: 2,
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'paraderuta-d1', bank: 2,
     layout: [
       '. h . . . h .',
       '. . . . . . .',
@@ -585,7 +586,7 @@ export const LEVELS = [
       '. . . . . . .',
     ],
     travellers: { max: 2, total: 4 },
-    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [8, 6],
+    goals: [{ type: 'home', n: 4 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
   },
 
   // ------------------------------------------------------------------ 10 Rare former (void, guard, mix)
@@ -606,8 +607,8 @@ export const LEVELS = [
   },
   {
     id: 38, chapter: 10, name: 'Plus Sign', teach: 'void',
-    intro: 'The corners are missing – a plus-shaped plaza. Walk the travellers down the long middle.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, bank: 1, seed: 'plusstegn',
+    intro: 'The corners are missing – a plus-shaped plaza. Walk the travellers down the long middle – two long slides per round.',
+    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 9, bank: 1, seed: 'plusstegn-d1',
     layout: [
       '# # . h . # #',
       '# # . . . # #',
@@ -617,28 +618,28 @@ export const LEVELS = [
       '# # . . . # #',
       '# # . . . # #',
     ],
-    travellers: { max: 2, total: 3 },
-    goals: [{ type: 'home', n: 3 }, { type: 'rescue', color: 0, n: 16 }], starRounds: [6, 5],
+    travellers: { max: 2, total: 4 },
+    goals: [{ type: 'home', n: 4 }, { type: 'rescue', color: 0, n: 17 }], starRounds: [7, 6],
   },
   {
     id: 39, chapter: 10, name: 'On Guard', teach: 'guard',
-    intro: 'Guards block their whole row (columns still slide). Make a match right next to a guard and off he goes!',
+    intro: 'Guards block their whole row (columns still slide). Make a match right next to a guard and off he goes! And look who sneaked past the guards: Pip.',
     N: 7, C: 5, moves: 2, maxLen: 3, rounds: 8, seed: 'vaktpost',
     layout: [
       '. . . . . . .',
       '. g . . . . .',
       '. . . . . g .',
-      '. . . . . . .',
+      '. . . p . . .',
       '. . g . . . .',
       '. . . . . . g',
       '. . . . . . .',
     ],
-    goals: [{ type: 'guard', n: 4 }, { type: 'rescue', color: 3, n: 24 }], starRounds: [6, 5],
+    goals: [{ type: 'guard', n: 4 }, { type: 'pip', n: 'all' }, { type: 'rescue', color: 3, n: 27 }], starRounds: [6, 5],
   },
   {
     id: 40, chapter: 10, name: 'Hourglass', teach: 'void',
-    intro: 'A narrow waist and a guard on duty. Chalk the hourglass from top to bottom!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'timeglass-v3',
+    intro: 'A narrow waist and a guard on duty. Two long slides per round – chalk the hourglass from top to bottom!',
+    N: 7, C: 5, moves: 2, maxLen: 4, rounds: 7, seed: 'timeglass-v3',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -668,8 +669,8 @@ export const LEVELS = [
   },
   {
     id: 42, chapter: 10, name: 'Grand Tour', hard: true, teach: 'mix',
-    intro: 'The odd-shaped town in all its glory. Guards, umbrellas, travellers – chalk it all!',
-    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 10, seed: 'storturen-v4', bank: 2,
+    intro: 'The odd-shaped town in all its glory. Guards, umbrellas, travellers – chalk it all! Two long slides per round.',
+    N: 8, C: 5, moves: 2, maxLen: 4, rounds: 9, seed: 'storturen-v4', bank: 2,
     layout: [
       '# . . h . . . #',
       '. . . . . . . .',
@@ -681,29 +682,30 @@ export const LEVELS = [
       '# . . . . . . #',
     ],
     travellers: { max: 2, total: 4 },
-    goals: [{ type: 'home', n: 4 }, { type: 'guard', n: 2 }, { type: 'paint', n: 'all' }], starRounds: [7, 6],
+    goals: [{ type: 'home', n: 4 }, { type: 'guard', n: 2 }, { type: 'paint', n: 'all' }], starRounds: [8, 7],
   },
 
   // ------------------------------------------------------------------ 11 Snow Day (snø, snømenn) – vinter
   {
     id: 43, chapter: 11, name: 'First Snow', teach: 'snow', winter: true,
-    intro: 'Snow fell overnight! A match on a snowy square clears the snow there. Sweep every snowy square.',
-    N: 7, C: 5, moves: 2, maxLen: 2, rounds: 5, seed: 'forste-sno-v3',
+    intro: 'Snow party! Only three colours today, so everything matches. A match on a snowy square clears the snow there – sweep every snowy square and rescue the reds.',
+    N: 8, C: 3, moves: 2, maxLen: 2, rounds: 5, seed: 'forste-sno-v3',
     layout: [
-      '. . . . . . .',
-      '. .* .* .* .* .* .',
-      '. .* .* .* .* .* .',
-      '. .* .* .* .* .* .',
-      '. .* .* .* .* .* .',
-      '. .* .* .* .* .* .',
-      '. . . . . . .',
+      '.* .* .* .* .* .* .* .*',
+      '.* .* .* .* .* .* .* .*',
+      '.* .* .** .** .** .** .* .*',
+      '.* .* .** .** .** .** .* .*',
+      '.* .* .** .** .** .** .* .*',
+      '.* .* .** .** .** .** .* .*',
+      '.* .* .* .* .* .* .* .*',
+      '.* .* .* .* .* .* .* .*',
     ],
-    goals: [{ type: 'snow', n: 'all' }], starRounds: [3, 2],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'rescue', color: 0, n: 55 }], starRounds: [4, 3],
   },
   {
     id: 44, chapter: 11, name: 'Snowmen', teach: 'snowman', winter: true,
     intro: 'Snowmen can’t join matches, and they’re in no hurry. Two matches right next to one and it melts away.',
-    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 8, bank: 1, seed: 'snomenn',
+    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 8, bank: 1, seed: 'snomenn-d4',
     layout: [
       '. . . . . . .',
       '. m . . . . .',
@@ -713,12 +715,12 @@ export const LEVELS = [
       '. . . . . m .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'snowman', n: 4 }, { type: 'rescue', color: 1, n: 23 }], starRounds: [5, 4],
+    goals: [{ type: 'snowman', n: 4 }, { type: 'rescue', color: 1, n: 26 }], starRounds: [5, 4],
   },
   {
     id: 45, chapter: 11, name: 'Deep Drifts', teach: 'snow', winter: true,
     intro: 'Some drifts are deep: two snowflakes means two matches on that square. Dig them all out!',
-    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 7, seed: 'dype-fonner',
+    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 6, seed: 'dype-fonner-d2',
     layout: [
       '.* .* . . . .* .*',
       '.* .** . . . .** .*',
@@ -728,12 +730,12 @@ export const LEVELS = [
       '.* .** . . . .** .*',
       '.* .* . . . .* .*',
     ],
-    goals: [{ type: 'snow', n: 'all' }], starRounds: [6, 5],
+    goals: [{ type: 'snow', n: 'all' }], starRounds: [5, 4],
   },
   {
     id: 46, chapter: 11, name: 'Sledding Hill', teach: 'mix', winter: true,
     intro: 'A snowy hill with a hole in the middle and snowmen at the top. Clear the slope!',
-    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 6, seed: 'akebakken',
+    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 5, seed: 'akebakken',
     layout: [
       '. . m . m . .',
       '. .* .* .* .* .* .',
@@ -748,7 +750,7 @@ export const LEVELS = [
   {
     id: 47, chapter: 11, name: 'Snowball Fight', teach: 'mix', winter: true,
     intro: 'Snowmen guard the forts and a few kids fell asleep in the snow. Wake them, melt the forts!',
-    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 6, seed: 'snoballkrig-v6',
+    N: 7, C: 5, moves: 4, maxLen: 1, rounds: 5, seed: 'snoballkrig-v6-d2',
     layout: [
       '. . . . . . .',
       '. m . . . m .',
@@ -758,12 +760,12 @@ export const LEVELS = [
       '. m . . . m .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'snowman', n: 4 }, { type: 'wake', n: 4 }, { type: 'snow', n: 'all' }], starRounds: [4, 3],
+    goals: [{ type: 'snowman', n: 4 }, { type: 'wake', n: 4 }, { type: 'snow', n: 'all' }], starRounds: [3, 2],
   },
   {
     id: 48, chapter: 11, name: 'The Big Freeze', hard: true, teach: 'mix', winter: true,
-    intro: 'Deep snow from wall to wall, snowmen everywhere and guards stamping their feet. The whole town is watching!',
-    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 5, seed: 'storfrosten-v2', bank: 1,
+    intro: 'Deep snow from wall to wall, snowmen everywhere and guards stamping their feet. Only two slides per round – make them count. The whole town is watching!',
+    N: 8, C: 5, moves: 2, maxLen: 3, rounds: 5, seed: 'storfrosten-v2-d1', bank: 1,
     layout: [
       '. . . . . . . .',
       '. m .* .* .* .* m .',
@@ -774,9 +776,21 @@ export const LEVELS = [
       '. m .* .* .* .* m .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [4, 3],
+    goals: [{ type: 'snow', n: 'all' }, { type: 'snowman', n: 4 }, { type: 'guard', n: 2 }], starRounds: [5, 4],
   },
 ];
+// Pass 7: Postmannen finnes fra leksjonsbanen (POSTMAN_FROM) og ut (og i Touren); før den er P-formen en Akrobat som før.
+// «Lucky board» aldri på opplæringsbaner, kroner eller leksjonsbaner (første bane med hver `teach`, unntatt 'mix').
+export const POSTMAN_FROM = 22;
+{
+  const seenTeach = new Set();
+  for (const lv of LEVELS) {
+    if (lv.id >= POSTMAN_FROM) lv.postman = true;
+    const lesson = lv.teach && lv.teach !== 'mix' && !seenTeach.has(lv.teach);
+    if (lv.teach) seenTeach.add(lv.teach);
+    if (lesson || lv.tutorial || lv.id <= 3) lv.noLucky = true;
+  }
+}
 
 // ------------------------------------------------------------------ dagens brett
 // 7×7, 5 farger, 3 skyv, maks 2, 5 runder, mål: poeng. Frøet kommer fra datoen, så alle får samme brett samme dag.
@@ -803,7 +817,7 @@ export const RARES = [
   { id: 'gus', name: 'Grandpa Gus', title: 'Tells the longest stories', color: 2, chapters: [1, 2], look: 'grandpa', hint: 'Takes his walks in the first chapters' },
   { id: 'bo', name: 'Baby Bo', title: 'Rides along in a carrier', color: 4, goal: 'wake', look: 'baby', hint: 'Often seen near sleepers' },
   { id: 'twins', name: 'Tik & Tak', title: 'Always two of them', color: 1, goal: 'chain', look: 'twins', hint: 'Loves levels with chains' },
-  { id: 'pip', name: 'Chef Pip', title: 'Bakes for the circus', color: 0, chapters: [3], look: 'chef', hint: 'Appears in chapter 3' },
+  { id: 'pip', name: 'Chef Crumble', title: 'Bakes for the circus', color: 0, chapters: [3], look: 'chef', hint: 'Appears in chapter 3' },
   { id: 'bea', name: 'Doc Bea', title: 'Makes house calls', color: 0, chapters: [4, 5], look: 'doctor', hint: 'Checks on sleepy and stubborn folks (chapters 4–5)' },
   { id: 'spark', name: 'Spark', title: 'The town electrician', color: 1, goal: 'crate', look: 'helmet', hint: 'Shows up where crates are smashed' },
   { id: 'wim', name: 'Captain Wim', title: 'Sails through every door', color: 3, chapters: [7], look: 'captain', hint: 'Appears in chapter 7' },
@@ -934,9 +948,16 @@ export const BIG_ROUND_FACTOR = 0.5;
 // omkalibreringen på det ekte brettet. Bare tallet endres – oppgavene (id-ene) er de samme, så ingen mister medaljer.
 export const MASTERY_PIN = { 9: ['noUndo', 'chain3', 'conductor'], 37: ['fastWin', 'squares3', 'specials'], 43: ['noUndo', 'conductor', 'parade'],
   48: ['noUndo', 'chain3', 'meltRound'], 'tour-2': ['noUndo', 'superCombo', 'specials'], 'tour-28': ['noUndo', 'conductor', 'guardRound'],
-  'tour-36': ['noUndo', 'superCombo', 'perfectRound'] };
-export const MASTERY_N = { 7: { bigRound: 30 }, 18: { specials: 13 }, 21: { crateRound: 6 }, 23: { crateRound: 8 }, 27: { wakeRound: 2 },
-  29: { bigRound: 42 }, 35: { perfectRound: 3 }, 37: { squares3: 2 }, 40: { bigRound: 28 } };
+  'tour-36': ['noUndo', 'superCombo', 'perfectRound'],
+  // pass 7 (D): nye skyv-former (4×2) og færre runder endret utvalget – låst til oppgavene fra før pass 7
+  12: ['noUndo', 'superCombo', 'parade'], 17: ['fastWin', 'chain3', 'conductor'], 29: ['fastWin', 'bigRound', 'wakeRound'], 47: ['fastWin', 'conductor', 'wakeRound'],
+  'tour-6': ['noUndo', 'bigRound', 'conductor'], 'tour-9': ['fastWin', 'bigRound', 'squares3'], 'tour-10': ['fastWin', 'chain3', 'guardRound'],
+  'tour-11': ['noUndo', 'superCombo', 'squares3'], 'tour-13': ['noUndo', 'superCombo', 'bigRound'], 'tour-22': ['noUndo', 'bigRound', 'specials'],
+  'tour-48': ['noUndo', 'meltRound', 'onlyRows'] };
+export const MASTERY_N = { 7: { bigRound: 30 }, 18: { specials: 13 }, 21: { crateRound: 6 }, 23: { crateRound: 7 }, 27: { wakeRound: 2 },
+  29: { bigRound: 42 }, 35: { perfectRound: 3 }, 37: { squares3: 2 }, 40: { bigRound: 28, chain3: 2 },
+  // pass 7 (D): etter omkalibreringen (nye skyv-former, festbrett med tre farger)
+  31: { specials: 14 }, 38: { chain3: 2 }, 48: { chain3: 2 } };
 
 // ------------------------------------------------------------------ pass 6: Rollos rekord (par)
 // parFor(level) -> 3★-runden (starRounds[1]) eller null (dagens brett / uten starRounds). isRolloLevel: kronebaner og
@@ -967,22 +988,22 @@ export const TOUR_GOALS = ['rescue', 'paint', 'wake', 'score', 'crate', 'home', 
 // Etter seks regioner (60 stopp) starter runden på nytt med samme regioner (lap 2, 3 …).
 export const TOUR_REGION_SIZE = 10;
 export const TOUR_REGIONS = [
-  { id: 'seaside', name: 'Seaside', twist: null, twistText: '',
+  { id: 'seaside', name: 'Seaside', twist: null, twistName: '', twistText: '',
     places: ['Pebble Beach', 'Puddle Bridge', 'Lighthouse Point', 'Cherry Docks', 'Foggy Harbour', 'Kite Meadow', 'Snail Station', 'Shell Cove'],
     festivals: [{ name: 'Kite Festival', souvenir: 'kite', item: 'Paper Kite' }, { name: 'Lantern Festival', souvenir: 'lantern', item: 'Paper Lantern' }] },
-  { id: 'orchard', name: 'Orchard Valley', twist: 'piggy', twistText: 'Piggy bank: unused slides are saved for the next round.',
+  { id: 'orchard', name: 'Orchard Valley', twist: 'piggy', twistName: 'Piggy bank', twistText: 'Unused slides are saved for the next round.',
     places: ['Apple Orchard', 'Honey Farm', 'Pumpkin Patch', 'Mossy Mill', 'Windmill Hill', 'Cocoa Corner', 'Maple Lane', 'Teapot Square'],
     festivals: [{ name: 'Harvest Fair', souvenir: 'pumpkin', item: 'Prize Pumpkin' }, { name: 'Pancake Parade', souvenir: 'pancakes', item: 'Golden Pancake Pan' }] },
-  { id: 'mountains', name: 'Misty Mountains', twist: 'long', twistText: 'Long slides: fewer slides, but each one goes further.',
+  { id: 'mountains', name: 'Misty Mountains', twist: 'long', twistName: 'Long slides', twistText: 'Fewer slides, but each one goes further.',
     places: ['Owl Woods', 'Goat Ridge', 'Echo Pass', 'Pinewood Lodge', 'Rainbow Steps', 'Cloud Bridge', 'Marmot Meadow', 'Summit Hut'],
     festivals: [{ name: 'Balloon Race', souvenir: 'balloon', item: 'Hot-Air Balloon' }, { name: 'Firefly Fair', souvenir: 'firefly', item: 'Firefly Jar' }] },
-  { id: 'oldtown', name: 'Old Town', twist: 'short', twistText: 'Short slides: lots of little one-step slides.',
+  { id: 'oldtown', name: 'Old Town', twist: 'short', twistName: 'Short slides', twistText: 'Lots of little one-step slides.',
     places: ['Clocktower Street', 'Button Market', 'Lantern Row', 'Muffin Gate', 'Sleepy Hollow', 'Cobble Court', 'Bell Alley', 'Hatter Lane'],
     festivals: [{ name: 'Music Night', souvenir: 'gramophone', item: 'Gramophone' }, { name: 'Circus Week', souvenir: 'circusflag', item: 'Circus Flag' }] },
-  { id: 'frost', name: 'Frosty Hills', twist: 'snow', twistText: 'Everything is snowed in.',
+  { id: 'frost', name: 'Frosty Hills', twist: 'snow', twistName: 'Snow everywhere', twistText: 'Everything is snowed in.',
     places: ['Frosty Lane', 'Sledge Hill', 'Icicle Bridge', 'Snowball Square', 'Mitten Market', 'Pinecone Park', 'Cocoa Cabin', 'Igloo Inn'],
     festivals: [{ name: 'Snow Carnival', souvenir: 'snowglobe', item: 'Snow Globe' }, { name: 'Ice Lantern Night', souvenir: 'icelantern', item: 'Ice Lantern' }] },
-  { id: 'meadows', name: 'Sunny Meadows', twist: 'windy', twistText: 'Windy: doors on some lines – what slides out is gone.',
+  { id: 'meadows', name: 'Sunny Meadows', twist: 'windy', twistName: 'Windy doors', twistText: 'Doors on some lines – what slides out is gone.',
     places: ['Daisy Field', 'Bumblebee Bend', 'Picnic Hill', 'Willow Pond', 'Ladybug Lane', 'Sunflower Row', 'Duckling Dock', 'Clover Corner'],
     festivals: [{ name: 'Midsummer Dance', souvenir: 'maypole', item: 'Little Maypole' }, { name: 'Flower Parade', souvenir: 'flowercart', item: 'Flower Cart' }] },
 ];
@@ -994,7 +1015,7 @@ export function tourRegion(n) {
   const k = Math.floor((n - 1) / TOUR_REGION_SIZE), index = k % TOUR_REGIONS.length, lap = Math.floor(k / TOUR_REGIONS.length) + 1;
   const R = TOUR_REGIONS[index];
   // Frosty Hills før stopp 41 (finnes ikke: regionen er stopp 41–50 i første runde) – twist bare fra TOUR_SNOW_FROM
-  return { id: R.id, name: lap > 1 ? `${R.name} (lap ${lap})` : R.name, twist: R.twist, twistText: R.twistText, index, lap,
+  return { id: R.id, name: lap > 1 ? `${R.name} (lap ${lap})` : R.name, twist: R.twist, twistName: R.twistName, twistText: R.twistText, index, lap,
     first: k * TOUR_REGION_SIZE + 1, last: (k + 1) * TOUR_REGION_SIZE, places: R.places.slice(), festivals: R.festivals.map(f => ({ ...f })) };
 }
 // Navn og festival for stopp n: vanlige stopp får regionens steder i en fast, stokket rekkefølge (ingen gjentak i
@@ -1039,14 +1060,14 @@ const TOUR_SHAPES = {
 // RATIO = God spiller (median) / Menneske (20-pst.), brukes til stjernerundene.
 export const TOUR_RATES = { rescue: 3.4, score: 470, square: 1.7, special: 2.0, chain: 0.33, paint: 5.5, home: 0.42 };
 const TOUR_RATIO = { rescue: 1.45, score: 1.45, square: 1.6, special: 1.45, chain: 3.4, paint: 1.7, home: 1.35 };
-// Finjustering per stopp for 1–40 (kalibrert med botene: [mål-faktor, stjerne-forskyvning, [r2, r3]?, runder?, brett-variant?]);
+// Finjustering per stopp for 1–60 (pass 7: kalibrert på nytt mot regionrampen ≈ 90 → 75 %, festivaler ≈ 60 %; med botene: [mål-faktor, stjerne-forskyvning, [r2, r3]?, runder?, brett-variant?]);
 // senere stopp bruker modellen alene (samme fordeling). Pass 6: kalibrert på det EKTE brettet (stoppets eget frø, nytt påfyll
 // per forsøk) med scratch-skriptet tourtune.mjs; brett-variant v gir frøet `tour-n-v<v>`. Sjekket av levels.verify.mjs --tour.
-export const TOUR_TUNE = { 1: [1.12, 1, [5, 4]], 2: [1.27, 0, [4, 3]], 3: [1.216, 1, [6, 5]], 4: [0.9, 0, [4, 3]], 5: [1.158, 1, [8, 7]], 6: [1.06, 0, [5, 4]], 7: [1.002, -1, [4, 3]], 8: [0.94, -1, [5, 4], 7, 2], 9: [1.071, 1, [5, 4]], 10: [1.304, 0, [6, 4], 6, 1], 11: [0.954, 0, [5, 4], 7], 12: [1.114, 0, [4, 3]], 13: [1.099, 0, [5, 4]], 14: [0.995, 0, [3, 2]], 15: [0.946, 0, [7, 6]], 16: [1.48, 0, [3, 2], 8], 17: [1.17, 0, [6, 4]], 18: [1.172, 0, [4, 3]], 19: [0.993, 0, [5, 4]], 20: [0.947, 0, [9, 7], 10], 21: [1.522, 0, [4, 3]], 22: [0.997, 0, [7, 5], 7], 23: [0.92, 0, [5, 4], 6], 24: [1.307, 0, [6, 5]], 25: [0.995, 0, [8, 7]], 26: [1.555, 0, [6, 5]], 27: [0.995, 0, [7, 5]], 28: [1.223, 0, [4, 3], 6], 29: [1.226, 0, [7, 6], 9], 30: [1.275, 0, [7, 6]], 31: [0.74, 0, [4, 3], 8], 32: [1.3, 0, [4, 2], 7], 33: [0.94, 0, [7, 5], 8], 34: [0.815, 0, [3, 2]], 35: [1.274, 0, [7, 6]], 36: [1.118, 0, [4, 3], 6], 37: [0.816, 0, [6, 4]], 38: [0.93, 0, [5, 4], 8], 39: [0.901, 0, [6, 5]], 40: [1.057, 0, [8, 6]] };
-// Pass 6: mål-faktor for stopp uten finjustering (fra stopp 41), per hovedmål / festival. Motoren ble rausere i pass 6
+export const TOUR_TUNE = { 1: [1.097, 1, [5, 4], undefined, 3], 2: [1.27, 0, [4, 3], undefined, 2], 3: [1.216, 1, [6, 5]], 4: [1.216, 0, [5, 4]], 5: [1.364, 1, [8, 7]], 6: [1.06, 0, [5, 4]], 7: [1.149, -1, [5, 4], undefined, 2], 8: [0.786, -1, [5, 4], 7, 2], 9: [0.844, 1, [4, 3], undefined, 6], 10: [1.304, 0, [5, 4], 5, 1], 11: [1.025, 0, [5, 4], 7], 12: [1.185, 0, [4, 3], undefined, 1], 13: [0.934, 0, [4, 3]], 14: [1.311, 0, [3, 2], 8], 15: [1.113, 0, [8, 7]], 16: [1.212, 0, [4, 3], 8, 1], 17: [1.075, 0, [5, 4], undefined, 2], 18: [1.172, 0, [5, 4], undefined, 4], 19: [0.921, 0, [5, 4]], 20: [1.018, 0, [9, 8], 10], 21: [1.014, 0, [4, 3], undefined, 2], 22: [1.336, 0, [6, 5], 7], 23: [1.066, 0, [5, 4], 6, 1], 24: [1.307, 0, [6, 5]], 25: [0.995, 0, [8, 7]], 26: [1.266, 0, [5, 4], undefined, 5], 27: [0.737, 0, [6, 5], undefined, 1], 28: [1.17, 0, [5, 4], 6, 1], 29: [1.123, 0, [7, 6], 9, 2], 30: [1.31, 0, [7, 6]], 31: [0.808, 0, [5, 4], 8, 3], 32: [1.3, 0, [3, 2], 7, 3], 33: [0.975, 0, [6, 5], 8], 34: [0.635, 0, [3, 2], undefined, 4], 35: [1.578, 0, [8, 7]], 36: [1.118, 0, [3, 2], 6], 37: [1.042, 0, [5, 4], undefined, 1], 38: [0.867, 0, [5, 4], 8], 39: [0.971, 0, [6, 5], undefined, 3], 40: [0.977, 0, [7, 6], undefined, 2], 41: [1.732, 0, [4, 3]], 42: [1.718, 0, [4, 3], 5], 43: [0.773, 0, [3, 2], 5, 1], 44: [1, 0, [4, 3]], 45: [0.798, 0, [5, 4], undefined, 2], 46: [1.818, 0, [4, 3], 5, 3], 47: [0.349, 0, [4, 3]], 48: [1.732, 0, [4, 3], undefined, 6], 49: [0.471, 0, [4, 3], undefined, 1], 50: [0.74, 0, [5, 4], undefined, 6], 51: [1.147, 0, [5, 4]], 52: [1.108, 0, [4, 3]], 53: [1.818, 0, [4, 3], 5, 1], 54: [0.74, 0, [5, 4]], 55: [1.316, 0, [8, 7]], 56: [0.74, 0, [4, 3], undefined, 1], 57: [1.187, 0, [6, 5], undefined, 3], 58: [0.86, 0, [6, 4]], 59: [0.86, 0, [3, 2], 4, 3], 60: [1.167, 0, [4, 3]] };
+// Pass 6: mål-faktor for stopp uten finjustering (pass 7: fra stopp 61; kalibrert på stopp 61–120 mot ≈ 82 % / festival ≈ 60 %), per hovedmål / festival. Motoren ble rausere i pass 6
 // («de siste få» skvettes rene, superkombinasjoner teller, L/T-Circus), så modellen alene ga ~95–100 % på snø/maling.
 // Kalibrert på det ekte brettet for stopp 41–100 (snitt Menneske: vanlige ~80 %, festivaler ~60 %).
-export const TOUR_MODEL_KM = { snow: 0.92, snowFestival: 0.92, festival: 1.08, guard: 1.15, special: 1.15, wake: 1.25, chain: 1.1 };
+export const TOUR_MODEL_KM = { snow: 0.79, snowFestival: 0.74, festival: 1.1, festivalSquare: 0.8, guard: 1.0, special: 0.91, wake: 1.11, chain: 1.31, rescue: 1.03, paint: 1.0, score: 0.89, crate: 1.38, home: 1.08, square: 0.88 };
 const OBSTACLE_PARTNER = { wake: 'rescue', crate: 'rescue', guard: 'paint', home: 'rescue' };
 // Pass 4: snø-stopp fra stopp 41 (stopp 1–40 er urørt). Ett vanlig stopp per blokk på 5 (plassen roterer) og festivalen
 // «Snow Carnival» (hver 10. blokk) blir snødekte: mål `snow` (alle snødekte celler), noen snømenn, `winter: true`.
@@ -1065,7 +1086,38 @@ export const isTourSnowStop = n => {
   return pos !== 4 && pos === block % 4;
 };
 // Skyv-ressursen per vri (pass 5), og hvor mye fremgang per runde den gir sammenlignet med 3×2 (målt med botene).
-export const TOUR_SLIDES = { '3x2': 1, '2x3': 0.85, '1x4': 0.6, '4x1': 0.8, '5x1': 0.9 };
+export const TOUR_SLIDES = { '3x2': 1, '2x3': 0.85, '1x4': 0.6, '4x1': 0.8, '5x1': 0.9,
+  // pass 7: stoppets vri (1×5, 5×1, «No Undo» = +1 skyv) – grove startverdier, D kalibrerer
+  '1x5': 0.66, '4x2': 1.15, '3x3': 1.08, '2x4': 0.72, '6x1': 1.0 };
+// ------------------------------------------------------------------ pass 7: stoppets vri (idé #17)
+// Hvert vanlige stopp fra TOUR_TWIST_FROM trekker én vri fra en kortstokk med egen RNG (`stoptwist:<region>`), så de 8
+// vanlige stoppene i en region får 8 ulike vrier. En vri som ikke passer stoppet (f.eks. seks farger på et kvadrat-stopp,
+// skyv-vri i en region som alt endrer skyvene, Pip med dører) blir «No Undo». level.twist = {id, name, text};
+// regionens vri heter nå level.regionTwist (streng). Vriene bruker bare ting som finnes: 8×8, 6 farger, 1×5 og 5×1,
+// to spesialer side om side, «No Undo, +1 slide», Pip og Postmannen.
+export const TOUR_TWIST_FROM = 2;
+export const TOUR_TWISTS = {
+  big: { name: 'Big board', text: 'An 8×8 board – room for big plans.' },
+  six: { name: 'Six colours', text: 'Six colours instead of five – matches are rarer, so plan ahead.' },
+  long5: { name: 'One long slide', text: 'One slide per round, but it can go five steps.' },
+  short5: { name: 'Five little slides', text: 'Five one-step slides per round.' },
+  pairs: { name: 'Best friends', text: 'Two special figures start side by side – set off a super combo!' },
+  noUndo: { name: 'No Undo', text: 'No Undo at this stop – but you get one extra slide every round.' },
+  pip: { name: 'Pip is loose', text: 'Pip the Mischief Kid swaps places every round. Match next to him twice to catch him!' },
+  postman: { name: 'Postman', text: 'The Postman is already on the board – match him and he delivers where you need it.' },
+};
+const TWIST_DECK = ['big', 'six', 'long5', 'short5', 'pairs', 'noUndo', 'pip', 'postman'];
+// Rampe per region (pass 7): målene vokser fra første til siste vanlige stopp i regionen (Menneske ≈ 90 → 75 %).
+export const TOUR_REGION_RAMP = [1.0, 1.15];
+// -> id-en til stoppets vri (eller null: første stopp og festivaler)
+export function tourTwistId(n) {
+  n = Math.max(1, Math.floor(+n) || 1);
+  const i = (n - 1) % TOUR_REGION_SIZE;
+  if (n < TOUR_TWIST_FROM || i % 5 === 4) return null;
+  const k = Math.floor((n - 1) / TOUR_REGION_SIZE), rr = rngOf(`stoptwist:${k}`), deck = TWIST_DECK.slice();
+  for (let j = deck.length - 1; j > 0; j--) { const q = rr.int(j + 1); [deck[j], deck[q]] = [deck[q], deck[j]]; }
+  return deck[i < 4 ? i : i - 1];
+}
 
 export function tourLevel(n) {
   n = Math.max(1, Math.floor(+n) || 1);
@@ -1076,29 +1128,46 @@ export function tourLevel(n) {
   const diff = 0.5 * ramp + 0.5 * saw;                          // 0..1
   const snowy = isTourSnowStop(n);
   const main = snowy ? 'snow' : TOUR_GOALS[(block * 3 + pos) % TOUR_GOALS.length];
-  const N = festival ? 8 : main === 'chain' || main === 'home' ? 7 : (block === 0 && pos < 2) ? 6 : r.next() < 0.3 ? 6 : 7;
+  let N = festival ? 8 : main === 'chain' || main === 'home' ? 7 : (block === 0 && pos < 2) ? 6 : r.next() < 0.3 ? 6 : 7;
   // pass 6: malestoppet i første blokk (stopp 2) får 5 farger – med 4 farger og «de siste få» ble det vunnet i runde 1
-  const C = main === 'square' || (block === 0 && !festival && main !== 'special' && main !== 'paint') ? 4 : 5;
+  let C = main === 'square' || (block === 0 && !festival && main !== 'special' && main !== 'paint') ? 4 : 5;
   let [moves, maxLen] = r.next() < 0.25 && main !== 'chain' ? [2, 3] : [3, 2];
   // regionens vri (egen RNG-strøm, så resten av stoppet trekkes som før): skyv-ressurs, sparegris eller dører
   const region = tourRegion(n), tw = rngOf(`tourtwist:${n}`), twist = n >= 11 ? region.twist : null;
   let bank = 0, windy = false;
-  if (!festival && twist === 'long') [moves, maxLen] = tw.next() < 0.5 || main === 'chain' || main === 'home' ? [2, 3] : [1, 4];
+  if (!festival && twist === 'long') [moves, maxLen] = tw.next() < 0.5 || main === 'chain' || main === 'home' || main === 'snow' ? [2, 3] : [1, 4];   // pass 7 (D): snø aldri 1×4
   if (!festival && twist === 'short' && ['special', 'paint', 'score', 'square'].includes(main)) [moves, maxLen] = [4, 1];
   if (twist === 'piggy') bank = festival ? 1 : 2;
   if (twist === 'windy' && !festival && main !== 'home') windy = true;
+  // pass 7: stoppets vri (kortstokk per region); passer den ikke, blir det «No Undo»
+  let sid = tourTwistId(n);
+  const slideTwist = twist === 'long' || twist === 'short';
+  if (sid === 'six' && (C !== 5 || main === 'chain')) sid = 'noUndo';   // pass 7 (D): kjeder med seks farger ble et lotteri
+  // pass 7 (D): ett langt / fem korte skyv passer ikke kvadrat-, spesial-, kritt- og snø-stopp (trenger flere skyv)
+  if ((sid === 'long5' || sid === 'short5') && (slideTwist || ['chain', 'home', 'square', 'special', 'snow', 'paint'].includes(main))) sid = 'noUndo';
+  if (sid === 'big' && main === 'home') sid = 'noUndo';   // reisende på 8×8 går for langt
+  if (sid === 'pip' && (windy || main === 'home')) sid = 'noUndo';
+  if (sid === 'big') N = 8;
+  if (sid === 'six') C = 6;
+  if (sid === 'long5') [moves, maxLen] = [1, 5];
+  if (sid === 'short5') [moves, maxLen] = [5, 1];
+  if (sid === 'noUndo') moves += 1;
   const stop = tourStopName(n);
   const level = {
     id: `tour-${n}`, tour: n, chapter: 'tour', festival, hard: festival || undefined,
-    name: stop.name, region: region.id, twist: twist || undefined,
+    name: stop.name, region: region.id, regionTwist: twist || undefined,
     N, C, moves, maxLen, seed: TOUR_TUNE[n]?.[4] ? `tour-${n}-v${TOUR_TUNE[n][4]}` : `tour-${n}`, goals: [],
   };
+  // pass 7 (D): Postmannen bare på Postmann-stoppene og festivalene (ikke på hvert stopp – da ble alt for lett)
+  if (sid === 'postman' || festival) level.postman = true;
+  if (sid) level.twist = { id: sid, ...TOUR_TWISTS[sid] };
+  if (sid === 'noUndo') level.noUndo = true;
   if (bank) level.bank = bank;
   if (festival && stop.festival) level.souvenir = { id: stop.festival.souvenir, item: stop.festival.item };
   if (snowy) level.winter = true;
   // ---- brettform
   const grid = Array.from({ length: N }, () => Array(N).fill('.'));
-  const [km, ks, srFix, rFix] = TOUR_TUNE[n] ?? [TOUR_MODEL_KM[festival ? (main === 'snow' ? 'snowFestival' : 'festival') : main] ?? 1, 0];
+  const [km, ks, srFix, rFix] = TOUR_TUNE[n] ?? [TOUR_MODEL_KM[festival ? (main === 'snow' ? 'snowFestival' : main === 'square' ? 'festivalSquare' : 'festival') : main] ?? 1, 0];
   let shapeF = 1;
   if (N >= 7 && !['square', 'chain', 'score', 'special', 'snow'].includes(main) && r.next() < (festival ? 0.6 : 0.45)) {
     const si = r.int(TOUR_SHAPES[N].length), sh = TOUR_SHAPES[N][si];
@@ -1136,7 +1205,8 @@ export function tourLevel(n) {
     // ingen snø i hjørnene, dyp snø bare innenfor kanten (der treff er lette å få til)
     const cand = [], corner = (i, j) => (i === 0 || i === N - 1) && (j === 0 || j === N - 1);
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (grid[i][j] === '.' && !corner(i, j)) cand.push([i, j]);
-    const k = Math.round(cand.length * Math.min(0.75, (TOUR_SNOW.frac[N] + TOUR_SNOW.fracDiff * diff) * km));
+    // pass 7 (D): færre/kortere skyv (TOUR_SLIDES < 1, f.eks. 1×4 i fjellene) gir mindre snø
+    const k = Math.round(cand.length * Math.min(0.75, (TOUR_SNOW.frac[N] + TOUR_SNOW.fracDiff * diff) * km * Math.min(1, TOUR_SLIDES[`${moves}x${maxLen}`] ?? 1)));
     let deep = Math.round(k * (TOUR_SNOW.deep + TOUR_SNOW.deepDiff * diff));
     for (let q = 0; q < k && cand.length; q++) {
       const [i, j] = cand.splice(r.int(cand.length), 1)[0];
@@ -1148,11 +1218,24 @@ export function tourLevel(n) {
   let deco = 0;
   if (block >= 1) deco += place('s', r.int(1 + Math.round(3 * diff)), inner);
   if (block >= 2 && main !== 'home') deco += place('u', r.int(1 + Math.round(2 * diff)), inner);
+  // pass 7: vriens brikker (egen RNG, så resten av stoppet trekkes likt): to spesialer side om side, Postmann, Pip
+  const tp = rngOf(`stoptwist-place:${n}`);
+  const placeT = (tok, where = inner) => { const cand = []; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (free(i, j) && where(i, j)) cand.push([i, j]); if (!cand.length) return null; const [i, j] = cand[tp.int(cand.length)]; grid[i][j] = tok; return [i, j]; };
+  if (sid === 'pairs') {
+    const kinds = ['B', 'A'], a = placeT(`${tp.int(C)}${kinds[tp.int(2)]}`, (i, j) => inner(i, j) && j < N - 2 && free(i, j + 1));
+    if (a) grid[a[0]][a[1] + 1] = `${tp.int(C)}${kinds[tp.int(2)]}`;
+  }
+  if (sid === 'postman') placeT(`${tp.int(C)}P`);
+  let pipGoal = null;
+  if (sid === 'pip' && placeT('p')) pipGoal = { type: 'pip', n: 1 };
   const cells = grid.flat().filter(t => t !== '#').length;
   const slideF = TOUR_SLIDES[`${moves}x${maxLen}`] ?? 1;
-  const scale = (cells / 49) ** 0.7 * slideF * (bank ? 1.04 : 1) * (1 - 0.03 * deco) * (main === 'wake' || main === 'crate' || main === 'guard' ? 0.92 : 1) * shapeF;
+  const twistF = sid === 'six' ? 0.82 : sid === 'noUndo' ? 0.97 : sid === 'pip' ? 0.95 : 1;
+  const scale = (cells / 49) ** 0.7 * slideF * twistF * (bank ? 1.04 : 1) * (1 - 0.03 * deco) * (main === 'wake' || main === 'crate' || main === 'guard' ? 0.92 : 1) * shapeF;
   // ---- runder og mengdemål: n = 20-persentil-fremgang × runder × t (t > 1 = tyngre)
-  const t = (festival ? 1.14 + 0.1 * ramp : 0.92 + 0.22 * diff) * km;
+  // pass 7: rampe innen regionen for vanlige stopp (TOUR_REGION_RAMP), fra stopp TOUR_TWIST_FROM
+  const ri = (n - 1) % TOUR_REGION_SIZE, rampR = festival || n < TOUR_TWIST_FROM ? 1 : TOUR_REGION_RAMP[0] + (TOUR_REGION_RAMP[1] - TOUR_REGION_RAMP[0]) * (ri / (TOUR_REGION_SIZE - 2));
+  const t = (festival ? 1.14 + 0.1 * ramp : 0.92 + 0.22 * diff) * km * rampR;
   let R = festival ? 9 : 6 + (r.next() < 0.5 ? 1 : 0) + (diff > 0.6 ? 1 : 0);
   const rate = type => TOUR_RATES[type] * (type === 'paint' ? 1 : scale) * (C === 4 && type !== 'square' ? (type === 'rescue' ? 1.69 : 1.35) : 1);
   const volume = (type, f = 1) => {
@@ -1186,8 +1269,9 @@ export function tourLevel(n) {
     const extra = [lead === 'rescue' ? 'paint' : 'rescue', 'score'].find(x => !goals.some(g => g.type === x));
     goals.push(volume(extra, 0.7));
   }
-  // dører på noen stopp uten reisende
-  if (block >= 1 && !level.travellers && shapeF === 1 && ['rescue', 'score', 'special', 'square'].includes(main) && r.next() < 0.3) {
+  if (pipGoal) goals.push(pipGoal);
+  // dører på noen stopp uten reisende (pass 7: aldri sammen med Pip – han kunne gått ut døra)
+  if (block >= 1 && !level.travellers && shapeF === 1 && ['rescue', 'score', 'special', 'square'].includes(main) && r.next() < 0.3 && !pipGoal) {
     const k = r.int(N); level.doors = r.next() < 0.5 ? { rows: [k], cols: [] } : { rows: [], cols: [k] };
   }
   // vri 'windy': en dør-linje på vanlige stopp uten reisende (to når brettet er stort)

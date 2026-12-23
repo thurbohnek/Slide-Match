@@ -14,6 +14,7 @@
 // Valgfritt (for test): createAudio({ context }) bruker en gitt (Offline)AudioContext.
 
 const MASTER = 0.8;
+const MAKEUP = 1.4;
 
 export function createAudio(opts = {}) {
   let ctx = opts.context || null;
@@ -45,14 +46,15 @@ export function createAudio(opts = {}) {
     comp.attack.value = 0.003;
     comp.release.value = 0.22;
 
-    // myk metning som sikkerhetsnett: y = 0.92*tanh(1.1x)
+    // myk metning som sikkerhetsnett (pass 7: helt lineær opp til 0.6, myk kne over, tak ±0.92):
+    // y = x for |x| ≤ 0.6, ellers 0.6 + 0.32·tanh((|x| − 0.6)/0.32). Den gamle tanh-kurven ga +3.3 dB og 2–8 % THD på
+    // vanlige topper; nå tar en ren forsterkning (makeup) det lave nivået, og kurven rører bare de virkelig store toppene.
     const shaper = ctx.createWaveShaper();
-    const N = 2048, curve = new Float32Array(N);
-    // nesten lineær rundt 0 (helning ≈ 1), runder mykt av mot ±0.92 ved |x| = 1
-    const K = 1.4, norm = 0.92 / Math.tanh(K);
-    for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1; curve[i] = norm * Math.tanh(K * x); }
+    const N = 4096, curve = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1, a = Math.abs(x); curve[i] = Math.sign(x) * (a <= 0.6 ? a : 0.6 + 0.32 * Math.tanh((a - 0.6) / 0.32)); }
     shaper.curve = curve;
-    shaper.oversample = '2x';
+    shaper.oversample = 'none';
+    const makeup = ctx.createGain(); makeup.gain.value = MAKEUP;   // det tanh-kurven tidligere la til (+2.9 dB), nå lineært
 
     const bus = ctx.createGain();       // alle stemmer kobles hit
     bus.gain.value = 1;
@@ -68,9 +70,9 @@ export function createAudio(opts = {}) {
     bus.connect(hp);
     hp.connect(master);
     hp.connect(verbSend); verbSend.connect(verbLP); verbLP.connect(verb); verb.connect(master);
-    master.connect(comp); comp.connect(shaper); shaper.connect(ctx.destination);
+    master.connect(comp); comp.connect(makeup); makeup.connect(shaper); shaper.connect(ctx.destination);
 
-    nodes = { bus, master, comp, shaper };
+    nodes = { bus, master, comp, makeup, shaper };
     noiseBuf = makeNoise(2);
   }
 
@@ -234,6 +236,21 @@ export function createAudio(opts = {}) {
   const RARE_VOICE = { gus: 'elder', grandpa: 'elder', cane: 'elder', bo: 'baby', baby: 'baby', twins: 'giggler', twin: 'giggler', tik: 'giggler', tak: 'giggler',
     pip: 'singer', chef: 'singer', bea: 'kid', doctor: 'kid', spark: 'squeaky', helmet: 'squeaky', wim: 'deep', captain: 'deep', max: 'whooper', dj: 'whooper',
     lulu: 'high', skates: 'high', rose: 'granny', flowerhat: 'granny', nana: 'granny', hops: 'deep', monocle: 'deep', sir: 'deep', owl: 'elder', professor: 'elder' };
+  // Pass 7: lydstyrke per stemme og ord (målt: maks momentan LUFS spredte 11 LU – «woohoo» fra en lys stemme −10.6,
+  // «haha» fra en gammel −21.5). Faktorene under løfter/senker hvert par mot ≈ −15.5 LUFS (målt offline, pass 7).
+  const TRIM_WORDS = ['hei', 'yay', 'wow', 'yeah', 'woohoo', 'yippee', 'hooray', 'haha', 'hihi', 'ohoh', 'oho', 'wa', 'goo'];
+  const TRIM = {
+    kid: [0.94, 1.15, 0.93, 1.05, 0.97, 0.62, 1.17, 1.2, 0.66, 0.94, 1.12, 0.94, 0.93],
+    deep: [1.16, 0.89, 1.1, 1.14, 0.8, 1.17, 1.04, 1.55, 1.12, 1.04, 1.2, 1.14, 0.88],
+    high: [1.07, 0.78, 0.94, 0.83, 0.57, 0.73, 0.72, 1.35, 0.87, 1.11, 0.86, 0.94, 0.58],
+    squeaky: [1.32, 0.77, 0.88, 1.11, 1.45, 1.88, 0.97, 1.0, 1.43, 0.97, 1.01, 1.29, 1.78],
+    giggler: [1.5, 1.35, 1.24, 1.27, 0.69, 1.12, 0.92, 1.35, 0.8, 1.06, 1.15, 1.33, 0.93],
+    whooper: [1.02, 0.76, 1.0, 1.01, 1.17, 0.45, 1.16, 1.4, 1.05, 0.91, 1.1, 1.0, 1.22],
+    singer: [1.07, 0.89, 0.83, 1.04, 1.07, 0.77, 0.77, 1.24, 1.27, 1.01, 0.84, 1.08, 1.3],
+    baby: [1.07, 0.65, 0.72, 0.95, 1.11, 1.8, 0.71, 0.88, 1.26, 0.89, 0.74, 1.06, 1.22],
+    elder: [1.48, 1.1, 1.3, 1.11, 1.02, 1.36, 1.19, 2.0, 1.64, 1.51, 1.57, 1.23, 1.2],
+  };
+  const trimOf = (type, w) => { const r = TRIM[type], k = TRIM_WORDS.indexOf(w); return r && k >= 0 ? r[k] : 1; };
   const KIND_VOICE = { conductor: 'singer', bearer: 'deep', acrobat: 'whooper', circus: 'giggler' };
   function hashOf(x) { let h = 2166136261 >>> 0; const s = String(x); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995) >>> 0; return (h ^ (h >>> 15)) >>> 0; }
   // stemmen til en figur: {type, f0, fs, sp, vib, vr, rasp, words, h} – samme figur får alltid samme stemme
@@ -260,6 +277,7 @@ export function createAudio(opts = {}) {
 
   // say: ett ord (liste stavelser) med stemmen V. Returnerer sluttid.
   function say(t, V, word, gain, o = {}) {
+    if (typeof word === 'string') { gain *= trimOf(V.type, word); word = WORDS[word] || WORDS.hei; }
     const f0 = V.f0 * (o.pitch || 1), fs = V.fs, unit = 0.34 * V.sp * (o.speed || 1);
     // tidslinje
     let tt = t; const S = [];
@@ -339,14 +357,16 @@ export function createAudio(opts = {}) {
     const list = asList(who), lift = heiLift(step);
     const v1 = voiceOf(list[0] || null);
     const w1 = v1.words[((v1.h >>> 3) + (step | 0)) % v1.words.length];
-    say(t, v1, WORDS[w1], 0.3, { pitch: lift * Math.pow(2, rnd(-20, 20) / 1200), pan: rnd(-0.12, 0.12) });
+    say(t, v1, w1, 0.3, { pitch: lift * Math.pow(2, rnd(-20, 20) / 1200), pan: rnd(-0.12, 0.12) });
     // en til roper litt etter – en annen figur fra treffet hvis vi har den, ellers en tilfeldig stemme
     const v2 = list.length > 1 ? voiceOf(list[1]) : voiceOf(null);
     if (list.length > 1 && v2.type === v1.type && v2.h === v1.h) return;
     const w2 = v2.words[((v2.h >>> 5) + (step | 0) + 1) % v2.words.length];
-    say(t + rnd(0.06, 0.12), v2, WORDS[w2], 0.15, { pitch: lift, pan: rnd(-0.4, 0.4) });
+    say(t + rnd(0.06, 0.12), v2, w2, 0.15, { pitch: lift, pan: rnd(-0.4, 0.4) });
   }
 
+  // stemmetypenes grunnstyrke i prat (samme retning som TRIM: de mørke/gamle stemmene litt opp, de lyse litt ned)
+  const TYPE_LIFT = { elder: 1.3, deep: 1.12, high: 0.85, baby: 0.85, squeaky: 0.95, giggler: 1.1 };
   // babble(who, text): kort «prat» (tullespråk, én stavelse per ~2.5 tegn, maks ~1.2 s) med figurens stemme.
   // Stille: bare én om gangen, aldri når lyden er av.
   let babbleUntil = 0;
@@ -368,14 +388,16 @@ export function createAudio(opts = {}) {
       if (k === n - 1) p *= ask ? 1.25 : excl ? 1.12 : 0.9;
       word.push(syl([v1, v2], 0.24 + nx() * 0.1, [p, p * (1 + (nx() - 0.5) * 0.08)], nx() < 0.3 ? 0.6 : 0, k ? 0.025 + nx() * 0.03 : 0));
     }
-    const end = say(t, V, word, excl ? 0.13 : 0.11, { pan: rnd(-0.2, 0.2) });
+    // pass 7: +3 dB (lå på musikkens nivå) og musikken dukker hele setningen, ikke bare 0.18 s
+    const end = say(t, V, word, (excl ? 0.13 : 0.11) * 1.4 * (TYPE_LIFT[V.type] || 1), { pan: rnd(-0.2, 0.2) });
     babbleUntil = end;
+    if (mus.duck && mus.timer) duckParam(mus.duck, 0.62, Math.max(0.2, end - t), 0.35);
   }
 
   // klask/håndtak: ekte klapp = 3 mikroutbrudd innen ~12 ms + kort kropp
   function clasp() {
     const t = begin('clasp', 3); if (t < 0) return;
-    const out = gainNode(1.1);
+    const out = gainNode(1.75);                       // pass 7: +4 dB (lå 6 LU under musikken)
     const p = pan(rnd(-0.25, 0.25));
     const bp = filter('bandpass', rnd(1050, 1350), 1.4);
     const hp = filter('highpass', 500, 0.7);
@@ -390,6 +412,8 @@ export function createAudio(opts = {}) {
     });
     G.setValueAtTime(0, t + 0.24);
     n.connect(hp); hp.connect(bp); bp.connect(g); g.connect(out);
+    // pass 7: litt «smekk» i 2.5–3.5 kHz (samme utbrudd, eget bånd) – det som skjærer gjennom på små høyttalere
+    const bp2 = filter('bandpass', rnd(2600, 3300), 2), g2 = gainNode(0.45); hp.connect(bp2); bp2.connect(g2); g2.connect(g);
     // liten «kjøtt»-kropp
     const body = osc('sine', 230, t, t + 0.08);
     body.frequency.exponentialRampToValueAtTime(140, t + 0.05);
@@ -401,7 +425,10 @@ export function createAudio(opts = {}) {
   // snap: tørt, lite klikk når raden låser seg i rutenettet
   function snap() {
     const t = begin('snap', 2, 0.04); if (t < 0) return;
-    const out = gainNode(0.45);
+    // pass 7: +7 dB og et lite «tikk» i 2–4 kHz så låsingen høres over musikken på en telefonhøyttaler
+    const out = gainNode(1.0);
+    const tk = osc('square', 2900, t, t + 0.03), tbp = filter('bandpass', 3000, 2.5), tg = gainNode(0);
+    env(tg.gain, t, 0.22, 0.0005, 0.018); tk.connect(tbp); tbp.connect(tg); tg.connect(out);
     const o = osc('triangle', 1500, t, t + 0.07);
     o.frequency.exponentialRampToValueAtTime(620, t + 0.035);
     const og = gainNode(0); env(og.gain, t, 0.5, 0.001, 0.045);
@@ -474,11 +501,19 @@ export function createAudio(opts = {}) {
     }
   }
 
-  // stjerne-klokke: inharmoniske deltoner, i=0..2 stiger (C6, E6, G6) + glitter
+  // ---- pass 7: tonale lydeffekter i musikkens toneart ----
+  // keyNear(ref): grunntonen (midi) til stemningen som spiller (eller er valgt) nærmest ref (−6 … +5 halvtoner).
+  // Uten musikk: C (som før). Alle «klokke»-lydene (stjerne, venn, hjem, kiste, seier, bank, bursdag, mål) bygges på den,
+  // så de ligger I musikken i stedet for oppå den (før: E♮/B♮ over circus i B♭, C♮ over night i D …).
+  function keyPc() { const M = MOODS[mus.cur || mus.want]; return M ? ((M.root % 12) + 12) % 12 : 0; }
+  function keyNear(ref) { const pc = keyPc(); return ref + ((((pc - ref) % 12) + 18) % 12) - 6; }
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+
+  // stjerne-klokke: inharmoniske deltoner, i=0..2 stiger (1–3–5 i tonearten, rundt C6) + glitter
   function star(i = 0) {
     const t = begin('star', 2, 0.05); if (t < 0) return;
     i = Math.max(0, Math.min(2, i | 0));
-    const base = [1046.5, 1318.5, 1568][i];
+    const K = keyNear(84), base = mf(K + [0, 4, 7][i]);
     const out = gainNode(0.3 + i * 0.03);
     const p = pan((i - 1) * 0.3);
     out.connect(p); p.connect(nodes.bus);
@@ -492,7 +527,7 @@ export function createAudio(opts = {}) {
     // kort glitter-arpeggio over
     for (let j = 0; j < 3; j++) {
       const tj = t + 0.05 + j * 0.045;
-      const o = osc('sine', base * Math.pow(2, (12 + [0, 4, 7][j]) / 12), tj, tj + 0.2);
+      const o = osc('sine', mf(K + 12 + [0, 4, 7, 12, 16][i + j]), tj, tj + 0.2);
       const g = gainNode(0); env(g.gain, tj, 0.09, 0.002, 0.16);
       o.connect(g); g.connect(out);
     }
@@ -502,7 +537,8 @@ export function createAudio(opts = {}) {
   function friend(n = 2) {
     const t = begin('friend', 1, 0.4); if (t < 0) return;
     const out = gainNode(0.26); out.connect(nodes.bus);
-    const notes = n >= 2 ? [[0, 784], [0.1, 988], [0.2, 1175], [0.32, 1568], [0.32, 1175]] : [[0, 988], [0.11, 1318.5]];
+    const K = keyNear(79), f_ = d => mf(K + d);                    // i tonearten (før: alltid G-dur)
+    const notes = n >= 2 ? [[0, f_(0)], [0.1, f_(4)], [0.2, f_(7)], [0.32, f_(12)], [0.32, f_(7)]] : [[0, f_(4)], [0.11, f_(9)]];
     for (const [dt, f] of notes) {
       const tt = t + dt, last = dt === notes[notes.length - 1][0], d = last ? 0.55 : 0.22;
       for (const [r, a] of [[1, 1], [2, 0.3], [3.01, 0.12]]) {
@@ -512,7 +548,7 @@ export function createAudio(opts = {}) {
       }
     }
     if (n >= 2) for (let j = 0; j < 4; j++) {          // lite glitter til slutt
-      const tj = t + 0.42 + j * 0.05, o = osc('sine', 2637 * Math.pow(2, [0, 3, 7, 12][j] / 12), tj, tj + 0.16);
+      const tj = t + 0.42 + j * 0.05, o = osc('sine', f_(12 + [4, 7, 12, 16][j]), tj, tj + 0.16);
       const g = gainNode(0); env(g.gain, tj, 0.06, 0.002, 0.12); o.connect(g); g.connect(out);
     }
   }
@@ -605,7 +641,7 @@ export function createAudio(opts = {}) {
   // vaktas fløyte: to korte trillende pip
   function whistle() {
     const t = begin('whistle', 1, 0.25); if (t < 0) return;
-    const out = gainNode(0.22); out.connect(nodes.bus);
+    const out = gainNode(0.12); out.connect(nodes.bus);      // pass 7: −5 dB (var like høy som seiersfanfaren)
     for (const [d, len] of [[0, 0.11], [0.15, 0.2]]) {
       const o = osc('sine', 2350, t + d, t + d + len + 0.05);
       const lfo = osc('sine', 38, t + d, t + d + len + 0.05), lg = gainNode(70);
@@ -618,11 +654,11 @@ export function createAudio(opts = {}) {
   // kritt: noen raske skrape-strøk (antall følger hvor mye som males)
   function chalk(n = 1) {
     const t0 = begin('chalk', 2, 0.1); if (t0 < 0) return;
-    const out = gainNode(0.3); out.connect(nodes.bus);
+    const out = gainNode(1.0); out.connect(nodes.bus);       // pass 7: +10 dB (var ~12 dB under de andre små lydene)
     const k = Math.min(4, 1 + Math.floor(n / 3));
     for (let i = 0; i < k; i++) {
       const t = t0 + i * 0.07 + rnd(0, 0.02);
-      const s = noise(t, t + 0.08, 1.6), bp = filter('bandpass', rnd(3200, 4600), 2.2), g = gainNode(0);
+      const s = noise(t, t + 0.08, 1.6), bp = filter('bandpass', rnd(2400, 3600), 1.6), g = gainNode(0);
       env(g.gain, t, 0.5, 0.006, 0.06);
       s.connect(bp); bp.connect(g); g.connect(out);
     }
@@ -631,7 +667,8 @@ export function createAudio(opts = {}) {
   function home(n = 1) {
     const t = begin('home', 1, 0.3); if (t < 0) return;
     const out = gainNode(0.3); out.connect(nodes.bus);
-    [784, 988, 1319].forEach((f, i) => {
+    const K = keyNear(79);
+    [0, 4, 9].map(d => mf(K + d)).forEach((f, i) => {
       const s = t + i * 0.09;
       const o = osc('triangle', f, s, s + 0.5), g = gainNode(0); env(g.gain, s, 0.7, 0.004, 0.38);
       const o2 = osc('sine', f * 2, s, s + 0.25), g2 = gainNode(0); env(g2.gain, s, 0.12, 0.003, 0.16);
@@ -645,7 +682,7 @@ export function createAudio(opts = {}) {
     const out = gainNode(0.26); out.connect(nodes.bus);
     for (let i = 0; i < Math.min(3, n); i++) {
       const s = t + i * 0.08;
-      for (const f of [2093, 2794]) { const o = osc('sine', f * rnd(.99, 1.01), s, s + 0.3), g = gainNode(0); env(g.gain, s, 0.55, 0.002, 0.24); o.connect(g); g.connect(out); }
+      for (const f of [mf(keyNear(96)), mf(keyNear(96) + 5)]) { const o = osc('sine', f * rnd(.997, 1.003), s, s + 0.3), g = gainNode(0); env(g.gain, s, 0.55, 0.002, 0.24); o.connect(g); g.connect(out); }
     }
   }
 
@@ -683,9 +720,10 @@ export function createAudio(opts = {}) {
     const t = begin('ui', 2, 0.05); if (t < 0) return;
     const o = osc('sine', 880, t, t + 0.09);
     o.frequency.exponentialRampToValueAtTime(1180, t + 0.03);
-    const g = gainNode(0); env(g.gain, t, 0.28, 0.002, 0.06);
-    const o2 = osc('triangle', 1760, t, t + 0.05);
-    const g2 = gainNode(0); env(g2.gain, t, 0.06, 0.001, 0.025);
+    // pass 7: +6 dB og en lysere topp (2.6 kHz) så knappene høres over musikken
+    const g = gainNode(0); env(g.gain, t, 0.6, 0.002, 0.06);
+    const o2 = osc('triangle', 2640, t, t + 0.05);
+    const g2 = gainNode(0); env(g2.gain, t, 0.16, 0.001, 0.025);
     o.connect(g); o2.connect(g2); g.connect(nodes.bus); g2.connect(nodes.bus);
   }
 
@@ -716,7 +754,7 @@ export function createAudio(opts = {}) {
     const t = begin('win', 1, 0.5); if (t < 0) return;
     const out = gainNode(0.19);
     out.connect(nodes.bus);
-    const C5 = 523.25;
+    const C5 = mf(keyNear(72));                       // grunntonen (før: alltid C)
     const semi = s => C5 * Math.pow(2, s / 12);
     const seq = [[0, 0.0, 0.12], [4, 0.13, 0.12], [7, 0.26, 0.12], [12, 0.39, 0.7]];
     for (const [s, dt, d] of seq) brass(t + dt, semi(s), d, 0.9, out);
@@ -738,7 +776,7 @@ export function createAudio(opts = {}) {
     const t = begin('lose', 1, 0.5); if (t < 0) return;
     const out = gainNode(0.19);
     out.connect(nodes.bus);
-    const notes = [[392, 0.0, 0.26], [370, 0.3, 0.26], [349.2, 0.6, 0.26], [329.6, 0.9, 0.7]];
+    const D = keyNear(67) , notes = [[mf(D), 0.0, 0.26], [mf(D - 1), 0.3, 0.26], [mf(D - 2), 0.6, 0.26], [mf(D - 3), 0.9, 0.7]];  // kvint -> ters
     notes.forEach(([f, dt, d], i) => {
       const ts = t + dt, end = ts + d + 0.12;
       const o = osc('sawtooth', f * 1.02, ts, end);
@@ -799,7 +837,8 @@ export function createAudio(opts = {}) {
     for (let j = 0; j < 14; j++) { const tj = t + 0.05 + j * 0.06 + Math.random() * 0.03; hg.gain.setValueAtTime(0.32 * (1 - j / 14), tj); hg.gain.setTargetAtTime(0.0001, tj + 0.004, 0.012); }
     hn.connect(hp); hp.connect(hg); hg.connect(out);
     const bo = gainNode(0.2); bo.connect(nodes.bus);
-    for (const st of [0, 4, 7, 12]) brass(t + 0.03, 261.63 * Math.pow(2, st / 12), 0.42, 0.7, bo);
+    const K = keyNear(60);
+    for (const st of [0, 4, 7, 12]) brass(t + 0.03, mf(K + st), 0.42, 0.7, bo);
   }
   // hammer: tre-bank + liten metallisk klang
   function hammer() {
@@ -809,12 +848,24 @@ export function createAudio(opts = {}) {
     const wg = gainNode(0); env(wg.gain, t, 0.9, 0.001, 0.12); w.connect(wg); wg.connect(out);
     for (const [f, a] of [[1870, 0.12], [2950, 0.07]]) { const m = osc('sine', f, t, t + 0.5); const mg = gainNode(0); env(mg.gain, t, a, 0.002, 0.4); m.connect(mg); mg.connect(out); }
   }
+  // pass 7: et mål er nådd (ui kaller goalDone(i) når et mål i HUD blir fullført): «ding-dong» kvint–grunntone opp,
+  // i tonearten. i = målets plass (0, 1, 2) løfter den litt, så to mål på rad ikke låter likt.
+  function goalDone(i = 0) {
+    const t = begin('goalDone', 1, 0.25); if (t < 0) return;
+    const out = gainNode(0.28); out.connect(nodes.bus);
+    const K = keyNear(79), k = Math.abs(i | 0) % 3, notes = [[0, K + [7, 9, 7][k]], [0.11, K + [12, 12, 16][k]]];
+    for (const [dt, m] of notes) {
+      const s0 = t + dt, f = mf(m);
+      const o = osc('triangle', f, s0, s0 + 0.6), g = gainNode(0); env(g.gain, s0, 0.75, 0.003, dt ? 0.5 : 0.2); o.connect(g); g.connect(out);
+      const o2 = osc('sine', f * 2, s0, s0 + 0.3), g2 = gainNode(0); env(g2.gain, s0, 0.14, 0.002, 0.18); o2.connect(g2); g2.connect(out);
+    }
+  }
   // kiste: lokket knirker opp, så glitter oppover
   function chest() {
     const t = begin('chest', 1, 0.3); if (t < 0) return;
     const out = gainNode(0.3); out.connect(nodes.bus);
     [0, 4, 7, 12, 16].forEach((st, j) => {
-      const tj = t + 0.12 + j * 0.07, f = 784 * Math.pow(2, st / 12);
+      const tj = t + 0.12 + j * 0.07, f = mf(keyNear(79) + st);
       const o = osc('sine', f, tj, tj + 0.5); const g = gainNode(0); env(g.gain, tj, 0.5, 0.003, 0.4); o.connect(g); g.connect(out);
     });
   }
@@ -908,43 +959,62 @@ export function createAudio(opts = {}) {
       compPat: '..X.x.X.', bass: ['r.o.f.o.', 'r.o.f.oa'], kick: 'k...k...', clap: '..c...c.', shaker: '.s.s.s.S', arp: '0.12.3.2',
       hook: { c1: N_(0, 1, 4, 1, 1, 4, 2, 1, 7, 3, 2, 4, 6, 1, 5, 7, 1, 4), c2: N_(0, 2, 6, 2, 1, 4, 3, 1, 6, 4, 4, 8),
         resp: N_(0, 1, 7, 1, 1, 6, 2, 1, 5, 3, 1, 4, 4, 3, 5), b1: N_(0, 1, 2, 1, 1, 4, 2, 1, 7, 4, 1, 9, 5, 1, 7, 6, 2, 4),
-        b2: N_(0, 1, 8, 1, 1, 7, 2, 2, 6, 4, 1, 4, 5, 1, 6, 6, 2, 8), cad: N_(0, 1, 6, 1, 1, 7, 2, 1, 8, 3, 1, 6, 4, 4, 4) } },
+        b2: N_(0, 1, 8, 1, 1, 7, 2, 2, 6, 4, 1, 4, 5, 1, 6, 6, 2, 8), cad: N_(0, 1, 6, 1, 1, 7, 2, 1, 8, 3, 1, 6, 4, 4, 4) },
+      hook2: { c1: N_(0, 3, 2, 3, 1, 3, 4, 2, 4, 6, 2, 2), c2: N_(0, 2, 1, 2, 2, 3, 4, 4, 5), resp: N_(0, 1, 4, 1, 1, 3, 2, 1, 2, 3, 1, 1, 4, 4, 0), b1: N_(0, 1, 5, 1, 1, 6, 2, 2, 7, 4, 2, 6, 6, 2, 5), cad: N_(0, 2, 4, 2, 2, 2, 4, 4, 0) } },
     town: { bpm: 128, root: 60, mel: 12, prog: [0, 3, 4, 0, 5, 3, 1, 4], swing: .16, lead: 'whistle', ctr: 'marimba', comp: 'uke',
       compPat: '.x.X.x.X', bass: ['r.o.r.f.', 'r.o.r.fa'], kick: 'k...k...', clap: '..c...c.', shaker: '.s.s.s.s', arp: '01.23.2.',
       hook: { c1: N_(0, 1, 0, 1, 1, 2, 2, 1, 4, 3, 2, 7, 6, 1, 4, 7, 1, 5), c2: N_(0, 2, 5, 2, 1, 3, 3, 1, 5, 4, 4, 7),
         resp: N_(0, 1, 4, 1, 1, 2, 2, 2, 0, 4, 1, 2, 5, 3, 4), b1: N_(0, 2, 5, 2, 1, 7, 3, 2, 9, 5, 1, 7, 6, 2, 5),
-        b2: N_(0, 1, 7, 1, 1, 5, 2, 1, 3, 3, 1, 5, 4, 1, 7, 5, 1, 8, 6, 2, 9), cad: N_(0, 1, 8, 1, 1, 7, 2, 2, 6, 4, 4, 4) } },
+        b2: N_(0, 1, 7, 1, 1, 5, 2, 1, 3, 3, 1, 5, 4, 1, 7, 5, 1, 8, 6, 2, 9), cad: N_(0, 1, 8, 1, 1, 7, 2, 2, 6, 4, 4, 4) },
+      hook2: { c1: N_(0, 2, 4, 2, 1, 5, 3, 1, 4, 4, 2, 2, 6, 2, 0), c2: N_(0, 1, 1, 1, 1, 2, 2, 2, 3, 4, 4, 1), resp: N_(0, 3, 5, 3, 1, 4, 4, 2, 3, 6, 2, 2), b1: N_(0, 1, 7, 1, 1, 6, 2, 1, 5, 3, 1, 4, 4, 4, 5), cad: N_(0, 1, 2, 1, 1, 1, 2, 2, 6, 4, 4, 0) } },
     meadow: { bpm: 132, root: 67, mel: 12, prog: [0, 3, 0, 4, 5, 3, 1, 4], swing: .06, lead: 'glock', ctr: 'marimba', comp: 'pluck',
       compPat: '.x.X.x.X', bass: ['r.f.r.f.', 'r.f.o.fa'], kick: 'k...k...', clap: '..c...c.', shaker: '.sSs.sSs', arp: '0123.21.',
       hook: { c1: N_(0, 1, 7, 1, 1, 4, 2, 1, 2, 3, 1, 4, 4, 1, 7, 5, 1, 9, 6, 2, 7), c2: N_(0, 1, 7, 1, 1, 5, 2, 1, 3, 3, 3, 5, 6, 2, 7),
         resp: N_(0, 2, 6, 2, 1, 8, 3, 1, 6, 4, 4, 4), b1: N_(0, 1, 9, 1, 1, 8, 2, 1, 7, 3, 1, 5, 4, 2, 2, 6, 2, 5),
-        b2: N_(0, 1, 3, 1, 1, 5, 2, 1, 7, 3, 2, 8, 5, 1, 7, 6, 2, 5), cad: N_(0, 1, 4, 1, 1, 6, 2, 1, 8, 3, 1, 9, 4, 4, 8) } },
+        b2: N_(0, 1, 3, 1, 1, 5, 2, 1, 7, 3, 2, 8, 5, 1, 7, 6, 2, 5), cad: N_(0, 1, 4, 1, 1, 6, 2, 1, 8, 3, 1, 9, 4, 4, 8) },
+      hook2: { c1: N_(0, 2, 2, 2, 2, 4, 4, 1, 5, 5, 1, 4, 6, 2, 2), c2: N_(0, 3, 3, 3, 1, 2, 4, 4, 1), resp: N_(0, 1, 4, 1, 1, 5, 2, 1, 6, 3, 1, 5, 4, 2, 4, 6, 2, 2), b1: N_(0, 2, 5, 2, 2, 7, 4, 3, 6, 7, 1, 5), cad: N_(0, 1, 3, 1, 1, 2, 2, 2, 1, 4, 4, 0) } },
     circus: { bpm: 140, root: 58, mel: 12, prog: [0, 0, 4, 4, 0, 3, 4, 0], swing: 0, lead: 'calliope', ctr: 'kazoo', comp: 'oompah',
       compPat: '..X...X.', bass: ['r...f...', 'r...o.fa'], bassInst: 'tuba', kick: 'k.......', clap: '', shaker: '.s.s.s.s', block: '...t..t.', arp: '0.2.1.3.',
       hook: { c1: N_(0, 1, 4, 1, 1, 7, 2, 1, 6, 3, 1, 7, 4, 1, 4, 5, 1, 2, 6, 2, 0), c2: N_(0, 1, 2, 1, 1, 4, 2, 1, 7, 3, 1, 9, 4, 4, 7),
         resp: N_(0, 1, 8, 1, 1, 6, 2, 1, 4, 3, 1, 6, 4, 4, 8), b1: N_(0, 2, 9, 2, 2, 7, 4, 2, 4, 6, 2, 2),
-        b2: N_(0, 1, 3, 1, 1, 5, 2, 1, 7, 3, 1, 10, 4, 4, 9), cad: N_(0, 1, 4, 1, 1, 6, 2, 1, 8, 3, 1, 6, 4, 4, 7) } },
+        b2: N_(0, 1, 3, 1, 1, 5, 2, 1, 7, 3, 1, 10, 4, 4, 9), cad: N_(0, 1, 4, 1, 1, 6, 2, 1, 8, 3, 1, 6, 4, 4, 7) },
+      hook2: { c1: N_(0, 1, 0, 1, 1, 2, 2, 1, 4, 3, 1, 2, 4, 2, 7, 6, 2, 4), c2: N_(0, 1, 4, 1, 1, 5, 2, 1, 6, 3, 1, 5, 4, 4, 4), resp: N_(0, 2, 9, 2, 2, 7, 4, 2, 5, 6, 2, 4), b1: N_(0, 1, 2, 1, 1, 3, 2, 1, 4, 3, 1, 5, 4, 4, 7), cad: N_(0, 1, 7, 1, 1, 4, 2, 1, 2, 3, 1, 1, 4, 4, 0) } },
     night: { bpm: 112, root: 62, mel: 12, prog: [0, 5, 3, 4, 0, 5, 1, 4], swing: .12, lead: 'glock', ctr: 'pizz', comp: 'pizz',
       compPat: '.x.X.x.X', bass: ['r.o.f.o.', 'r..of.oa'], kick: 'k.......', clap: '..c...c.', snap: 1, shaker: '.s.s.s.s', arp: '0.12.32.',
       hook: { c1: N_(0, 1, 4, 2, 1, 4, 3, 1, 5, 4, 2, 7, 6, 1, 4, 7, 1, 2), c2: N_(0, 2, 2, 3, 1, 0, 4, 1, 2, 5, 1, 4, 6, 2, 5),
         resp: N_(0, 1, 6, 1, 1, 4, 2, 2, 1, 4, 4, 4), b1: N_(0, 1, 7, 1, 1, 9, 2, 1, 7, 3, 1, 4, 4, 2, 7, 6, 2, 9),
-        b2: N_(0, 1, 9, 1, 1, 10, 2, 2, 9, 4, 1, 7, 5, 1, 5, 6, 2, 7), cad: N_(0, 1, 6, 1, 1, 7, 2, 1, 8, 4, 4, 8) } },
+        b2: N_(0, 1, 9, 1, 1, 10, 2, 2, 9, 4, 1, 7, 5, 1, 5, 6, 2, 7), cad: N_(0, 1, 6, 1, 1, 7, 2, 1, 8, 4, 4, 8) },
+      hook2: { c1: N_(0, 3, 4, 3, 1, 5, 4, 4, 2), c2: N_(0, 2, 2, 2, 2, 0, 4, 4, 1), resp: N_(0, 1, 3, 1, 1, 4, 2, 2, 5, 4, 4, 4), b1: N_(0, 3, 7, 3, 1, 6, 4, 2, 5, 6, 2, 4), cad: N_(0, 2, 2, 2, 2, 1, 4, 4, 0) } },
     market: { bpm: 136, root: 57, mel: 12, prog: [0, 3, 4, 0, 5, 1, 4, 0], swing: .08, lead: 'steel', ctr: 'marimba', comp: 'reed',
       compPat: '.x.X.x.X', bass: ['r..f..o.', 'r..f..oa'], kick: 'k..k..k.', clap: '..c...c.', shaker: 'sSs.sSs.', block: '.......t', arp: '01.2.32.',
       hook: { c1: N_(0, 2, 2, 3, 2, 4, 6, 1, 5, 7, 1, 7), c2: N_(0, 2, 9, 3, 2, 7, 6, 2, 5),
         resp: N_(0, 1, 7, 1, 1, 4, 2, 1, 2, 3, 2, 4, 5, 3, 7), b1: N_(0, 1, 5, 1, 1, 7, 2, 1, 9, 3, 2, 7, 6, 1, 9, 7, 1, 10),
-        b2: N_(0, 2, 8, 3, 2, 5, 6, 2, 3), cad: N_(0, 1, 4, 1, 1, 2, 3, 1, 4, 4, 4, 7) } },
+        b2: N_(0, 2, 8, 3, 2, 5, 6, 2, 3), cad: N_(0, 1, 4, 1, 1, 2, 3, 1, 4, 4, 4, 7) },
+      hook2: { c1: N_(0, 1, 4, 1, 2, 5, 3, 1, 4, 4, 1, 2, 5, 3, 0), c2: N_(0, 1, 2, 1, 2, 4, 3, 1, 5, 4, 4, 4), resp: N_(0, 2, 7, 3, 2, 5, 6, 2, 4), b1: N_(0, 1, 9, 1, 1, 7, 2, 1, 5, 3, 2, 7, 5, 3, 4), cad: N_(0, 1, 2, 1, 2, 1, 3, 1, 2, 4, 4, 0) } },
     stroll: { bpm: 118, root: 63, mel: 12, prog: [0, 5, 1, 4, 0, 5, 1, 4], six: 1, swing: .33, lead: 'whistle', ctr: 'marimba', comp: 'uke',
       compPat: '..X...Xx', bass: ['w.w.w.w.'], kick: 'k...k...', clap: '..c...c.', snap: 1, shaker: '.s.s.s.s', arp: '0.1.2.3.',
       hook: { c1: N_(0, 1, 2, 1, 1, 4, 2, 2, 5, 4, 1, 4, 5, 3, 2), c2: N_(0, 1, 0, 1, 1, 2, 2, 2, 0, 4, 4, 5),
         resp: N_(0, 2, 8, 2, 1, 6, 3, 1, 5, 4, 4, 4), b1: N_(0, 1, 7, 1, 2, 9, 3, 1, 7, 4, 1, 4, 5, 3, 7),
-        b2: N_(0, 1, 7, 1, 1, 5, 2, 2, 2, 4, 2, 0, 6, 2, 2), cad: N_(0, 1, 1, 1, 1, 2, 2, 1, 3, 3, 1, 6, 4, 4, 4) } },
+        b2: N_(0, 1, 7, 1, 1, 5, 2, 2, 2, 4, 2, 0, 6, 2, 2), cad: N_(0, 1, 1, 1, 1, 2, 2, 1, 3, 3, 1, 6, 4, 4, 4) },
+      hook2: { c1: N_(0, 2, 4, 2, 1, 5, 3, 1, 6, 4, 4, 7), c2: N_(0, 2, 7, 2, 2, 5, 4, 4, 4), resp: N_(0, 1, 2, 1, 1, 3, 2, 1, 4, 3, 1, 5, 4, 4, 4), b1: N_(0, 2, 9, 2, 2, 7, 4, 2, 5, 6, 2, 2), cad: N_(0, 1, 4, 1, 1, 2, 2, 2, 1, 4, 4, 0) } },
+    // pass 7: kapittel 2 får sin egen stemning (L1–9 var én 58 s løkke): lun hage, fløyte over marimba, pluck-komp
+    garden: { bpm: 126, root: 62, mel: 12, prog: [3, 4, 0, 5, 3, 4, 1, 4], swing: .14, lead: 'flute', ctr: 'marimba', comp: 'pluck',
+      compPat: '.x.X.x.X', bass: ['r.3.f.o.', 'r.3.f.oa'], kick: 'k...k.k.', clap: '..c...c.', shaker: '.s.s.sSs', block: '.t.....t', arp: '01.2.32.',
+      hook: { c1: N_(0, 1, 4, 1, 1, 5, 2, 2, 7, 4, 1, 5, 5, 1, 4, 6, 2, 2), c2: N_(0, 2, 3, 2, 1, 4, 3, 1, 5, 4, 4, 4),
+        resp: N_(0, 1, 7, 1, 1, 6, 2, 1, 5, 3, 1, 4, 4, 4, 2), b1: N_(0, 1, 5, 1, 1, 7, 2, 2, 9, 4, 2, 7, 6, 2, 5),
+        b2: N_(0, 1, 4, 1, 1, 5, 2, 1, 6, 3, 1, 7, 4, 4, 4), cad: N_(0, 1, 2, 1, 1, 3, 2, 2, 4, 4, 4, 0) },
+      hook2: { c1: N_(0, 3, 2, 3, 1, 1, 4, 2, 0, 6, 2, 2), c2: N_(0, 1, 4, 1, 1, 3, 2, 1, 2, 3, 1, 3, 4, 4, 4), resp: N_(0, 2, 5, 2, 2, 4, 4, 4, 2),
+        b1: N_(0, 1, 7, 1, 1, 8, 2, 1, 7, 3, 1, 5, 4, 4, 4), cad: N_(0, 2, 4, 2, 2, 3, 4, 4, 1) } },
     snow: { bpm: 124, root: 64, mel: 12, prog: [0, 4, 5, 3, 0, 3, 4, 0], swing: .1, lead: 'glock', ctr: 'marimba', comp: 'pizz',
       compPat: '.x.X.x.X', bass: ['r.o.f.o.', 'r.o.f.oa'], kick: 'k...k...', clap: '..c...c.', jingle: 'JjJjJjJj', arp: '0.12.3.1',
       hook: { c1: N_(0, 1, 2, 1, 1, 4, 2, 1, 7, 3, 1, 4, 4, 2, 9, 6, 2, 7), c2: N_(0, 1, 8, 1, 1, 6, 2, 2, 4, 4, 2, 6, 6, 2, 8),
         resp: N_(0, 1, 7, 1, 1, 8, 2, 2, 7, 4, 4, 5), b1: N_(0, 1, 7, 1, 1, 7, 2, 1, 9, 3, 1, 7, 4, 1, 4, 5, 1, 2, 6, 2, 4),
-        b2: N_(0, 1, 5, 1, 1, 5, 2, 1, 7, 3, 1, 5, 4, 1, 3, 5, 1, 5, 6, 2, 7), cad: N_(0, 1, 4, 1, 1, 2, 2, 2, 1, 4, 4, 0) } },
+        b2: N_(0, 1, 5, 1, 1, 5, 2, 1, 7, 3, 1, 5, 4, 1, 3, 5, 1, 5, 6, 2, 7), cad: N_(0, 1, 4, 1, 1, 2, 2, 2, 1, 4, 4, 0) },
+      hook2: { c1: N_(0, 2, 4, 2, 2, 5, 4, 2, 6, 6, 2, 7), c2: N_(0, 2, 8, 2, 2, 7, 4, 4, 4), resp: N_(0, 1, 5, 1, 1, 4, 2, 1, 3, 3, 1, 2, 4, 4, 4), b1: N_(0, 1, 7, 1, 1, 5, 2, 2, 4, 4, 2, 2, 6, 2, 4), cad: N_(0, 1, 2, 1, 1, 4, 2, 2, 1, 4, 4, 0) } },
   };
+  // pass 7: nivå per stemning (dB) – etter lav-hylla og kortere klokker målt til ≈ −26.5 LUFS integrert for alle
+  const MOOD_DB = { home: 2.9, town: 1.1, meadow: 2.8, garden: 0.5, circus: 1.6, night: 4.6, market: 2.8, stroll: 0.9, snow: 3.7 };
+  const moodLvl = id => Math.pow(10, (MOOD_DB[id] || 0) / 20);
   const pcOf = d => ((d % 7) + 7) % 7;
   const chordPcs = ch => [pcOf(ch), pcOf(ch + 2), pcOf(ch + 4)];
   // sterke slag (1 og 3) og lange toner legges på nærmeste akkordtone – melodien passer alltid til akkorden
@@ -966,12 +1036,17 @@ export function createAudio(opts = {}) {
   }
   const songCache = new Map();
   // melodi (8 takter): rop (1–2), rop flyttet + svar (3–4), midtparti med sprang opp (5–6), ropet igjen + kadens (7–8)
+  // pass 7: to melodier per stemning. Låt 1 (A og A'): ropet i takt 1 og 3, men takt 7 tar nå rop 2 (c2) i sekvens i
+  // stedet for rop 1 – før hørtes samme ett-takts-motiv 9 ganger per løkke, nå 4. Låt 2 (B og C) er en egen melodi
+  // (hook2: eget rop, svar, midtparti og kadens) – lengre toner, lavere leie – så løkka har to melodier.
   function song(id) {
     if (songCache.has(id)) return songCache.get(id);
-    const M = MOODS[id], H = M.hook, P = M.prog;
+    const M = MOODS[id], H = M.hook, P = M.prog, H2 = M.hook2 || M.hook;
     const bars = [fitNotes(H.c1, P[0]), fitNotes(H.c2, P[1]), seqNotes(H.c1, P[0], P[2]), fitNotes(H.resp, P[3]),
-      fitNotes(H.b1, P[4]), fitNotes(H.b2, P[5]), seqNotes(H.c1, P[0], P[6]), fitNotes(H.cad, P[7])];
-    const S = { bars };
+      fitNotes(H.b1, P[4]), fitNotes(H.b2, P[5]), seqNotes(H.c2, P[1], P[6]), fitNotes(H.cad, P[7])];
+    const bars2 = [fitNotes(H2.c1, P[0]), fitNotes(H2.c2, P[1]), seqNotes(H2.c1, P[0], P[2]), fitNotes(H2.resp, P[3]),
+      fitNotes(H2.b1 || H.b1, P[4]), seqNotes(H2.b1 || H.b1, P[4], P[5]), fitNotes(H2.c2, P[6]), fitNotes(H2.cad || H.cad, P[7])];
+    const S = { bars, bars2 };
     songCache.set(id, S);
     return S;
   }
@@ -989,7 +1064,10 @@ export function createAudio(opts = {}) {
         return;
       }
       case 'glock': {              // klokkespill: klar tone + inharmonisk glitter
-        tone('sine', f, t, vel, 0.8, out, 0.001); tone('sine', f * 2.76, t, vel * 0.3, 0.14, out, 0.001);
+        // pass 7: kortere klang (0.8 -> 0.45 s; fire toner rant inn i hverandre) og svakere 2.76×-glitter over ~1.3 kHz,
+        // så den høye klokka ikke skjærer på telefonhøyttalere
+        const hi = f > 1300;
+        tone('sine', f, t, vel * (hi ? 0.85 : 1), hi ? 0.38 : 0.45, out, 0.001); tone('sine', f * 2.76, t, vel * (hi ? 0.12 : 0.2), 0.1, out, 0.001);
         return;
       }
       case 'steel': {              // steelpan: grunntone + sterk oktav, litt «bøy» inn i tonen
@@ -1091,7 +1169,8 @@ export function createAudio(opts = {}) {
   function barBass(M, times, notes, out, end) {
     if (!notes.length) return;
     const tuba = M.bassInst === 'tuba';
-    const o = osc(tuba ? 'sawtooth' : 'square', mtof(notes[0][1]), times[0], end), lp = filter('lowpass', 300, tuba ? 0.7 : 2), g = gainNode(0);
+    // pass 7: sagtann (har 2. harmoniske – grunntonen under 150 Hz forsvinner på telefoner, oktaven over blir hørt)
+    const o = osc('sawtooth', mtof(notes[0][1]), times[0], end), lp = filter('lowpass', 300, tuba ? 0.7 : 1.6), g = gainNode(0);
     for (const [th, m] of notes) {
       const f = mtof(m);
       o.frequency.setValueAtTime(f * (tuba ? 0.97 : 1.015), th); o.frequency.exponentialRampToValueAtTime(f, th + 0.03);
@@ -1104,8 +1183,12 @@ export function createAudio(opts = {}) {
     const L = patHits(pat, times, { k: 1 }); if (!L.length) return;
     const o = osc('sine', 110, times[0], end), g = gainNode(0);
     for (const [th] of L) { o.frequency.setValueAtTime(150, th); o.frequency.exponentialRampToValueAtTime(52, th + 0.09); }
-    hitsOn(g.gain, L, 0.24, 0.003, 0.13);
+    hitsOn(g.gain, L, 0.2, 0.003, 0.12);
     o.connect(g); g.connect(out);
+    // pass 7: et kort «tukk» i 1–2 kHz på hvert slag, så grooven overlever en telefonhøyttaler (rolloff under ~300 Hz)
+    const n = noise(times[0], end, 0.7), bp = filter('bandpass', 1500, 1.1), cg = gainNode(0);
+    hitsOn(cg.gain, L, 0.13, 0.001, 0.02);
+    n.connect(bp); bp.connect(cg); cg.connect(out);
   }
   // klapp (tre mikroutbrudd) eller knips; rist (shaker); bjelleklang (slede)
   function barNoise(kind, times, pat, out, end, opt = {}) {
@@ -1126,6 +1209,43 @@ export function createAudio(opts = {}) {
     }
     n.connect(f); f.connect(g); g.connect(out);
   }
+  // pass 7: bassens opptakt mot neste akkord. Før: en halvtone fra neste grunntone, ofte OVENFRA, og på åttendedel 7
+  // akkurat når kompet stakk – 16 sure halvtonekollisjoner per løkke (32 i «stroll»). Nå: diatonisk trinn under neste
+  // grunntone (inn i I er det ledetonen), eller trinnet over hvis bare det er en akkordtone i takten som spiller.
+  // Er ingen av dem akkordtone, beholdes trinnet under og kompet tier på den åttendedelen (clash = true).
+  function chordSemis(M, ch) { return [ch, ch + 2, ch + 4].concat(M.six ? [ch + 5] : []).map(d => ((degSemi(d) % 12) + 12) % 12); }
+  function approachNote(M, ch, nx) {
+    const pcs = chordSemis(M, ch), pc = x => ((x % 12) + 12) % 12;
+    const below = degSemi(nx - 1), above = degSemi(nx + 1);
+    if (pcs.includes(pc(below))) return { s: below, clash: false };
+    if (pcs.includes(pc(above))) return { s: above, clash: false };
+    return { s: below, clash: true };
+  }
+  // bassnotene i takten: [[k (åttendedel), halvtone fra bassens grunntone]], + hvilke åttendedeler kompet skal tie på
+  function barBassNotes(M, bar) {
+    const b = bar % 8, ch = M.prog[b], nx = M.prog[(b + 1) % 8];
+    const pat = M.bass[(bar >> 1) % M.bass.length], notes = [], quiet = new Set();
+    for (let k = 0; k < 8; k++) {
+      const c = pat[k]; if (!c || c === '.') continue;
+      let s;
+      if (c === 'r') s = degSemi(ch); else if (c === 'f') s = degSemi(ch + 4); else if (c === 'o') s = degSemi(ch) + 12;
+      else if (c === '3') s = degSemi(ch + 2);
+      else if (c === 'a' || (c === 'w' && k === 6)) { const a = approachNote(M, ch, nx); s = a.s; if (a.clash) quiet.add(k); }
+      else if (c === 'w') s = degSemi([ch, ch + 2, ch + 4][(k >> 1) % 3]);
+      if (s == null) continue;
+      while (s >= 12 + (c === 'o' ? 12 : 0)) s -= 12;
+      while (s < -2) s += 12;
+      notes.push([k, s]);
+    }
+    return { notes, quiet };
+  }
+  // kompmønsteret i takten (C-delens første halvdel: bare de sterke stikkene; myk i B)
+  function barCompPat(M, bar, quiet) {
+    const cyc = Math.floor(bar / 8) % 4, b = bar % 8;
+    let pat = M.comp === 'oompah' ? M.compPat : cyc === 3 && b < 4 ? M.compPat.replace(/x/g, '.') : M.compPat;
+    if (quiet && quiet.size) pat = pat.split('').map((c, k) => (quiet.has(k) ? '.' : c)).join('');
+    return pat;
+  }
   // én åttendedel i stemningen M (global takt bar, åttendedel i), planlagt ved t
   function musicStep(id, bar, i, t, out) {
     const M = MOODS[id], spb = 60 / M.bpm / 2;
@@ -1140,26 +1260,12 @@ export function createAudio(opts = {}) {
       const degs = [ch, ch + 2, ch + 4].concat(M.six ? [ch + 5] : []);
       const lo = R - 7;
       const ms = degs.map(d => { const s = degSemi(d); return lo + ((((R + s) - lo) % 12) + 12) % 12; }).sort((a, b2) => a - b2);
-      if (!musMute.has('comp')) {
-        const pat = M.comp === 'oompah' ? M.compPat : cyc === 3 && b < 4 ? M.compPat.replace(/x/g, '.') : M.compPat;
-        barComp(M, M.comp, times, ms, pat, out, end, cyc === 1);
-      }
+      const bn = barBassNotes(M, bar);
+      if (!musMute.has('comp')) barComp(M, M.comp, times, ms, barCompPat(M, bar, bn.quiet), out, end, cyc === 1);
       // bass: grunntone/kvint/oktav fra mønsteret; «a» = opptakt mot neste akkord, «w» = gående
       if (!musMute.has('bass')) {
-        const bRoot = 36 + ((R - 36) % 12 + 12) % 12, nx = M.prog[(b + 1) % 8];
-        const pat = M.bass[(bar >> 1) % M.bass.length], notes = [];
-        for (let k = 0; k < 8; k++) {
-          const c = pat[k]; if (!c || c === '.') continue;
-          let s;
-          if (c === 'r') s = degSemi(ch); else if (c === 'f') s = degSemi(ch + 4); else if (c === 'o') s = degSemi(ch) + 12;
-          else if (c === '3') s = degSemi(ch + 2);
-          else if (c === 'a') s = degSemi(nx) + (nx >= ch ? -1 : 1);
-          else if (c === 'w') s = k === 6 ? degSemi(nx) + (nx > ch ? -1 : 1) : degSemi([ch, ch + 2, ch + 4][(k >> 1) % 3]);
-          if (s == null) continue;
-          while (s >= 12 + (c === 'o' ? 12 : 0)) s -= 12;
-          notes.push([times[k], bRoot + s]);
-        }
-        barBass(M, times, notes, out, end);
+        const bRoot = 36 + ((R - 36) % 12 + 12) % 12;
+        barBass(M, times, bn.notes.map(([k, s]) => [times[k], bRoot + s]), out, end);
       }
       if (!musMute.has('perc')) {
         const light = cyc === 3 && b < 4;
@@ -1182,27 +1288,30 @@ export function createAudio(opts = {}) {
       }
     }
     // ---- melodi og motstemme (per åttendedel, så swing følger planleggeren) ----
+    // Form (pass 7): A = låt 1 · B = låt 2 (lead) med lekent arpeggio under i partallstaktene · A' = låt 1 med terssstemme
+    // · C = låt 2: motstemmen tar første halvdel, leaden andre halvdel.
     const S = song(id);
-    const vLead = { marimba: 0.2, glock: 0.15, whistle: 0.11, steel: 0.17, calliope: 0.11, pizz: 0.3 }[M.lead] ?? 0.14;
+    const vLead = { marimba: 0.2, glock: 0.15, whistle: 0.11, steel: 0.17, calliope: 0.11, pizz: 0.3, flute: 0.12 }[M.lead] ?? 0.14;
     const vCtr = { marimba: 0.15, glock: 0.1, kazoo: 0.13, pizz: 0.36 }[M.ctr] ?? 0.12;
-    const leadOn = cyc === 0 || cyc === 2 || (cyc === 1 && b % 2 === 1) || (cyc === 3 && b >= 4);
+    const tune = cyc === 1 || cyc === 3 ? S.bars2 : S.bars;
+    const leadOn = cyc !== 3 || b >= 4;
     if (leadOn && !musMute.has('lead')) {
-      for (const n of S.bars[b]) {
+      for (const n of tune[b]) {
         if (n.s !== i) continue;
-        inst(M.lead, t, mel + degSemi(n.d), spb * n.len * 0.92, vLead * (i % 4 === 0 ? 1 : 0.85), out);
+        inst(M.lead, t, mel + degSemi(n.d), spb * n.len * 0.92, vLead * (i % 4 === 0 ? 1 : 0.85) * (cyc === 1 ? 0.92 : 1), out);
         // A': terssstemme over lange toner
         if (cyc === 2 && n.len >= 2 && !musMute.has('arp')) inst(M.ctr, t, mel + degSemi(n.d + 2), spb * n.len * 0.9, vCtr * 0.7, out);
       }
     }
     if (musMute.has('arp')) return;
-    // C (første halvdel): motstemmen spiller hooken
+    // C (første halvdel): motstemmen spiller låt 2
     if (cyc === 3 && b < 4) {
-      for (const n of S.bars[b]) if (n.s === i) inst(M.ctr, t, mel + degSemi(n.d), spb * n.len * 0.9, vCtr, out);
+      for (const n of tune[b]) if (n.s === i) inst(M.ctr, t, mel + degSemi(n.d), spb * n.len * 0.9, vCtr, out);
     }
-    // B: lekent arpeggio i partallstaktene (melodien svarer i oddetallstaktene)
+    // B: lekent arpeggio i partallstaktene, svakt under låt 2 (en oktav under når leaden ligger høyt)
     if (cyc === 1 && b % 2 === 0) {
       const a = M.arp[i];
-      if (a && a !== '.') { const d = ch + [0, 2, 4, 7, 9][+a]; inst(M.ctr, t, mel + degSemi(d), spb * 1.5, vCtr * (i % 4 === 0 ? 1 : 0.8), out); }
+      if (a && a !== '.') { const d = ch + [0, 2, 4, 7, 9][+a]; inst(M.ctr, t, mel - 12 + degSemi(d), spb * 1.5, vCtr * 0.75 * (i % 4 === 0 ? 1 : 0.8), out); }
     }
   }
 
@@ -1211,7 +1320,9 @@ export function createAudio(opts = {}) {
     if (!ensure()) return false;
     if (!mus.vol) {
       mus.vol = gainNode(MUSIC_VOL); mus.climax = gainNode(1); mus.duck = gainNode(1);
-      mus.duck.connect(mus.climax); mus.climax.connect(mus.vol); mus.vol.connect(nodes.master);
+      // pass 7: mindre energi under ~150 Hz (20–27 % av musikken lå der – usynlig på telefonhøyttalere, bare grums ellers)
+      const shelf = filter('lowshelf', 140, 1); shelf.gain.value = -6;
+      mus.duck.connect(mus.climax); mus.climax.connect(mus.vol); mus.vol.connect(shelf); shelf.connect(nodes.master);
     }
     return true;
   }
@@ -1240,11 +1351,11 @@ export function createAudio(opts = {}) {
     const t = ctx.currentTime;
     if (mus.cur !== mus.want || !mus.out) {
       fadeOutMood(mus.out);
-      mus.cur = mus.want; mus.bar = 0; mus.i = 0; mus.next = t + (mus.out ? 0.5 : 0.08);
+      mus.cur = mus.want; mus.bar = (mus.startBar | 0) % 32; mus.i = 0; mus.next = t + (mus.out ? 0.5 : 0.08);
       mus.out = gainNode(0); mus.out.connect(mus.duck);
-      mus.out.gain.setValueAtTime(0, t); mus.out.gain.linearRampToValueAtTime(1, t + (mus.cur ? 1.4 : 0.1));
+      mus.out.gain.setValueAtTime(0, t); mus.out.gain.linearRampToValueAtTime(moodLvl(mus.cur), t + (mus.cur ? 1.4 : 0.1));
     } else {
-      const g = mus.out.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(1, t + 0.6);
+      const g = mus.out.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(moodLvl(mus.cur), t + 0.6);
     }
     if (!mus.timer && !external) mus.timer = setInterval(musicTick, 90);
     musicTick();
@@ -1293,17 +1404,43 @@ export function createAudio(opts = {}) {
   if (typeof document !== 'undefined' && !external) {
     document.addEventListener('visibilitychange', () => musicSync());
     // første brukerhandling: start musikken (nettleserne krever en handling før lyd)
+    // Pass 7 (bugs #5): en berørings-pointerdown er IKKE en brukeraktivering i Chrome (den kommer ved touchend/pointerup),
+    // så konteksten lages/vekkes først der. Bare hendelser som faktisk aktiverer siden teller: mus-pointerdown,
+    // pointerup (berøring/penn), touchend, click og keydown – eller userActivation.isActive når nettleseren har den.
+    const activating = e => {
+      if (!e || e.isTrusted === false) return false;
+      const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null;
+      if (ua && typeof ua.isActive === 'boolean') return ua.isActive;
+      if (e.type === 'pointerdown') return e.pointerType === 'mouse';
+      if (e.type === 'keydown') return e.key !== 'Escape';
+      return true;
+    };
     const kickOff = e => {
-      if (e && e.isTrusted === false) return;
+      if (!activating(e)) return;
       hadGesture = true;
       if (idleSusp) wake();
       if (mus.want && mus.on && !muted) { try { unlock(); } catch (e2) {} setTimeout(musicSync, 30); }
     };
-    for (const ev of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(ev, kickOff, { capture: true, passive: true });
+    for (const ev of ['pointerdown', 'pointerup', 'keydown', 'touchend', 'click']) document.addEventListener(ev, kickOff, { capture: true, passive: true });
   }
   const music = {
     moods: Object.keys(MOODS),
-    set(id) { if (id != null && !MOODS[id]) id = 'home'; mus.want = id || null; musicSync(); },
+    // set(id, {section}): section 0–3 = start i A / B / A' / C (pass 7: en bane kan starte et annet sted i løkka,
+    // så åpningsropet ikke er det man hører mest). Gjelder bare når stemningen faktisk byttes.
+    set(id, o) { if (id != null && !MOODS[id]) id = 'home'; if (id !== mus.want) mus.startBar = o && Number.isFinite(+o.section) ? ((+o.section | 0) % 4) * 8 : 0; mus.want = id || null; musicSync(); },
+    // grunntonen (midi) til stemningen som spiller / er valgt, eller null
+    root() { const M = MOODS[mus.cur || mus.want]; return M ? M.root : null; },
+    // analyse (test): bass- og kompnoter per takt for en stemning – [{bar, chord, bass:[[k, midi]], comp:{pat, ms}}]
+    score(id) {
+      const M = MOODS[id]; if (!M) return null;
+      const R = M.root, lo = R - 7, out = [];
+      for (let bar = 0; bar < 32; bar++) {
+        const ch = M.prog[bar % 8], bn = barBassNotes(M, bar);
+        const ms = [ch, ch + 2, ch + 4].concat(M.six ? [ch + 5] : []).map(d => lo + ((((R + degSemi(d)) - lo) % 12) + 12) % 12);
+        out.push({ bar, chord: ch, bass: bn.notes.map(([k, x]) => [k, 36 + ((R - 36) % 12 + 12) % 12 + x]), comp: { pat: barCompPat(M, bar, bn.quiet), ms }, approach: M.bass[(bar >> 1) % M.bass.length] });
+      }
+      return out;
+    },
     mood() { return mus.want; },
     enable(b) { mus.on = !!b; musicSync(); },
     enabled() { return mus.on; },
@@ -1316,7 +1453,7 @@ export function createAudio(opts = {}) {
     // testhjelp (OfflineAudioContext): planlegg sec sekunder med stemningen
     render(sec = 10) {
       if (!mus.want || !musicNodes()) return 0;
-      if (!mus.out || mus.cur !== mus.want) { mus.cur = mus.want; mus.bar = 0; mus.i = 0; mus.next = ctx.currentTime + 0.02; mus.out = gainNode(1); mus.out.connect(mus.duck); }
+      if (!mus.out || mus.cur !== mus.want) { mus.cur = mus.want; mus.bar = 0; mus.i = 0; mus.next = ctx.currentTime + 0.02; mus.out = gainNode(moodLvl(mus.cur)); mus.out.connect(mus.duck); }
       const end = ctx.currentTime + sec; let n = 0;
       while (mus.next < end && n++ < 100000) { const M = MOODS[mus.cur], spb = 60 / M.bpm / 2; musicStep(mus.cur, mus.bar, mus.i, mus.next + (mus.i % 2 ? spb * (M.swing || 0) : 0), mus.out); mus.next += spb; mus.i++; if (mus.i >= 8) { mus.i = 0; mus.bar = (mus.bar + 1) % 32; } }
       return 32 * 8 * 60 / MOODS[mus.cur].bpm / 2;   // løkkelengde i sekunder
@@ -1328,11 +1465,13 @@ export function createAudio(opts = {}) {
   function birthday() {
     const t = begin('birthday', 1, 1); if (t < 0) return;
     const out = gainNode(0.3); out.connect(nodes.bus);
-    const b = 0.2, R = 67;     // G4
+    // pass 7: i musikkens toneart. Melodien starter på kvinten (sol sol la sol do ti), så R = kvinten (rundt G4);
+    // akkordene: I under «happy birth-day», V under «you».
+    const b = 0.2, R = keyNear(60) + 7;
     const mel = [[0, 0, .75], [0, .75, .25], [2, 1, 1], [0, 2, 1], [5, 3, 1], [4, 4, 2]];
     for (const [s, at, d] of mel) inst('bell', t + at * b * 2, R + s, d * b * 2, 0.55, out);
     for (const [s, at, d] of mel) inst('flute', t + at * b * 2 + 0.005, R + s - 12, d * b * 2 * 0.9, 0.28, out);
-    for (const [ch, at] of [[[0, 4, 7], 0], [[-1, 2, 7], 2], [[0, 4, 7], 4]]) instChord('pad', t + at * b * 2, ch.map(x => R - 12 + x), b * 4, 0.05, out);
+    for (const [ch, at] of [[[5, 9, 12], 0], [[5, 9, 12], 2], [[0, 4, 7], 4]]) instChord('pad', t + at * b * 2, ch.map(x => R - 12 + x), b * 4, 0.05, out);
     setTimeout(() => cheer(4), 1300);
   }
 
@@ -1365,7 +1504,10 @@ export function createAudio(opts = {}) {
 
   const api = {
     unlock, hei, babble, clasp, snap, whoosh, cheer, star, friend, pop, stomp, door, thud, ui, win, lose, setMuted,
-    charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank, snow, snowman, birthday, music,
+    charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank, snow, snowman, birthday, music, goalDone,
+    // pass 7: stemmen til en figur (samme figur = samme stemme overalt) og tonearten som spiller nå (0 = C … 11 = B)
+    voiceOf(who) { try { const v = voiceOf(who && typeof who === 'object' ? who : null); return { type: v.type, f0: v.f0 }; } catch (e) { return null; } },
+    keyPc() { try { return keyPc(); } catch (e) { return 0; } },
     get muted() { return muted; },
     // test/feilsøking: hvilken stemmetype en figur har ('kid', 'deep', 'baby', 'elder' …)
     voiceType(who) { try { return voiceOf(who && typeof who === 'object' ? who : null).type; } catch (e) { return null; } },
@@ -1374,7 +1516,7 @@ export function createAudio(opts = {}) {
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'babble', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank', 'snow', 'snowman', 'birthday']) {
+  for (const k of ['hei', 'babble', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank', 'snow', 'snowman', 'birthday', 'goalDone']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

@@ -803,7 +803,7 @@ export const FRIEND_BUBBLES = ['Not again!', 'I just like the ride!', 'Hi! Me ag
 export function friendLine(kind, name, count = 1, seed = 0) {
   if (kind === 'bubble') return freshLine(FRIEND_BUBBLES, seed);
   const k = kind === 'again' ? 'friendAgain' : 'friendBack';
-  return fill(freshLine(COMMENT_SHARED[k], seed), { name: name || 'Pip', n: count | 0, nth: nth(count) });
+  return fill(freshLine(COMMENT_SHARED[k], seed), { name: name || 'Dot', n: count | 0, nth: nth(count) });
 }
 
 // ---- Ringmaster Rollos rekord (par = 3★-runden)
@@ -815,3 +815,38 @@ export const ROLLO_LINES = {
 export function rolloLine(kind, vars = {}, seed = 0) {
   return fill(freshLine(ROLLO_LINES[kind] || ROLLO_LINES.tease, seed), vars);
 }
+
+// ═════════════════════════════ Pass 7: nye ting – lucky board, Pip, Postmannen, Tour-vri, svimmel, ivrige, din bursdag ═════════════════════════════
+// extraLine(kind, seed, vars) -> én kort, morsom linje (aldri gjentatt i økta før lista er brukt opp). Plassholdere: {name}, {twist}, {n}.
+export const EXTRA_LINES = {
+  // lucky board (engine state.lucky.id) – sagt av den som står bak (state.lucky.by)
+  luckyRainbow: ['Rainbow row! I had it polished specially.', 'Look – a whole row holding hands already! I may cry.', 'A rainbow row! Officially lucky. I checked the paperwork.'],
+  luckySleepover: ['Sleepover! Wake one and they ALL get up. Pyjamas optional.', 'Pyjama party on the board! One alarm clock wakes the lot.', 'Shh … sleepover. Wake one, and the rest come running.'],
+  luckyBakery: ['Bakery delivery! One Lifter, still warm from the oven.', 'Fresh from the oven: a Lifter! Mind, it’s hot.', 'I baked you a Lifter. Don’t eat it – match it!'],
+  // Pip the Mischief Kid
+  pipIntro: ['That’s Pip in the stripy hood. He swaps places at the end of every round – the arrow shows where. Match next to him twice to catch him!'],
+  pipSwap: ['Hee hee!', 'Swapsies!', 'Can’t catch me!', 'Wrong spot, sorry!', 'Ta-daa – moved!', 'Peekaboo!'],
+  pipHit: ['Hey! That tickles!', 'Missed me! … mostly.', 'Okay, that was close!', 'Eep! One more and I’m done for!'],
+  pipCaught: ['Caught you, Pip! Off to town – behave!', 'Got him! Pip’s moving to town. Lock up the buns.', 'Pip is caught! He says it was all a test.', 'Pip caught! He promises to be good. Fingers crossed.'],
+  pipCaughtBubble: ['Aww, no fair!', 'Fine, FINE. Town it is!', 'Best two out of three?', 'I let you win!'],
+  // Postmannen
+  postmanIntro: ['New: the Postman – match him and he rides to the spot where you need help most.'],
+  postmanSay: ['Special delivery!', 'Sign here, please!', 'Parcel for you!', 'Express post!', 'Mind the bike!'],
+  // Tour: vri på stoppet
+  twist: ['Twist of the stop: {twist}!', 'Today’s twist: {twist}. Keep your hat on!', 'This stop has a twist: {twist}.'],
+  // svimmel (rad/kolonne dratt rundt 3+ ganger)
+  dizzy: ['Whoa … again!', 'The board is spinning!', 'Which way is up?', 'I need a sit down.', 'Wheee … urp.', 'Again! No – wait – no!', 'My hood is on backwards!', 'Stop the ride, I want to get off!'],
+  dizzySneeze: ['Aaa … CHOO!', 'Ah … ah … ACHOO!', 'Sorry – dizzy sneeze!'],
+  // ivrige siste figurer (engine state.eager / hop)
+  eagerIntro: ['The last ones are eager! They’ll hop into any match right next to them.'],
+  eagerHop: ['Wait for me!', 'Me too! Me too!', 'Coming!', 'Hop!', 'Don’t leave without me!'],
+  // spillerens bursdag (store.isPlayerBirthday)
+  playerBdayGreet: ['Happy birthday! The whole town is wearing party hats today.', 'It’s your birthday! Cake in the square after this level.', 'Happy birthday to you! Even the guards are smiling today.', 'Birthday alert! Everybody, party hats ON.'],
+  playerBdayRollo: ['It’s your birthday, so … fine. The record is yours today. Happy birthday!', 'A birthday present from the Ringmaster: my record. Don’t get used to it!', 'Happy birthday! I concede. Just today. Just this once.'],
+};
+export function extraLine(kind, seed = 0, vars) {
+  const arr = EXTRA_LINES[kind];
+  return arr && arr.length ? fill(freshLine(arr, seed), vars) : '';
+}
+// hvilket lykke-brett -> linje-nøkkel
+export const LUCKY_KIND = { rainbow: 'luckyRainbow', sleepover: 'luckySleepover', bakery: 'luckyBakery' };
