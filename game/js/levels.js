@@ -1,12 +1,16 @@
 // Skyv og match – banedata og dagens brett.
-// Hver bane: { id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, stars:[s1,s2,s3], layout?, doors?, teach?, hard? }
-// Alle baner er verifisert med motoren av botene i levels.verify.mjs (node game/js/levels.verify.mjs).
-// Stjernegrensene gjelder poengsummen når banen er vunnet, inkludert Festparaden (gjenstående skyv blir spesialer).
-// Kalibrert til «vinnbar men knapp»: en god spiller vinner typisk i nest siste eller siste runde.
-// `hard: true` = toppbane (omtrent hver 5. bane, strammere, krone på kartet).
-// `teach` (valgfri, ekstra) sier hva som er nytt på banen, så baneintroen kan vise det: 'shift' | 'match' | 'long' |
-// 'cascade' | 'unused' | 'square' | 'chain' | 'bearer' | 'acrobat' | 'conductor' | 'circus' | 'sleep' | 'stubborn' |
-// 'crate' | 'door' | 'mix'.
+// Hver bane: { id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, starRounds:[r2,r3], layout?, doors?,
+//   teach?, hard?, noSpecials?, tutorial? }
+// Alle baner er kalibrert med botene i levels.verify.mjs (node game/js/levels.verify.mjs):
+//  * «Menneske» (grådig ett skyv om gangen, med støy) vinner vanlige baner ~70–90 %, toppbaner (`hard`) ~40–60 %.
+//  * Stjerner måler ferdighet: 1★ = alle mål, 2★ = vunnet senest i runde starRounds[0], 3★ = senest i runde
+//    starRounds[1] (engine.starsFor / engine.starRules). «God spiller» når 3★ i ~20–40 % av seirene.
+// Skyv-ressursen varierer: noen baner har ett langt skyv (maxLen 3–4), andre mange korte (maxLen 1).
+// `noSpecials: true` = motoren lager ingen spesialfigurer (og ingen Festparade) – kapittel 1–2, før de introduseres.
+// `tutorial: [{text, axis, idx, steps}]` = guidede skyv på et fast brett (bane 1–3 og kjede-opplæringen). Hvert trinn er
+// et lovlig skyv; etter siste trinn gir «Done» et treff (sjekkes i levels.verify.mjs). steps > 0 = høyre/ned.
+// `teach` sier hva som er nytt (baneintroen viser det): 'shift' | 'match' | 'long' | 'cascade' | 'unused' | 'square' |
+// 'chain' | 'bearer' | 'acrobat' | 'conductor' | 'circus' | 'sleep' | 'stubborn' | 'crate' | 'door' | 'mix'.
 
 export const CHAPTERS = [
   { id: 1, name: 'The Basics', intro: 'Slide rows and columns, get three alike in a row.' },
@@ -20,43 +24,75 @@ export const CHAPTERS = [
 ];
 
 export const LEVELS = [
-  // ------------------------------------------------------------------ 1 Grunnleggende
+  // ------------------------------------------------------------------ 1 Grunnleggende (faste brett + opplæring, ingen spesialer)
   {
-    id: 1, chapter: 1, name: 'First Slide', teach: 'shift',
+    id: 1, chapter: 1, name: 'First Slide', teach: 'shift', noSpecials: true,
     intro: 'Drag a row or column. Three alike in a row is a match. Tap “Done” to run the round.',
     N: 5, C: 3, moves: 1, maxLen: 2, rounds: 5, seed: 'forste-skyv',
-    goals: [{ type: 'score', n: 2000 }], stars: [2000, 2500, 4900],
+    layout: [
+      '1 0 2 2 1',
+      '1 0 2 1 0',
+      '0 2 0 1 0',
+      '1 1 2 2 1',
+      '0 2 0 1 0',
+    ],
+    tutorial: [
+      { text: 'Drag this row one step left – three reds line up!', axis: 'row', idx: 2, steps: -1 },
+    ],
+    goals: [{ type: 'rescue', color: 0, n: 14 }], starRounds: [4, 3],
   },
   {
-    id: 2, chapter: 1, name: 'Fetch the Reds', teach: 'match',
-    intro: 'Everyone in a match gets rescued. Rescue the reds!',
+    id: 2, chapter: 1, name: 'Two Slides', teach: 'match', noSpecials: true,
+    intro: 'You get more than one slide per round. Line up several matches, then tap “Done”.',
     N: 5, C: 3, moves: 2, maxLen: 2, rounds: 5, seed: 'hent-de-rode-v2',
-    goals: [{ type: 'rescue', color: 0, n: 34 }], stars: [100, 4300, 5400],
+    layout: [
+      '1 2 1 1 0',
+      '0 2 2 0 2',
+      '1 1 0 1 0',
+      '1 2 2 1 0',
+      '0 0 2 0 1',
+    ],
+    tutorial: [
+      { text: 'Slide this column down one step: three reds!', axis: 'col', idx: 3, steps: 1 },
+      { text: 'You have one more slide. Move this row one step right.', axis: 'row', idx: 4, steps: 1 },
+    ],
+    goals: [{ type: 'rescue', color: 0, n: 20 }, { type: 'rescue', color: 1, n: 17 }], starRounds: [4, 3],
   },
   {
-    id: 3, chapter: 1, name: 'Long Rows', teach: 'long',
+    id: 3, chapter: 1, name: 'Long Rows', teach: 'long', noSpecials: true,
     intro: 'Four or five in a row score way more than three. Look for the long ones!',
     N: 6, C: 4, moves: 2, maxLen: 2, rounds: 5, seed: 'lange-rekker-v1',
-    goals: [{ type: 'score', n: 2500 }], stars: [2500, 2900, 3900],
+    layout: [
+      '2 0 3 2 3 2',
+      '0 2 1 2 1 2',
+      '1 0 3 0 0 1',
+      '3 3 1 3 1 1',
+      '2 0 2 0 0 3',
+      '0 1 1 3 0 1',
+    ],
+    tutorial: [
+      { text: 'Slide this column down one step: four blues in a row!', axis: 'col', idx: 2, steps: 1 },
+    ],
+    goals: [{ type: 'score', n: 1500 }], starRounds: [4, 3],
   },
   {
-    id: 4, chapter: 1, name: 'Combo', teach: 'cascade',
-    intro: 'When new figures come in, they can make new matches. Each new step counts double, then triple …',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'kombo-1',
-    goals: [{ type: 'score', n: 4900 }], stars: [4900, 5800, 6500],
+    id: 4, chapter: 1, name: 'One Big Slide', teach: 'shift', noSpecials: true,
+    intro: 'Just one slide per round here – but it can go up to three steps. Pick it well!',
+    N: 6, C: 4, moves: 1, maxLen: 3, rounds: 7, seed: 'kombo-1',
+    goals: [{ type: 'rescue', color: 3, n: 15 }], starRounds: [6, 4],
   },
   {
-    id: 5, chapter: 1, name: 'Save Your Slides', hard: true, teach: 'unused',
+    id: 5, chapter: 1, name: 'Save Your Slides', hard: true, teach: 'unused', noSpecials: true,
     intro: 'Unused slides are worth 50 points each. Use them all, with a match for every slide, and the round is perfect: +100!',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'spar-skyv',
-    goals: [{ type: 'score', n: 5600 }], stars: [5600, 6200, 7200],
+    goals: [{ type: 'score', n: 3200 }], starRounds: [5, 4],
   },
 
-  // ------------------------------------------------------------------ 2 Kvadrater og kjeder
+  // ------------------------------------------------------------------ 2 Kvadrater og kjeder (ingen spesialer ennå)
   {
-    id: 6, chapter: 2, name: 'The Square', teach: 'square',
+    id: 6, chapter: 2, name: 'The Square', teach: 'square', noSpecials: true,
     intro: 'Four alike in a square (2×2) is a match too – with a bonus.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'firkanten-v1',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'firkanten-v1',
     layout: [
       '. . . . . .',
       '. 2 2 . . .',
@@ -65,33 +101,37 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'square', n: 10 }], stars: [100, 4900, 5600],
+    goals: [{ type: 'square', n: 10 }], starRounds: [5, 4],
   },
   {
-    id: 7, chapter: 2, name: 'Hand in Hand', teach: 'chain',
-    intro: 'Two rows of different colors end to end in the same line hold hands: a chain! Points are multiplied by the number of rows.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'hand-i-hand',
+    id: 7, chapter: 2, name: 'Hand in Hand', teach: 'chain', noSpecials: true,
+    intro: 'Two matches of different colors end to end in the same line hold hands: a chain! Line up both before you tap “Done”.',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 8, seed: 'hand-i-hand',
     layout: [
-      '. . . . . .',
-      '. . 0 . . .',
-      '0 0 . 1 1 .',
-      '. . . . . 1',
-      '. . . . . .',
-      '. . . . . .',
+      '0 3 2 2 3 2',
+      '1 1 0 1 0 3',
+      '0 0 2 1 1 2',
+      '2 3 3 2 3 1',
+      '0 1 0 1 1 3',
+      '1 3 3 0 1 2',
     ],
-    goals: [{ type: 'chain', n: 6 }], stars: [100, 4800, 6500],
+    tutorial: [
+      { text: 'Slide this column down one step: three reds.', axis: 'col', idx: 2, steps: 1 },
+      { text: 'Now slide this column up: three yellows join hands with the reds!', axis: 'col', idx: 5, steps: -1 },
+    ],
+    goals: [{ type: 'chain', n: 3 }], starRounds: [3, 2],
   },
   {
-    id: 8, chapter: 2, name: 'The Plaza', teach: 'square',
-    intro: 'The bigger the square, the bigger the bonus. A 3×3 is huge!',
-    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'torget',
-    goals: [{ type: 'square', n: 14 }, { type: 'score', n: 8100 }], stars: [8100, 10600, 12600],
+    id: 8, chapter: 2, name: 'The Plaza', teach: 'square', noSpecials: true,
+    intro: 'Two long slides per round – up to three steps each. The bigger the square, the bigger the bonus!',
+    N: 7, C: 4, moves: 2, maxLen: 3, rounds: 6, seed: 'torget',
+    goals: [{ type: 'square', n: 8 }, { type: 'rescue', color: 1, n: 23 }], starRounds: [5, 4],
   },
   {
-    id: 9, chapter: 2, name: 'Conga Line', hard: true, teach: 'chain',
-    intro: 'Five colors make it trickier. Can you make lots of chains?',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'langdans-v3',
-    goals: [{ type: 'chain', n: 9 }], stars: [100, 5800, 8400],
+    id: 9, chapter: 2, name: 'Conga Line', hard: true, teach: 'chain', noSpecials: true,
+    intro: 'Four short slides per round – one step each. Line up two colors end to end before you tap “Done”. Can you make three chains?',
+    N: 6, C: 4, moves: 4, maxLen: 1, rounds: 8, seed: 'langdans-v3',
+    goals: [{ type: 'chain', n: 3 }], starRounds: [3, 2],
   },
 
   // ------------------------------------------------------------------ 3 Spesialfigurer
@@ -107,12 +147,12 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'special', n: 16 }], stars: [100, 5400, 6500],
+    goals: [{ type: 'special', n: 11 }], starRounds: [4, 3],
   },
   {
     id: 11, chapter: 3, name: 'The Acrobat', teach: 'acrobat',
-    intro: 'A square becomes the Acrobat. When she joins a match, she flips across and clears her whole row.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'akrobaten',
+    intro: 'A square becomes the Acrobat. When she joins a match, she flips across and clears her whole row. Five short slides per round!',
+    N: 6, C: 4, moves: 5, maxLen: 1, rounds: 7, seed: 'akrobaten',
     layout: [
       '. . . . . .',
       '. . . . . .',
@@ -121,12 +161,12 @@ export const LEVELS = [
       '. . . . . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'special', n: 16 }, { type: 'score', n: 5000 }], stars: [5000, 6700, 8100],
+    goals: [{ type: 'special', n: 6 }, { type: 'rescue', color: 3, n: 26 }], starRounds: [5, 4],
   },
   {
     id: 12, chapter: 3, name: 'The Conductor', teach: 'conductor',
-    intro: 'Five in a row becomes the Conductor. When he joins a match, he takes everyone of his color along! Rescue the greens.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'dirigenten-v3',
+    intro: 'Five in a row becomes the Conductor. When he joins a match, he takes everyone of his color along! One long slide per round – up to four steps.',
+    N: 7, C: 5, moves: 1, maxLen: 4, rounds: 9, seed: 'dirigenten-v3',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -136,7 +176,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 2, n: 31 }], stars: [100, 5600, 6900],
+    goals: [{ type: 'rescue', color: 2, n: 18 }], starRounds: [7, 4],
   },
   {
     id: 13, chapter: 3, name: 'Circus!', hard: true, teach: 'circus',
@@ -151,7 +191,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'special', n: 19 }, { type: 'score', n: 6200 }], stars: [6200, 7200, 7700],
+    goals: [{ type: 'special', n: 12 }, { type: 'rescue', color: 4, n: 32 }], starRounds: [6, 5],
   },
 
   // ------------------------------------------------------------------ 4 Sovende
@@ -167,12 +207,12 @@ export const LEVELS = [
       '. . . . 0z .',
       '. . . . . .',
     ],
-    goals: [{ type: 'wake', n: 4 }, { type: 'score', n: 3600 }], stars: [3600, 4300, 5400],
+    goals: [{ type: 'wake', n: 4 }, { type: 'rescue', color: 0, n: 18 }], starRounds: [4, 3],
   },
   {
     id: 15, chapter: 4, name: 'Rise and Shine', teach: 'sleep',
-    intro: 'Eight sleepyheads along the edge. Slide the matches over to them.',
-    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'morgenstund',
+    intro: 'Eight sleepyheads along the edge. One long slide per round – up to three steps.',
+    N: 7, C: 4, moves: 1, maxLen: 3, rounds: 5, seed: 'morgenstund',
     layout: [
       '0z . . 1z . . 2z',
       '. . . . . . .',
@@ -182,12 +222,12 @@ export const LEVELS = [
       '. . . . . . .',
       '2z . . 0z . . 3z',
     ],
-    goals: [{ type: 'wake', n: 8 }, { type: 'score', n: 5400 }], stars: [5400, 6700, 8200],
+    goals: [{ type: 'wake', n: 8 }], starRounds: [4, 3],
   },
   {
     id: 16, chapter: 4, name: 'The Dormitory', teach: 'sleep',
     intro: 'The whole dorm is asleep in clusters of four. Wake all sixteen, and rescue the greens along the way.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'sovesalen',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'sovesalen',
     layout: [
       '. . . . . . .',
       '. 0z 1z . 3z 4z .',
@@ -197,14 +237,14 @@ export const LEVELS = [
       '. 1z 2z . 4z 0z .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 16 }, { type: 'rescue', color: 2, n: 32 }], stars: [100, 5400, 5900],
+    goals: [{ type: 'wake', n: 16 }, { type: 'rescue', color: 2, n: 18 }], starRounds: [5, 4],
   },
 
   // ------------------------------------------------------------------ 5 Sta
   {
     id: 17, chapter: 5, name: 'Stubborn as a Mule', teach: 'stubborn',
     intro: 'Stubborn figures stay put the first time they’re in a match. The second time, they come along! Rescue the yellows.',
-    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'sta-esel',
+    N: 6, C: 4, moves: 3, maxLen: 2, rounds: 7, seed: 'sta-esel',
     layout: [
       '. . . . . .',
       '. . 1s . . .',
@@ -213,12 +253,12 @@ export const LEVELS = [
       '. . . 1s . .',
       '. . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 1, n: 27 }], stars: [100, 4700, 5600],
+    goals: [{ type: 'rescue', color: 1, n: 30 }], starRounds: [6, 5],
   },
   {
     id: 18, chapter: 5, name: 'Mule Gang', teach: 'stubborn',
-    intro: 'A whole gang of mules in the middle. Win them over, and rescue the blues.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'stabukker',
+    intro: 'A whole gang of mules in the middle. Five short slides per round – win them over and rescue the blues.',
+    N: 7, C: 5, moves: 5, maxLen: 1, rounds: 10, seed: 'stabukker',
     layout: [
       '. . . . . . .',
       '. . . . . . .',
@@ -228,7 +268,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'rescue', color: 3, n: 32 }, { type: 'score', n: 4700 }], stars: [4700, 5800, 6600],
+    goals: [{ type: 'rescue', color: 3, n: 30 }], starRounds: [6, 5],
   },
   {
     id: 19, chapter: 5, name: 'Stubborn and Sleepy', hard: true, teach: 'stubborn',
@@ -243,7 +283,7 @@ export const LEVELS = [
       '. 4s 0z 1s . . .',
       '. . 2s . . . .',
     ],
-    goals: [{ type: 'wake', n: 3 }, { type: 'score', n: 6000 }], stars: [6000, 6600, 7100],
+    goals: [{ type: 'wake', n: 3 }, { type: 'rescue', color: 0, n: 28 }], starRounds: [7, 6],
   },
 
   // ------------------------------------------------------------------ 6 Kasser
@@ -259,12 +299,12 @@ export const LEVELS = [
       '. . . . 2k .',
       '. . . . . .',
     ],
-    goals: [{ type: 'crate', n: 2 }, { type: 'score', n: 3700 }], stars: [3700, 4500, 6300],
+    goals: [{ type: 'crate', n: 2 }, { type: 'rescue', color: 2, n: 20 }], starRounds: [4, 3],
   },
   {
     id: 21, chapter: 6, name: 'The Warehouse', teach: 'crate',
     intro: 'The crates come in pairs. Smash them one by one – that frees up the rows.',
-    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 6, seed: 'lageret',
+    N: 7, C: 4, moves: 3, maxLen: 2, rounds: 4, seed: 'lageret',
     layout: [
       '. . . . . . .',
       '. 1k 2k . . . .',
@@ -274,12 +314,12 @@ export const LEVELS = [
       '. . . . . . .',
       '. . 2k 1k . . .',
     ],
-    goals: [{ type: 'crate', n: 6 }, { type: 'score', n: 6000 }], stars: [6000, 7400, 8700],
+    goals: [{ type: 'crate', n: 6 }, { type: 'rescue', color: 1, n: 16 }], starRounds: [3, 2],
   },
   {
     id: 22, chapter: 6, name: 'Parcel Post', teach: 'crate',
-    intro: 'Crates along the edge. Special figures smash crates too – make some!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'pakkeposten',
+    intro: 'Crates along the edge. Special figures smash crates too – make some! Two long slides per round.',
+    N: 7, C: 5, moves: 2, maxLen: 3, rounds: 6, seed: 'pakkeposten',
     layout: [
       '. . 2k . . . .',
       '. . . . . . 4k',
@@ -289,12 +329,12 @@ export const LEVELS = [
       '. . . . . . .',
       '. 1k . . . 0k .',
     ],
-    goals: [{ type: 'crate', n: 6 }, { type: 'special', n: 18 }], stars: [100, 6200, 8500],
+    goals: [{ type: 'crate', n: 6 }, { type: 'special', n: 9 }], starRounds: [5, 4],
   },
   {
     id: 23, chapter: 6, name: 'Locked In', hard: true, teach: 'crate',
     intro: 'Nine crates lock almost everything. Start with the few lines you can slide.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'last-inne',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'last-inne',
     layout: [
       '. . . . . . .',
       '. 0k . 2k . 1k .',
@@ -304,7 +344,7 @@ export const LEVELS = [
       '. 2k . 1k . 3k .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 9 }, { type: 'score', n: 5900 }], stars: [5900, 6400, 7300],
+    goals: [{ type: 'crate', n: 9 }, { type: 'rescue', color: 4, n: 23 }], starRounds: [6, 5],
   },
 
   // ------------------------------------------------------------------ 7 Dører
@@ -313,19 +353,19 @@ export const LEVELS = [
     intro: 'The middle row has doors. Whatever you slide out goes out the door – and new figures come in on the other side.',
     N: 6, C: 4, moves: 3, maxLen: 2, rounds: 5, seed: 'dor-pa-glott',
     doors: { rows: [2], cols: [] },
-    goals: [{ type: 'score', n: 3900 }], stars: [3900, 4500, 5600],
+    goals: [{ type: 'rescue', color: 2, n: 18 }], starRounds: [4, 3],
   },
   {
     id: 25, chapter: 7, name: 'Drafty', teach: 'door',
-    intro: 'Doors every which way. Bring in new figures and rescue the yellows.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 7, seed: 'gjennomtrekk',
+    intro: 'Doors every which way. Bring in new figures and rescue the yellows. One long slide per round!',
+    N: 7, C: 5, moves: 1, maxLen: 4, rounds: 6, seed: 'gjennomtrekk',
     doors: { rows: [1, 5], cols: [3] },
-    goals: [{ type: 'rescue', color: 1, n: 35 }], stars: [100, 6400, 7800],
+    goals: [{ type: 'rescue', color: 1, n: 10 }], starRounds: [5, 3],
   },
   {
     id: 26, chapter: 7, name: 'Revolving Doors', hard: true, teach: 'door',
     intro: 'Every column has doors! Nothing wraps around – think before you slide.',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'svingdorer',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 6, seed: 'svingdorer',
     doors: { rows: [], cols: [0, 1, 2, 3, 4, 5, 6] },
     layout: [
       '. . . . . . .',
@@ -336,14 +376,14 @@ export const LEVELS = [
       '. 2z . . . 4z .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 5 }, { type: 'score', n: 6000 }], stars: [6000, 6600, 7300],
+    goals: [{ type: 'wake', n: 5 }, { type: 'chain', n: 3 }], starRounds: [3, 2],
   },
 
   // ------------------------------------------------------------------ 8 Alt sammen
   {
     id: 27, chapter: 8, name: 'Carnival', teach: 'mix',
     intro: 'Sleepers, stubborn ones and crates on the same board. Here we go!',
-    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 8, seed: 'karneval',
+    N: 7, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'karneval',
     layout: [
       '. . . . . . .',
       '. 2z . 0k . 0s .',
@@ -353,12 +393,12 @@ export const LEVELS = [
       '. 4z . 3k . 1s .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'wake', n: 3 }, { type: 'crate', n: 3 }, { type: 'score', n: 5100 }], stars: [5100, 6000, 6500],
+    goals: [{ type: 'wake', n: 3 }, { type: 'crate', n: 3 }, { type: 'rescue', color: 2, n: 26 }], starRounds: [7, 6],
   },
   {
     id: 28, chapter: 8, name: 'Grand Parade', teach: 'mix',
-    intro: 'A big board with doors, crates and a sleepy cluster in the middle. Make chains for the parade!',
-    N: 8, C: 5, moves: 3, maxLen: 2, rounds: 9, seed: 'stor-parade',
+    intro: 'A big board with doors, crates and a sleepy cluster in the middle. Three long slides per round – line up chains for the parade!',
+    N: 8, C: 5, moves: 3, maxLen: 3, rounds: 7, seed: 'stor-parade',
     doors: { rows: [0, 7], cols: [] },
     layout: [
       '. . . . . . . .',
@@ -370,12 +410,12 @@ export const LEVELS = [
       '. . . . . . . .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'chain', n: 9 }, { type: 'crate', n: 4 }, { type: 'wake', n: 4 }], stars: [100, 6900, 8300],
+    goals: [{ type: 'chain', n: 4 }, { type: 'crate', n: 4 }, { type: 'wake', n: 4 }], starRounds: [4, 3],
   },
   {
     id: 29, chapter: 8, name: 'Circus Night', teach: 'mix',
     intro: 'Six colors and a circus in every corner. Make special figures and let them pop!',
-    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 10, seed: 'sirkusnatt',
+    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 7, seed: 'sirkusnatt',
     layout: [
       '5C . . . . . . 1C',
       '. . . . . . . .',
@@ -386,12 +426,12 @@ export const LEVELS = [
       '. . . . . . . .',
       '3C . . . . . . 4C',
     ],
-    goals: [{ type: 'wake', n: 4 }, { type: 'special', n: 24 }, { type: 'score', n: 7200 }], stars: [7200, 8400, 11000],
+    goals: [{ type: 'wake', n: 4 }, { type: 'special', n: 11 }], starRounds: [5, 4],
   },
   {
     id: 30, chapter: 8, name: 'The Finale', hard: true, teach: 'mix',
     intro: 'Everything at once: crates, doors, sleepers and stubborn ones. Show the town what you’ve got!',
-    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 12, seed: 'finalen',
+    N: 8, C: 6, moves: 3, maxLen: 2, rounds: 9, seed: 'finalen',
     doors: { rows: [], cols: [0, 7] },
     layout: [
       '. . . . . . . .',
@@ -403,14 +443,14 @@ export const LEVELS = [
       '. 4z . . . . 2z .',
       '. . . . . . . .',
     ],
-    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'score', n: 7600 }], stars: [7600, 8400, 8600],
+    goals: [{ type: 'crate', n: 4 }, { type: 'wake', n: 4 }, { type: 'rescue', color: 5, n: 26 }], starRounds: [7, 6],
   },
 ];
 
 // ------------------------------------------------------------------ dagens brett
 // 7×7, 5 farger, 3 skyv, maks 2, 5 runder, mål: poeng. Frøet kommer fra datoen, så alle får samme brett samme dag.
 // Spill alle fem rundene (continueAfterWin), så poengsummen kan sammenlignes.
-export const DAILY = { N: 7, C: 5, moves: 3, maxLen: 2, rounds: 5, goal: 2900, stars: [2900, 3750, 4700] };
+export const DAILY = { N: 7, C: 5, moves: 3, maxLen: 2, rounds: 5, goal: 2750, stars: [2750, 3350, 3900] };
 
 export function dailyLevel(dateStr) {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr)) ? String(dateStr) : new Date().toISOString().slice(0, 10);

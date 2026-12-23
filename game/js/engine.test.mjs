@@ -628,12 +628,12 @@ test('egenskaper over mange tilfeldige spill: poengformel, fullt brett, ingen tr
         if (e.type === 'cascade') { casc = e.level; if (casc >= 2) cascSeen++; }
         if (e.type === 'match') for (const g of e.groups) {
           const n = g.cells.length, sqb = g.sq ? g.sq * g.sq * (g.sq - 1) * 10 : 0;
-          assert.equal(g.points, (n * 10 + Math.max(0, n - 3) * 20 + sqb) * casc * g.chain);
+          assert.equal(g.points, (n * 10 + Math.max(0, n - 3) * 20 + sqb) * E.cascMult(casc) * g.chain);
           if (g.chain > 1) chainSeen++; if (g.special) specSeen++;
           sum += g.points;
         }
-        if (e.type === 'activate') { actSeen++; assert.equal(e.points, 15 * casc * (e.cells.length + (e.chained ? 1 : 0))); sum += e.points; }
-        if (e.type === 'combo') { comboSeen++; assert.equal(e.points, (20 * (e.cells.length + (e.parts?.length ?? 0)) + E.COMBOS[e.key].bonus) * casc); sum += e.points; }
+        if (e.type === 'activate') { actSeen++; assert.equal(e.points, 15 * E.cascMult(casc) * (e.cells.length + (e.chained ? 1 : 0))); sum += e.points; }
+        if (e.type === 'combo') { comboSeen++; assert.equal(e.points, (20 * (e.cells.length + (e.parts?.length ?? 0)) + E.COMBOS[e.key].bonus) * E.cascMult(casc)); sum += e.points; }
       }
       assert.equal(sum, res.points);
       assert.equal(s.score - before, res.points + res.roundBonus);
@@ -819,5 +819,87 @@ test('nearMiss gir null når ingenting er bedre', () => {
   assert.equal(E.nearMiss(s), null);
 });
 
+console.log('Balanse: rolig påfyll, kaskade-tak, noSpecials, stjerner etter runder');
+test('cascMult: kaskade-gangingen har tak ×3', () => {
+  assert.equal(E.CASCADE_MULT_MAX, 3);
+  assert.deepEqual([1, 2, 3, 4, 7].map(E.cascMult), [1, 2, 3, 3, 3]);
+});
+test('rolig påfyll: nye brikker lager ikke treff der de HAVNER (C ≥ 4), kaskader blir sjeldne', () => {
+  let groups = 0, withNew = 0, withNewC4 = 0, rounds = 0, cascSum = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const N = 5 + (seed % 4), C = 3 + (seed % 4);
+    const s = E.newGame(lvl({ N, C, seed, rounds: 6, goals: [{ type: 'score', n: 1e9 }] }));
+    const r = E.createRng(seed + 7);
+    while (!s.over) {
+      for (let m = 0; m < 3; m++) E.applyShift(s, r.int(2) ? 'row' : 'col', r.int(N), (r.int(2) + 1) * (r.int(2) ? 1 : -1));
+      const res = E.resolveRound(s);
+      let spawned = new Set(), casc = 0;
+      for (const e of res.events) {
+        if (e.type === 'cascade') casc = e.level;
+        if (e.type === 'match') {
+          for (const g of e.groups) { groups++; if (g.tileIds.some(id => spawned.has(id))) { withNew++; if (C >= 4) withNewC4++; } }
+          spawned = new Set();
+        }
+        if (e.type === 'fillStep') for (const sp of e.spawns) spawned.add(sp.tile.id);
+      }
+      if (casc) { rounds++; cascSum += casc; }
+      assert.ok(full(s) && noMatches(s));
+    }
+  }
+  assert.equal(withNewC4, 0, 'nye brikker med i treff (C ≥ 4)');
+  assert.ok(withNew / groups < 0.01, `${withNew}/${groups}`);
+  assert.ok(cascSum / rounds < 1.6, `snitt kaskader ${cascSum / rounds}`);
+});
+test('noSpecials: rekke på 4 og kvadrat gir ingen spesialfigur, og ingen Festparade', () => {
+  const s = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0'], [3, 3, '0'], [5, 0, '1'], [5, 1, '1'], [6, 0, '1'], [6, 1, '1']]), { noSpecials: true, goals: [{ type: 'rescue', color: 0, n: 1 }], rounds: 4 });
+  const res = E.resolveRound(s);
+  assert.equal(res.events.filter(e => e.type === 'specialCreated').length, 0);
+  const groups = res.events.filter(e => e.type === 'match').flatMap(e => e.groups);
+  assert.ok(groups.length >= 2 && groups.every(g => !g.special));
+  assert.equal(s.stats.specials, 0);
+  assert.ok(s.grid.flat().every(t => t.kind === 'normal'));
+  assert.equal(res.points, (40 + 20) + (40 + 20 + 40));     // 4 på rad + 2×2 (sqBonus 40), ingen spesial
+  assert.ok(s.won); assert.equal(E.finaleCount(s), 0); assert.equal(E.finale(s).count, 0);
+  const t = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0'], [3, 3, '0']]));
+  assert.equal(E.resolveRound(t).events.filter(e => e.type === 'specialCreated').length, 1);   // uten flagget: Bæreren
+});
+test('wonRound og stjerner etter runder (starRounds), Festparaden teller ikke', () => {
+  const L = { goals: [{ type: 'rescue', color: 0, n: 3 }], rounds: 5, starRounds: [4, 2] };
+  const a = board(7, ov([[3, 0, '0'], [3, 1, '0'], [3, 2, '0']]), L);
+  E.resolveRound(a); assert.equal(a.wonRound, 1); assert.equal(E.starsFor(a), 3);
+  E.finale(a); assert.equal(E.starsFor(a), 3);
+  const winIn = k => {
+    const s = board(7, {}, L);
+    for (let r = 1; r < k; r++) E.resolveRound(s);
+    for (const c of [0, 1, 2]) s.grid[3][c].color = 0;
+    E.resolveRound(s); return s;
+  };
+  for (const [k, st] of [[2, 3], [3, 2], [4, 2], [5, 1]]) { const s = winIn(k); assert.ok(s.won); assert.equal(s.wonRound, k); assert.equal(E.starsFor(s), st, `runde ${k}`); }
+  const lost = board(7, {}, { ...L, rounds: 1 }); E.resolveRound(lost); assert.equal(E.starsFor(lost), 0);
+  // ekstra runde etter tap: seier gir 1★
+  const x = board(7, {}, { ...L, rounds: 2, starRounds: [2, 1] });
+  E.resolveRound(x); E.resolveRound(x); assert.ok(x.over && !x.won);
+  assert.ok(E.extraRound(x)); for (const c of [0, 1, 2]) x.grid[3][c].color = 0; E.resolveRound(x);
+  assert.ok(x.won); assert.equal(E.starsFor(x), 1);
+});
+test('starRules: tre korte tekster; poenggrenser på dagens brett', () => {
+  assert.deepEqual(E.starRules({ rounds: 6, starRounds: [5, 3] }), ['Complete the goals', 'Win by round 5', 'Win by round 3']);
+  assert.deepEqual(E.starRules({ daily: true, stars: [2750, 3350, 3900], starRounds: [4, 3] }), ['Score 2,750', 'Score 3,350', 'Score 3,900']);
+  assert.deepEqual(E.starRules({ stars: [100, 4800, 6500] }), ['Complete the goals', 'Score 4,800', 'Score 6,500']);
+  // dagens brett (continueAfterWin) bruker poeng selv om nivået skulle ha starRounds
+  const d = E.newGame(lvl({ goals: [{ type: 'score', n: 0 }], stars: [500, 1000, 2000], starRounds: [2, 1] }), { continueAfterWin: true });
+  d.score = 1200; assert.equal(E.starsFor(d), 2);
+});
+
+test('nearMiss gir strukturert kind/round (og goal når glippen gjelder et åpent mål)', () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const s = E.newGame(lvl({ seed, goals: [{ type: 'chain', n: 5 }] }));
+    const nm = E.nearMiss(s); if (!nm) continue;
+    assert.ok(['chain', 'special', 'combo', 'square', 'points'].includes(nm.kind));
+    assert.equal(nm.round, 1); assert.ok(typeof nm.text === 'string' && nm.delta >= 40);
+    if (nm.kind === 'chain') { assert.equal(nm.goal, 'chain'); assert.ok(nm.chain >= 2); }
+    else assert.notEqual(nm.goal, 'chain');
+  }
+});
 console.log(`\n${passed} ok, ${failed} feil`);
 process.exit(failed ? 1 : 0);

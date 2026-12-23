@@ -28,6 +28,7 @@ const CSS = `
   padding:.38em .7em .42em;border-radius:1em;white-space:nowrap;box-shadow:0 3px 0 #0000002e,0 6px 14px -6px #0008}
 .fx-bubble>div::after{content:"";position:absolute;left:var(--tail,50%);bottom:-.42em;width:.9em;height:.9em;background:#fffaf3;
   transform:translateX(-50%) rotate(45deg);border-radius:0 0 .22em 0;box-shadow:3px 3px 0 -1px #0000001a}
+.fx-bubble.fx-under>div::after{bottom:auto;top:-.42em;transform:translateX(-50%) rotate(225deg)}
 `;
 
 const TAU = Math.PI * 2;
@@ -79,7 +80,15 @@ export function createFx(boardEl) {
   const unit = () => Math.max(120, Math.min(W, H)) / 400;   // fysikk skaleres med brettets størrelse
 
   function part() { const p = pool.pop() || {}; parts.push(p); return p; }
-  function kick() { if (!raf && !destroyed) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  let paused = false, pausedAt = 0;
+  function kick() { if (!raf && !destroyed && !paused) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  // pause (menyen): partikler, tekst, risting og sakte film står stille og fortsetter derfra
+  function pause(on) {
+    on = !!on; if (on === paused || destroyed) return;
+    paused = on;
+    if (on) { pausedAt = performance.now(); if (raf) cancelAnimationFrame(raf); raf = 0; }
+    else { const d = performance.now() - pausedAt; if (shakeP) shakeT0 += d; if (slowUntil) slowUntil += d; kick(); }
+  }
 
   // ---------- partikler ----------
   // kind: 0 konfetti (flagrende papir), 1 prikk, 2 glimt (firetakket stjerne), 3 ring (sjokkbølge), 4 flis (tre)
@@ -202,16 +211,80 @@ export function createFx(boardEl) {
   const timeScale = () => scale;
 
   // ---------- tekst ----------
-  function addText(el, x, y, kind, ms) {
+  // Flytende tekst holdes inne på brettet og legger seg ikke oppå en annen: den flyttes litt opp/ned eller venter
+  // et øyeblikk (forskjøvet i tid). Bobler holdes inne på brettet; når en boble ville gått over kanten øverst, står den
+  // under punktet (opts.below) med halen opp. Bobler som ville dekket en annen boble, venter til den er borte.
+  const FL_RISE = () => Math.min(64, H * 0.13 + 14);
+  function floatRect(t, age) {
+    const k = Math.max(0, age) / t.life, y = t.y - easeOut(k) * t.rise;
+    return [t.x - t.w / 2, y - t.h / 2, t.x + t.w / 2, y + t.h / 2];
+  }
+  const hit = (a, b, m = 3) => a[0] < b[2] + m && b[0] < a[2] + m && a[1] < b[3] + m && b[1] < a[3] + m;
+  function addText(el, x, y, kind, ms, opts = {}) {
     layer.appendChild(el);
     const t = { el, x, y, kind, age: 0, life: ms / 1000, w: 0 };
+    if (kind === 'float') {
+      const w = el.offsetWidth || 60, h = el.offsetHeight || 24, rise = FL_RISE();
+      t.w = w; t.h = h; t.rise = rise;
+      const fit = (yy) => clamp(yy, 4 + h / 2 + rise, H - 4 - h / 2);
+      t.x = w + 8 >= W ? W / 2 : clamp(x, w / 2 + 4, W - w / 2 - 4);
+      const others = texts.filter(o => o.kind === 'float');
+      const wallTs = texts.filter(o => o.kind === 'bubble' && o.rect && o.age < o.life - .2), walls = wallTs.map(o => o.rect);   // bobler står stille
+      const y0 = fit(y), step = h + 4;
+      let best = null;
+      search: for (const delay of [0, 0.16, 0.32, 0.5, 0.7]) {
+        for (const dy of [0, step, -step, 2 * step, -2 * step]) {
+          const cand = { ...t, y: fit(y0 + dy) };
+          let ok = true;
+          for (const wr of walls) for (const tau of [0, 0.3, 0.6, 0.9]) if (hit(floatRect(cand, tau), wr)) ok = false;
+          if (ok) for (const o of others) {
+            for (const tau of [0, 0.12, 0.3, 0.55, 0.85]) {
+              if (o.age + delay + tau >= o.life) break;
+              if (hit(floatRect(cand, tau), floatRect(o, o.age + delay + tau))) { ok = false; break; }
+            }
+            if (!ok) break;
+          }
+          if (ok) { best = { y: cand.y, delay }; break search; }
+        }
+      }
+      t.y = best ? best.y : y0;
+      if (best && best.delay) t.age = -best.delay;
+      // ingen ledig plass: poengene er viktigere enn pratet – bobler i veien blekner raskt bort
+      if (!best) for (const o of wallTs) {
+        if (![0, 0.3, 0.6, 0.9].some(tau => hit(floatRect(t, tau), o.rect))) continue;
+        if (o.age < 0) { o.life = 0; o.age = 0; }                        // ikke vist ennå: dropp den
+        else {
+          if (o.life - o.age > 0.15) { o.fade = 0.15; o.life = o.age + 0.15; }
+          t.age = Math.min(t.age, -(o.life - o.age));                      // poengene kommer når boblen er borte
+        }
+        o.rect = null;
+      }
+    }
     if (kind === 'bubble') {
-      // hold boblen innenfor host horisontalt; halen peker fortsatt på x
-      const bw = el.firstChild.offsetWidth || 80;
-      const left = clamp(x - bw / 2, 4 - M * 0.4, W - bw - 4 + M * 0.4);
+      // hold boblen innenfor brettet vannrett; halen peker fortsatt på x
+      const bw = el.firstChild.offsetWidth || 80, bh = el.firstChild.offsetHeight || 30;
+      const left = bw + 8 >= W ? (W - bw) / 2 : clamp(x - bw / 2, 4, W - bw - 4);
       t.left = left; t.tail = clamp(x - left, 12, bw - 12);
       el.firstChild.style.setProperty('--tail', t.tail + 'px');
-      t.bh = el.firstChild.offsetHeight || 30;
+      t.bh = bh;
+      t.under = false;
+      if (y - bh - 9 - 8 < 2) {
+        if (opts.below != null) { t.under = true; t.y = opts.below; el.classList.add('fx-under'); }
+        else t.y = bh + 9 + 8 + 2;
+      }
+      if (t.under && t.y + 9 + bh > H - 2) t.y = H - 2 - 9 - bh;
+      // ikke oppå en annen boble: vent til den er på vei ut
+      const top = t.under ? t.y + 9 : t.y - bh - 9, me = [left, top, left + bw, top + bh];
+      let delay = 0;
+      for (const o of texts) if (o.kind === 'bubble' && o.rect && hit(me, o.rect, 4)) delay = Math.max(delay, o.life - o.age - 0.1);
+      // flytende tekst som er på vei opp gjennom boblen: vent til den har passert
+      // (sjekk hele den synlige delen av ferden, ikke bare starten)
+      for (const o of texts) if (o.kind === 'float') {
+        const a0 = Math.max(0, o.age);
+        for (let tau = 0; a0 + tau < o.life * .9; tau += 0.08) if (hit(me, floatRect(o, a0 + tau), 2)) delay = Math.max(delay, tau + 0.12 - Math.min(0, o.age));
+      }
+      t.rect = me;
+      if (delay > 0) { t.age = -delay; t.life += 0; }
     }
     texts.push(t);
     placeText(t);
@@ -225,13 +298,13 @@ export function createFx(boardEl) {
     el.style.opacity = '0';
     addText(el, x, y, 'float', reducedMotion() ? 700 : 1250);
   }
-  function bubble(x, y, text, ms = 1400) {
+  function bubble(x, y, text, ms = 1400, opts = {}) {
     if (destroyed) return;
     measure();
     const el = document.createElement('div'); el.className = 'fx-bubble';
     el.innerHTML = `<div>${escapeHtml(text)}</div>`;
     el.style.opacity = '0';
-    const t = addText(el, x, y, 'bubble', Math.max(500, +ms || 1400));
+    const t = addText(el, x, y, 'bubble', Math.max(500, +ms || 1400), opts || {});
     // handle: close() lar boblen blekne mykt ut (~150 ms) i stedet for å vente til tiden er ute
     return { close() { if (texts.includes(t) && t.life - t.age > 0.15) { t.fade = 0.15; t.life = t.age + 0.15; kick(); } } };
   }
@@ -256,6 +329,7 @@ export function createFx(boardEl) {
     kick();
   }
   function placeText(t) {
+    if (t.age < 0) { if (t.el.style.opacity !== '0') t.el.style.opacity = '0'; return; }
     const k = t.age / t.life;
     if (t.kind === 'title') {
       const rm = reducedMotion();
@@ -270,7 +344,7 @@ export function createFx(boardEl) {
     if (t.kind === 'float') {
       // sprett inn, stig rolig, blekne mot slutten
       const pop = t.age < 0.22 ? 0.55 + 0.45 * backOut(t.age / 0.22) : 1;
-      const rise = easeOut(k) * Math.min(64, H * 0.13 + 14);
+      const rise = easeOut(k) * (t.rise ?? FL_RISE());
       const op = t.age < 0.08 ? t.age / 0.08 : 1 - smooth((k - 0.55) / 0.45);
       t.el.style.transform = `translate(${(t.x).toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(3)})`;
       t.el.style.opacity = op.toFixed(3);
@@ -278,8 +352,8 @@ export function createFx(boardEl) {
       const inK = clamp(t.age / 0.26, 0, 1), outK = clamp((t.life - t.age) / (t.fade || 0.22), 0, 1);
       const s = t.age < 0.26 ? 0.4 + 0.6 * backOut(inK) : 0.9 + 0.1 * smooth(outK);
       const lift = (1 - smooth(outK)) * 8;
-      const by = t.y - t.bh - 9 - lift;
-      t.el.style.transformOrigin = `${t.tail}px ${t.bh + 8}px`;
+      const by = t.under ? t.y + 9 + lift : t.y - t.bh - 9 - lift;
+      t.el.style.transformOrigin = t.under ? `${t.tail}px -8px` : `${t.tail}px ${t.bh + 8}px`;
       t.el.style.transform = `translate(${t.left.toFixed(1)}px,${by.toFixed(1)}px) scale(${s.toFixed(3)})`;
       t.el.style.opacity = (Math.min(1, inK * 2.5) * smooth(outK)).toFixed(3);
     }
@@ -289,7 +363,7 @@ export function createFx(boardEl) {
   // ---------- løkka ----------
   function frame(now) {
     raf = 0;
-    if (destroyed) return;
+    if (destroyed || paused) return;
     const rdt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
     // sakte film: glatt mot målet, tilbake til 1 når tiden er ute
     if (slowTarget < 1 && slowUntil && now > slowUntil) slowTarget = 1;
@@ -412,6 +486,12 @@ export function createFx(boardEl) {
     for (const t of texts) t.el.remove(); texts.length = 0;
     shakeP = 0; host.style.translate = ''; slowTarget = 1; scale = 1; dirty = true; kick();
   }
+  // tone ut alt som er i lufta (hopp over avspillingen), så rydd
+  function fadeClear(ms = 130) {
+    if (destroyed) return;
+    layer.style.transition = `opacity ${ms}ms ease-in`; layer.style.opacity = '0';
+    setTimeout(() => { if (destroyed) return; clear(); layer.style.transition = 'none'; layer.style.opacity = ''; void layer.offsetWidth; layer.style.transition = ''; }, ms + 10);
+  }
   function destroy() {
     destroyed = true; if (raf) cancelAnimationFrame(raf); raf = 0;
     try { ro && ro.disconnect(); } catch (e) {}
@@ -419,5 +499,6 @@ export function createFx(boardEl) {
   }
 
   measure();
-  return { confetti, sparkle, rays, motes, burst, shake, slowmo, bubble, floatText, title, flash, timeScale, clear, destroy, el: host };
+  return { confetti, sparkle, rays, motes, burst, shake, slowmo, bubble, floatText, title, flash, timeScale, clear, fadeClear, pause, destroy, el: host,
+    get paused() { return paused; } };
 }

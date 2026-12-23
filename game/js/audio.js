@@ -589,6 +589,7 @@ export function createAudio(opts = {}) {
   let march = null;
   function parade(on) {
     if (!on) {
+      pausedMarch = false;
       if (march) { clearInterval(march.timer); try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.12); } catch (e) {} march = null; }
       return;
     }
@@ -615,8 +616,26 @@ export function createAudio(opts = {}) {
         march.next += step; march.i++;
       }
     };
+    march.tick = tick;
     tick();
     march.timer = setInterval(tick, 60);
+  }
+
+  // pause (menyen): marsjen tones ned og stopper; fortsetter fra samme takt når spillet fortsetter
+  let pausedMarch = false;
+  function pause(on) {
+    if (on) {
+      if (!march || pausedMarch) return;
+      pausedMarch = true; clearInterval(march.timer); march.timer = 0;
+      try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0, t, 0.06); } catch (e) {}
+    } else {
+      if (!pausedMarch) return;
+      pausedMarch = false;
+      if (!march) return;
+      try { const g = march.out.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.16, t + 0.25); } catch (e) {}
+      march.next = Math.max(march.next, ctx.currentTime + 0.06);
+      const tick = march.tick; if (tick) { tick(); march.timer = setInterval(tick, 60); }
+    }
   }
 
   // ---------- kontroll ----------
@@ -646,12 +665,12 @@ export function createAudio(opts = {}) {
 
   const api = {
     unlock, hei, clasp, snap, whoosh, cheer, star, pop, stomp, door, thud, ui, win, lose, setMuted,
-    charge, boom, hammer, chest, parade,
+    charge, boom, hammer, chest, parade, pause,
     get muted() { return muted; },
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade']) {
+  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

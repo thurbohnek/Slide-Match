@@ -343,15 +343,16 @@ export function undo(state) {
 // Brikker som dyttes inn av påfyllet kan fortsatt lage treff, så kaskader skjer – men sjeldnere, og spillerens egne
 // skyv betyr mest. CALM_FROM = 1: også påfyllet etter første treff-steg er rolig.
 export const CALM_FROM = 1;
+// Kaskade-ganging har tak: kaskade 1, 2, 3, 3, 3 … (spillerens egne treff veier tyngst, flaks blåser ikke opp poengene).
+export const CASCADE_MULT_MAX = 3;
+export const cascMult = casc => Math.min(casc, CASCADE_MULT_MAX);
 function fillBoard(state, events, calm = false) {
   const N = state.N, g = state.grid;
-  const draw = (r, c) => {
-    const v0 = state.rng.int(state.C);
-    if (!calm) return v0;
-    const cg = matchColors(g);
-    for (let k = 0; k < state.C; k++) { const v = (v0 + k) % state.C; if (!makesMatch(cg, N, r, c, v)) return v; }
-    return v0;
-  };
+  // Rolig påfyll: fargene til nye brikker velges når hele påfyllet er planlagt, ut fra der brikken HAVNER (ikke der den
+  // kommer inn) – så nye brikker lager ikke treff selv om de dyttes videre inn av senere påfyllsteg. Ett RNG-trekk per
+  // brikke i samme rekkefølge som de kommer inn, så alt er like deterministisk.
+  const pending = [];
+  const draw = () => (calm ? -1 : state.rng.int(state.C));
   const SIDES = [
     (r, c) => [r, k => [r - k, c]], (r, c) => [N - 1 - r, k => [r + k, c]],
     (r, c) => [c, k => [r, c - k]], (r, c) => [N - 1 - c, k => [r, c + k]],
@@ -382,9 +383,11 @@ function fillBoard(state, events, calm = false) {
         g[r][c] = g[r2][c2];
         moves.push({ tileId: g[r][c].id, from: [r2, c2], to: [r, c] });
       }
-      const [re, ce] = cells[d], t = newTile(state, draw(re, ce));
+      const [re, ce] = cells[d], t = newTile(state, draw());
       g[re][ce] = t;
-      spawns.push({ tile: { ...t }, from: cells[d + 1], to: [re, ce] });
+      const sp = { tile: { ...t }, from: cells[d + 1], to: [re, ce] };
+      spawns.push(sp);
+      if (calm) pending.push({ t, sp });
       for (let k = 0; k <= d; k++) { const [r, c] = cells[k]; touched.add(r * N + c); }
     }
     return { moves, spawns };
@@ -395,6 +398,20 @@ function fillBoard(state, events, calm = false) {
     if (!st.spawns.length) st = pass(false);
     if (!st.spawns.length) break;
     events.push({ type: 'fillStep', moves: st.moves, spawns: st.spawns });
+  }
+  if (!pending.length) return;
+  const where = new Map();
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) where.set(g[r][c].id, [r, c]);
+  const cg = matchColors(g);
+  for (const { t } of pending) { const at = where.get(t.id); if (at) cg[at[0]][at[1]] = null; }
+  for (const { t, sp } of pending) {
+    const v0 = state.rng.int(state.C), at = where.get(t.id);
+    let col = v0;
+    if (at) {
+      for (let k = 0; k < state.C; k++) { const v = (v0 + k) % state.C; if (!makesMatch(cg, N, at[0], at[1], v)) { col = v; break; } }
+      if (!(t.sleep || t.crate)) cg[at[0]][at[1]] = col;
+    }
+    t.color = col; sp.tile.color = col;
   }
 }
 
@@ -572,18 +589,18 @@ function runCascades(state, events, casc = 0) {
     state.stats.chains += chains.length;
 
     let stepPts = 0;
-    const ctx = newCtx(events, casc);
+    const ctx = newCtx(events, cascMult(casc));
     const { claimed } = ctx;
     const removeMatch = [];             // [r,c]
     const created = [], queue = [];
     const evGroups = groups.map((gr, gi) => {
       const n = gr.cells.length;
       const sqBonus = gr.sq ? gr.sq * gr.sq * (gr.sq - 1) * 10 : 0;
-      const pts = (n * 10 + Math.max(0, n - 3) * 20 + sqBonus) * casc * gr.chain;
+      const pts = (n * 10 + Math.max(0, n - 3) * 20 + sqBonus) * cascMult(casc) * gr.chain;
       stepPts += pts; groupsN++; tilesN += n;
       if (gr.sq >= 2) state.stats.squares++;
       // spesialfigur: cellen nærmest tyngdepunktet (likhet: øverst-venstre), blant vanlige, ikke-sta brikker
-      const kind = specialKindFor(gr);
+      const kind = state.level?.noSpecials ? null : specialKindFor(gr);
       let special;
       if (kind) {
         let cr = 0, cc = 0; for (const [r, c] of gr.cells) { cr += r; cc += c; } cr /= n; cc /= n;
@@ -646,6 +663,7 @@ export function resolveRound(state) {
   events.push({ type: 'roundEnd', unusedBonus, perfect, roundPoints });
 
   state.log.push({ round: state.round, points, roundBonus, roundPoints, cascades: casc, groups: groupsN, tiles: tilesN, perfect, movesUsed, combos: combosN });
+  if (state.wonRound == null && isWon(state)) state.wonRound = state.round;
   state.round++;
   state.movesLeft = state.moves;
   state.extraMoves = 0;
@@ -659,7 +677,7 @@ export function resolveRound(state) {
 // Når banen er vunnet før siste runde, blir skyvene som er igjen (hele runder som ikke ble spilt) til spesialfigurer
 // på tilfeldige plasser (deterministisk fra spillets RNG). De går av én etter én, og poengene teller mot stjernene.
 export function finaleCount(state) {
-  if (!state.won || state.finaleDone || state.continueAfterWin) return 0;
+  if (!state.won || state.finaleDone || state.continueAfterWin || state.level?.noSpecials) return 0;
   const left = Math.max(0, state.rounds - state.round + 1) * state.moves;
   return Math.min(FINALE_MAX, left);
 }
@@ -789,11 +807,31 @@ export function goalProgress(state) {
 }
 export function isWon(state) { return goalProgress(state).every(g => g.done); }
 export function isOver(state) { return !!state.over; }
-// 0 hvis ikke vunnet; vunnet gir minst 1, og 2/3 når poenggrensene s2/s3 er nådd
+// Stjerner måler ferdighet, ikke flaks:
+//  * Vanlige baner (`level.starRounds = [r2, r3]`): 1★ = alle mål nådd; 2★ = vunnet senest i runde r2; 3★ = senest i
+//    runde r3. Festparaden og poengsummen teller ikke. Seier i en ekstra runde (fortsett etter tap) gir 1★.
+//  * Dagens brett og baner uten starRounds: poenggrenser `stars:[s1,s2,s3]` som før (1★ krever at banen er vunnet).
 export function starsFor(state) {
   if (!isWon(state)) return 0;
-  const s = state.stars ?? state.level.stars ?? [0, 0, 0];
+  const lv = state.level ?? {};
+  const sr = !lv.daily && !state.continueAfterWin && Array.isArray(lv.starRounds) ? lv.starRounds : null;
+  if (sr) {
+    const wr = state.wonRound ?? (state.round - 1);
+    if (state.extraRounds && wr > (lv.rounds ?? state.rounds)) return 1;
+    return 1 + (wr <= sr[0] ? 1 : 0) + (wr <= sr[1] ? 1 : 0);
+  }
+  const s = state.stars ?? lv.stars ?? [0, 0, 0];
   return Math.max(1, s.filter(x => state.score >= x).length);
+}
+// Tre korte tekster (engelsk, som resten av spillet) som forklarer hva hver stjerne krever.
+export function starRules(level) {
+  const lv = level ?? {};
+  if (!lv.daily && Array.isArray(lv.starRounds)) {
+    const [a, b] = lv.starRounds;
+    return ['Complete the goals', `Win by round ${a}`, `Win by round ${b}`];
+  }
+  const s = lv.stars ?? [0, 0, 0];
+  return s.map((x, i) => (i === 0 && x <= 100 ? 'Complete the goals' : `Score ${fmt(x)}`));
 }
 
 // ---------------------------------------------------------------- «så nær»
@@ -813,7 +851,22 @@ function roundFeatures(res) {
 export function nearMiss(stateBeforeResolve) {
   const s0 = stateBeforeResolve;
   if (s0.over) return null;
-  const base = roundFeatures(resolveRound(cloneState(s0)));
+  const baseState = cloneState(s0);
+  const base = roundFeatures(resolveRound(baseState));
+  // mål som ikke er nådd før runden – en glipp teller bare hvis den hadde flyttet ett av disse
+  const goalKey = g => g.type + ':' + (g.color ?? '');
+  const open = goalProgress(s0).filter(g => !g.done);
+  const baseHave = new Map(goalProgress(baseState).map(g => [goalKey(g), g.have]));
+  const goalGain = st => {
+    let score = 0; const gains = [];
+    const prog = new Map(goalProgress(st).map(g => [goalKey(g), g.have]));
+    for (const g of open) {
+      const k = goalKey(g), b = baseHave.get(k) ?? 0, need = Math.max(1, g.n - b);
+      const d = Math.min((prog.get(k) ?? 0), g.n) - Math.min(b, g.n);
+      if (d > 0) { score += Math.min(d, need) / need; gains.push({ type: g.type, color: g.color, n: d }); }
+    }
+    return { score, gains };
+  };
   let from = cloneState(s0);
   if (from.movesLeft <= 0) { if (!undo(from)) return null; }
   let best = null;
@@ -825,19 +878,32 @@ export function nearMiss(stateBeforeResolve) {
       const t = cloneState(from);
       if (!applyShift(t, axis, i, st)) continue;
       const f = roundFeatures(resolveRound(t));
-      if (!best || f.points > best.f.points) best = { f, shift: { axis, idx: i, steps: st } };
+      const gg = goalGain(t);
+      // først: mest hjelp til mål som manglet; så: flest poeng
+      if (!best || gg.score > best.gg.score + 1e-9 || (Math.abs(gg.score - best.gg.score) <= 1e-9 && f.points > best.f.points))
+        best = { f, gg, shift: { axis, idx: i, steps: st } };
     }
   }
   if (!best) return null;
   const delta = best.f.points - base.points;
-  if (delta < 40) return null;
+  if (!best.gg.score && delta < 40) return null;
   const order = ['circus', 'conductor', 'acrobat', 'bearer'];
   const newSpecial = order.find(k => best.f.specials.includes(k) && !base.specials.includes(k));
-  let what;
-  if (best.f.chain > base.chain && best.f.chain >= 2) what = `a chain ×${best.f.chain}`;
-  else if (newSpecial) what = (/^[AEIOU]/.test(SPECIAL_NAMES[newSpecial]) ? 'an ' : 'a ') + SPECIAL_NAMES[newSpecial];
-  else if (best.f.casc > base.casc && best.f.casc >= 2) what = `a combo ×${best.f.casc}`;
-  else if (best.f.sq > base.sq) what = `a ${best.f.sq}×${best.f.sq} square`;
+  let what, kind = 'points';
+  if (best.f.chain > base.chain && best.f.chain >= 2) { what = `a chain ×${best.f.chain}`; kind = 'chain'; }
+  else if (newSpecial) { what = (/^[AEIOU]/.test(SPECIAL_NAMES[newSpecial]) ? 'an ' : 'a ') + SPECIAL_NAMES[newSpecial]; kind = 'special'; }
+  else if (best.f.casc > base.casc && best.f.casc >= 2) { what = `a combo ×${best.f.casc}`; kind = 'combo'; }
+  else if (best.f.sq > base.sq) { what = `a ${best.f.sq}×${best.f.sq} square`; kind = 'square'; }
   const text = what ? `1 slide away from ${what} (+${fmt(delta)})` : `1 slide away from +${fmt(delta)} points`;
-  return { text, delta, shift: best.shift };
+  // strukturert for UI: kind, runden det gjaldt, og om glippen gjelder et mål som ikke er nådd (goal = måltypen)
+  const openTypes = open.map(g => g.type);
+  const goalType = { chain: 'chain', special: 'special', square: 'square', points: 'score', combo: 'score' }[kind];
+  const out = { text, delta, shift: best.shift, kind, round: s0.round, goalScore: best.gg.score, gains: best.gg.gains };
+  if (kind === 'chain') out.chain = best.f.chain;
+  if (kind === 'special') out.special = newSpecial;
+  if (kind === 'square') out.size = best.f.sq;
+  if (kind === 'combo') out.cascade = best.f.casc;
+  if (best.gg.gains.length) out.goal = best.gg.gains[0].type;
+  else if (openTypes.includes(goalType)) out.goal = goalType;
+  return out;
 }

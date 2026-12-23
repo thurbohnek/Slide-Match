@@ -35,14 +35,17 @@ game/js/ui.js          skjermer: kart, baneintro, resultat, dagens brett, by, ga
 - Treff: 3+ på rad (vannrett/loddrett) ELLER kvadrat 2×2 og større. Sammenhengende celler av samme farge som er med i
   et treff = én gruppe.
 - Poeng per gruppe: `(n*10 + max(0,n-3)*20 + sqBonus) * kaskade * kjede`, der `sqBonus = k*k*(k-1)*10` for største
-  kvadrat k i gruppen, kaskade = 1,2,3… for hvert nytt treff-steg i samme runde, kjede = antall rekker i kjeden
+  kvadrat k i gruppen, kaskade = 1,2,3,3,3… for hvert nytt treff-steg i samme runde (tak ×3, `CASCADE_MULT_MAX`,
+  `cascMult(casc)`; gjelder også spesial- og kombopoeng), kjede = antall rekker i kjeden
   (rekker av ulik farge ende mot ende i samme linje, se prototypen).
 - Fjernede celler fylles fra **nærmeste kant** (likt: ovenfra, nedenfra, venstre, høyre), én rute per steg, som i prototypen.
   Nye brikker trekkes fra motorens deterministiske RNG.
-- **Rolig påfyll** (tempo, `CALM_FROM = 1`): påfyllet etter et treff-steg trekker nye brikker slik at de ikke lager treff
-  der de kommer inn (første farge fra RNG; gir den treff, neste farge som ikke gjør det – ett RNG-trekk per brikke, så alt er
-  like deterministisk). Brikker som *dyttes* av påfyllet kan fortsatt lage treff, så kaskader finnes, men sjeldnere.
-  Mål: en vanlig god runde spilles av på 4–8 s.
+- **Rolig påfyll** (tempo, `CALM_FROM = 1`): hele påfyllet planlegges først; så får nye brikker farge ut fra der de
+  **havner** (ikke der de kommer inn), slik at de ikke lager treff selv om senere påfyllsteg dytter dem videre (første farge
+  fra RNG; gir den treff, neste farge som ikke gjør det – ett RNG-trekk per brikke i innkomst-rekkefølge, så alt er like
+  deterministisk). Bare brikker som allerede sto på brettet og dyttes sammen kan lage nye treff, så kaskader er sjeldne og
+  spillerens egne treff avgjør. Målt (levels.verify.mjs): median 1 treff-steg per runde, p90 2; avspilling median ~4 s,
+  p90 ~7 s (før: median 2/p90 4 for menneskelignende spill, 6/8 for et søk som jakter kaskader).
 - **Ubrukte skyv**: +50 per skyv ved rundeslutt. **Perfekt runde**: alle skyv brukt, og første treff-steg har minst like
   mange grupper som brukte skyv → +100.
 
@@ -78,8 +81,8 @@ selv danne nye komboer. Kassene/sovende/sta i området behandles som ved vanlige
 Vinnes banen før siste runde (ikke i «fortsett etter seier»-modus), blir gjenstående skyv – `(rounds - round + 1) × moves`,
 høyst 10 – til spesialer på tilfeldige (seedede: `state.rng.s ^ 0x5eedfe57`) ruter: 36 % bearer, 36 % acrobat, 20 % circus,
 8 % conductor. De går av én og én med musikk. Poeng: 15 per brikke + 60 per spesial (ingen kaskade-ganging, ingen komboer,
-rolig påfyll). Poengene teller med i stjernene. Spilleren kan trykke hvor som helst for å hoppe over – resultatet er
-det samme (motoren har allerede regnet ut alt). `engine.finaleCount(state)`, `engine.finale(state)`.
+rolig påfyll). Poengene teller i poengsummen/rekorden, men **ikke** i stjernene. Ingen Festparade på `noSpecials`-baner.
+Spilleren kan trykke hvor som helst for å hoppe over – resultatet er det samme (motoren har allerede regnet ut alt). `engine.finaleCount(state)`, `engine.finale(state)`.
 
 ### Hjelpemidler (tjenes – kjøpes aldri)
 - **Hammer**: fjerner én figur (teller som reddet, 0 poeng). Spesial → utløses. Kasse knuses, sovende vekkes, sta mister sta-heten.
@@ -101,9 +104,20 @@ per forsøk, `engine.extraRound`). Uten: ærlig tekst om hvordan hjelpemidler tj
 ### Mål (per bane)
 `goals: [{type, n, color?}]`, typer: `score` (nå n poeng), `rescue` (fjern n brikker av farge `color`), `chain`
 (lag n kjeder), `square` (lag n kvadrat-grupper), `special` (lag n spesialer), `wake` (vekk n sovende),
-`crate` (knus n kasser). Banen vinnes når alle mål er nådd innen `rounds` runder. Stjerner: `stars:[s1,s2,s3]`
-poenggrenser; 1 stjerne krever at banen er vunnet. Stjernene regnes med Festparadens poeng.
-**Toppbane** (`level.hard: true`, omtrent hver 5. bane) er strammere og merkes med krone på kartet.
+`crate` (knus n kasser). Banen vinnes når alle mål er nådd innen `rounds` runder.
+**Stjerner måler ferdighet, ikke flaks**: `starRounds:[r2,r3]` – 1★ = alle mål nådd, 2★ = vunnet senest i runde r2,
+3★ = senest i runde r3 (`state.wonRound`). Poeng og Festparade teller ikke. Seier i en ekstra runde (fortsett etter tap)
+gir 1★. Dagens brett (og baner uten `starRounds`) bruker fortsatt poenggrenser `stars:[s1,s2,s3]`.
+`engine.starRules(level)` gir tre korte engelske tekster til UI: `['Complete the goals', 'Win by round 5', 'Win by round 4']`
+(dagens brett: `['Score 2,750', …]`).
+Poengmål står ikke sammen med andre mål (de ble nådd av seg selv); hver bane har mål som faktisk binder.
+**Toppbane** (`level.hard: true`, omtrent hver 5. bane) er strammere og merkes med krone på kartet; banen etter er en
+pustepause.
+`level.noSpecials: true`: motoren lager ingen spesialfigurer (store treff fjernes som vanlige treff) og ingen Festparade.
+Brukes i kapittel 1–2; spesialfigurer introduseres i kapittel 3.
+`level.tutorial: [{text, axis, idx, steps}]`: guidede skyv på et fast brett (bane 1–3 og kjede-opplæringen bane 7).
+Trinnene er lovlige skyv (steps > 0 = høyre/ned) og gir treff når «Done» trykkes etter siste trinn. board/main viser en
+hånd som demonstrerer skyvet + teksten, og «Now tap Done!» etter siste trinn; andre skyv er lov (veiledning, ikke tvang).
 
 ## engine.js – API
 
@@ -118,9 +132,12 @@ export function undo(state)                     // angrer siste skyv i runden
 export function analyze(grid)                   // -> {matched:Set(r*N+c), halos:[{r,c,w,h,v}], joints:[{h,r,c}], groups}
                                                 //    (samme form som i prototypen; brukes til treffvisning/poser)
 export function resolveRound(state)             // muterer state, returnerer {events:[…], points, roundBonus, perfect, unusedBonus}
-export function nearMiss(stateBeforeResolve)    // -> null | {text, delta}  f.eks. "1 skyv unna kjede ×2 (+240)"
+export function nearMiss(stateBeforeResolve)    // -> null | {text, delta, shift, kind:'chain'|'special'|'combo'|'square'|'points',
+                                                //    round, goal?:måltype når glippen gjelder et åpent mål, chain?|special?|size?|cascade?}
 export function goalProgress(state)             // -> [{type,n,color?,have,done}]
-export function isWon(state), isOver(state), starsFor(state)  // starsFor -> 0..3
+export function isWon(state), isOver(state), starsFor(state)  // starsFor -> 0..3 (se Stjerner)
+export function starRules(level)                // -> 3 korte engelske tekster for stjernekravene
+export const CASCADE_MULT_MAX, cascMult(casc)  // kaskade-ganging med tak (3)
 export function peekIncoming(state, axis, idx, steps)
 export const COMBOS, comboKey(a,b), CALM_FROM
 export function finaleCount(state)              // antall spesialer i Festparaden (0 hvis ingen)
@@ -136,7 +153,7 @@ export function extraRound(state)               // tapt spill: én runde til (ro
 ```js
 { level, N, C, grid:[[tile|null]], rng, rngIncoming, round, rounds, moves, movesLeft, maxLen,
   score, undoStack:[…], stats:{removedByColor:[…], chains, squares, specials, woken, crates, combos},
-  doors:{rows:Set, cols:Set}, over:false, won:false, log:[…], extraMoves, extraRounds?, finale?, finaleDone? }
+  doors:{rows:Set, cols:Set}, over:false, won:false, wonRound?, log:[…], extraMoves, extraRounds?, finale?, finaleDone? }
 tile = { id, color, kind:'normal'|'bearer'|'conductor'|'acrobat'|'circus', sleep?, stubborn?, crate? }
 ```
 
@@ -238,7 +255,9 @@ Må lages første gang i en brukerhandling (`unlock`); lyder før første bruker
 export const LEVELS   // 30 baner, i kapitler som introduserer én ting om gangen
 export function dailyLevel(dateStr)  // 'YYYY-MM-DD' -> level, deterministisk fra dato
 ```
-level = `{ id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, stars:[s1,s2,s3], layout?, doors?, hard? }`.
+level = `{ id, chapter, name, intro, N, C, moves, maxLen, rounds, seed, goals, starRounds:[r2,r3], layout?, doors?, hard?,
+noSpecials?, tutorial?, teach? }` (dagens brett: `stars:[s1,s2,s3]` i stedet for starRounds).
+Skyv-ressursen varierer: noen baner har ett langt skyv per runde (maxLen 3–4), andre fire–fem korte (maxLen 1).
 `layout` (valgfri) = array av N strenger, én token per celle separert med mellomrom. Token = fargesiffer 0–5,
 eventuelt med modifikator: `0z` sovende, `0s` sta, `0k` kasse,
 `0B` bearer, `0D` conductor, `0A` acrobat, `0C` circus, `.` = trekkes fra RNG. Eksempel: `"0 1 2z 3 . 0k"`.
@@ -246,9 +265,15 @@ Kapitler: 1 Grunnleggende (5×5/6×6, 3–4 farger), 2 Kvadrater og kjeder, 3 Sp
 7 Dører, 8 Alt sammen. Hver bane må være vinnbar (verifiser med motoren: et enkelt søk/heuristikk-bot i Node som prøver
 mange skyv-kombinasjoner; logg hvilke som ble verifisert). Dagens brett: 7×7, 5 farger, 3 skyv, maxLen 2, 5 runder,
 mål score, stjerner skalert.
-Kalibrering (`node js/levels.verify.mjs`, botene teller med Festparaden): banen skal være vinnbar men knapp – en god spiller
-vinner typisk i nest siste/siste runde. Vanlig bane: 72–96 % seier over 20 andre frø (kapittel 1 ≥ 80 %), median
-seiersrunde ≥ nest siste (kap. 1: to før siste). Toppbane: 50–82 %. 2★ på 30–85 % av frøene, 3★ på >0 og ≤ 50 %.
+Kalibrering (`node js/levels.verify.mjs`, ~40 s): to boter som bare ser det et menneske ser (treffene på brettet, ikke
+påfyllet). «Menneske» = grådig ett skyv om gangen med støy og feilgrep; «God spiller» = stråle-søk over rundens skyv.
+Krav: Menneske vinner vanlige baner ~70–90 % (feil utenfor 62–95 %, kap. 1 opptil 98 %), toppbaner ~40–60 % (30–68 %);
+toppbanen er vanskeligere enn banen før, og banen etter er lettere (pustepause). God spiller vinner ≥ 85 % (topp ≥ 70 %)
+og når 3★ i ~20–40 % av seirene (feil utenfor 12–48 %), 2★+ i ≥ 35 %. Kaskader per runde (runder med treff): median ≤ 3,
+p90 ≤ 5; estimert avspilling median ≤ 8 s. Opplæringstrinn sjekkes (lovlige skyv, treff etter siste, ingen seier i
+runde 1); bane 1 kan ikke vinnes i første runde; bane 1–3 har faste brett; noSpecials før kapittel 3.
+Dagens brett: 7×7, 5 farger, 3 skyv, maxLen 2, 5 runder, mål score, stjerner som poenggrenser (≥1★ for ≥ 85 % av datoene,
+2★ 35–85 %, 3★ > 0 og ≤ 40 %).
 
 ## store.js – API
 ```js

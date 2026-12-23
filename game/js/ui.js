@@ -319,6 +319,11 @@ export function createUI(rootEl, deps = {}) {
 
   let toastTimer = 0;
   function toast(text, ms = 2200) {
+    // hammer-modus vises som et banner over brettet (ui.hint) – den gamle toasten fra main er overflødig
+    if (gameScope?.data?.hintKind === 'hammer' && /bonk|tap the figure/i.test(String(text))) return;
+    // i spillet: over knapperaden, så den ikke dekker Ferdig/Angre
+    const dock = gameScope && gameScope.el.querySelector('.dock');
+    toastEl.style.bottom = dock ? Math.max(18, innerHeight - dock.getBoundingClientRect().top + 10) + 'px' : '';
     toastEl.textContent = text; toastEl.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), ms);
   }
@@ -330,7 +335,7 @@ export function createUI(rootEl, deps = {}) {
     for (const btn of rootEl.querySelectorAll('[data-sound]')) paintSound(btn);
   }
   function paintSound(btn) {
-    btn.innerHTML = (data.muted ? ICON.soundOff : ICON.soundOn) + (btn.dataset.sound === 'label' ? `<span>${data.muted ? 'Sound off' : 'Sound on'}</span>` : '');
+    btn.innerHTML = (data.muted ? ICON.soundOff : ICON.soundOn) + (btn.dataset.sound === 'label' ? `<span>${data.muted ? 'Sound: off' : 'Sound: on'}</span>` : '');
     btn.setAttribute('aria-label', data.muted ? 'Turn sound on' : 'Turn sound off');
     btn.setAttribute('aria-pressed', String(!data.muted));
   }
@@ -708,7 +713,8 @@ export function createUI(rootEl, deps = {}) {
     ol.appendChild(el);
     const svg = el.firstChild, rm = reduced();
     const color = (data.hood === 'bear' ? 1 : 3) + (id % 2), seed = 11 + id;
-    const spot = b => ({ x: b.offsetLeft + b.offsetWidth / 2 + 31, y: b.offsetTop + 57 });  // står ved foten av knappen, til høyre
+    // står foran nedre høyre del av knappen – ikke oppå stjernene (de tomme stjernene til gjeldende bane skjules)
+    const spot = b => ({ x: b.offsetLeft + b.offsetWidth / 2 + 24, y: b.offsetTop + 73 });
     let to = spot(btn), from = prevBtn && !rm ? spot(prevBtn) : to;
     const dist = Math.hypot(to.x - from.x, to.y - from.y), walkDur = dist > 4 ? Math.max(.9, dist / 70) : 0;
     const dir = to.x - from.x < -2 ? -1 : 1, D0 = .55;           // venter til skjermbyttet er ferdig
@@ -757,13 +763,16 @@ export function createUI(rootEl, deps = {}) {
     const ch = CHAPTERS.find(c => c.id === level.chapter);
     const rec = data.levels[level.id];
     const sc = demoScene(level);
-    const facts = [`${level.rounds} rounds`, `${level.moves} ${level.moves === 1 ? 'slide' : 'slides'} per round`, `max ${level.maxLen} ${level.maxLen === 1 ? 'tile' : 'tiles'} per slide`];
+    const facts = [`${level.rounds} rounds`, `${level.moves} ${level.moves === 1 ? 'slide' : 'slides'} per round`, `slide up to ${level.maxLen} ${level.maxLen === 1 ? 'step' : 'steps'}`];
+    const rules = starRules(level);
+    const firstIntro = !Object.keys(data.seenIntro || {}).length;
+    const parade = !level.daily && !level.noSpecials && (level.chapter === 1 || firstIntro);
     const scope = mount('intro', `${topbar(level.daily ? 'Daily Puzzle' : `Level ${level.id}`, level.daily ? 'daily' : 'map')}
       <article class="card intro-card">
         ${ch ? `<p class="eyebrow">Chapter ${ch.id} · ${esc(ch.name)}</p>` : ''}
         <h1 class="intro-name">${esc(level.name)}</h1>
         ${level.hard ? `<p class="hard-note">${ICON.crown}<span><b>Challenge level.</b> Extra tough – make every slide count.</span></p>` : ''}
-        <div class="demo" style="--demo-ar:${sc.cols}/${sc.rows + .35}">
+        <div class="demo ${sc.shift ? 'demo-tall' : ''}" style="--demo-ar:${sc.cols}/${sc.rows + (sc.shift ? .9 : .35)}">
           <svg class="demo-svg" viewBox="0 -35 ${sc.cols * 100} ${sc.rows * 100 + 35}" aria-hidden="true"></svg>
           <p class="demo-label" aria-hidden="true">${esc(sc.label || '')}</p>
         </div>
@@ -771,8 +780,9 @@ export function createUI(rootEl, deps = {}) {
         <h3 class="sub-h">Goals</h3>
         <ul class="goal-list">${(level.goals || []).map(g => `<li>${goalIcon(g, F)}<span>${esc(goalText(g))}</span></li>`).join('')}</ul>
         <p class="facts">${facts.map(esc).join(' · ')}</p>
-        <p class="facts">Win before the last round and your leftover slides become a Victory Parade with bonus points.</p>
-        <div class="thresholds">${(level.stars || []).map((s, i) => `<span>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<b>${fmt(s)}</b></span>`).join('')}</div>
+        ${parade ? '<p class="facts">Win before the last round and your leftover slides become a Victory Parade with bonus points.</p>' : ''}
+        ${rules ? `<ul class="star-rules" aria-label="How to earn stars">${rules.map((r, i) => `<li>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<span>${esc(r)}</span></li>`).join('')}</ul>`
+          : `<div class="thresholds">${(level.stars || []).map((s, i) => `<span>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<b>${i === 0 ? 'Win' : fmt(s)}</b></span>`).join('')}</div>`}
         ${rec?.best ? `<p class="best-line">Your best: <b>${fmt(rec.best)}</b> points</p>` : ''}
         <button class="btn go big" data-act="play">${ICON.play}<span><b>Play!</b></span></button>
       </article>`, opts);
@@ -780,7 +790,7 @@ export function createUI(rootEl, deps = {}) {
     $(scope, '[data-act=play]').addEventListener('click', () => {
       data.seenIntro[level.id] = true; persist(); start(level);
     });
-    demoAnim(scope, $(scope, '.demo-svg'), $(scope, '.demo-label'), sc);
+    (sc.shift ? shiftDemoAnim : demoAnim)(scope, $(scope, '.demo-svg'), $(scope, '.demo-label'), sc);
     return scope;
   }
 
@@ -792,6 +802,13 @@ export function createUI(rootEl, deps = {}) {
     const row = (n, cells) => ({ rows: 1, cols: n, cells });
     let sc;
     switch (teach) {
+      case 'shift': {
+        // 3×4: midtre rad skyves ett steg til høyre (rundt kanten) – da står tre like i kolonne 2
+        const A = 1, B = 3, C = 4;   // gul, blå, lilla
+        const grid = [[B, C, A, B], [C, A, B, C], [B, B, A, C]];
+        sc = { rows: 3, cols: 4, shift: true, grid, slideRow: 1, match: [[0, 2], [1, 2], [2, 2]], label: 'Three in a row!', label0: 'Drag a row' };
+        break;
+      }
       case 'long': sc = { ...row(4, [[0, 0, T(a)], [0, 1, T(a)], [0, 2, T(a)]]), walk: [0, 3, T(a)], match: [[0, 0], [0, 1], [0, 2], [0, 3]], label: 'Four in a row!' }; break;
       case 'square': sc = { rows: 2, cols: 2, cells: [[0, 0, T(a)], [0, 1, T(a)], [1, 0, T(a)]], walk: [1, 1, T(a)], match: [[0, 0], [0, 1], [1, 0], [1, 1]], label: '2×2 square' }; break;
       case 'chain': case 'mix': sc = { ...row(6, [[0, 0, T(a)], [0, 1, T(a)], [0, 2, T(a)], [0, 3, T(b)], [0, 4, T(b)]]), walk: [0, 5, T(b)],
@@ -934,6 +951,85 @@ export function createUI(rootEl, deps = {}) {
       if (showLabel !== lastLabel) { lastLabel = showLabel; label.classList.toggle('on', showLabel); }
     }, scope);
   }
+  // Skyv-demo (bane 1): en hånd drar den midtre raden ett steg til høyre (figuren som går ut til høyre, kommer inn
+  // til venstre), slipper – og tre like i kolonnen tar hverandre i hendene, jubler og hopper ut.
+  // Tidslinje (s): 0–.35 inn · .5–.85 hånden kommer · .85–1.0 trykker · 1.0–1.9 drar · 1.9–2.3 slipper/går · 2.3–3.5 treff ·
+  // 3.0–3.5 jubel · 3.5–3.95 hopper ut · –4.7 viser · 4.7–5.1 ut.
+  function shiftDemoAnim(scope, svg, label, sc) {
+    const HOLD = 4.7, LOOP = HOLD + .5, rm = reduced();
+    const { rows, cols, grid, slideRow: SR } = sc, W = cols * 100;
+    const key = (r, c) => r * cols + c;
+    const matchSet = new Set(sc.match.map(([r, c]) => key(r, c)));
+    const shifted = grid.map((row, r) => r === SR ? row.map((_, c) => row[(c - 1 + cols) % cols]) : row.slice());
+    const ids = grid.map((row, r) => row.map((_, c) => 61 + key(r, c) * 7));
+    const idsAfter = ids.map((row, r) => r === SR ? row.map((_, c) => row[(c - 1 + cols) % cols]) : row.slice());
+    const filterId = 'dglow' + Math.floor(Math.random() * 1e6);
+    const T0 = performance.now();
+    let last = 0, lastLabel = '';
+    const hand = (x, y, press) => `<g transform="translate(${f1(x)},${f1(y)}) scale(${f1((1 - press * .1) * 100) / 100})">
+      <path d="M-6,-2 V-34 a7,7 0 0 1 14,0 V-12 l14,3 a8,8 0 0 1 6,9 l-3,22 a12,12 0 0 1 -12,10 h-14 a12,12 0 0 1 -10,-6 l-12,-20 a6,6 0 0 1 9,-8 z"
+        fill="#fff" stroke="#2a1d2e" stroke-width="4" stroke-linejoin="round"/>
+      ${press > .2 ? `<circle cx="1" cy="-38" r="${f1(10 + 8 * press)}" fill="none" stroke="#fff" stroke-width="3" opacity="${f1(.6 * press)}"/>` : ''}</g>`;
+    anim(now => {
+      if (now - last < 28) return; last = now;
+      const tt = (now - T0) / 1000, t = rm ? 3.3 : tt % LOOP;
+      const fade = rm ? 1 : smooth(seg(t, 0, .35)) * (1 - smooth(seg(t, HOLD, HOLD + .4)));
+      const dragK = easeInOut(seg(t, 1.0, 1.9)), done = t >= 1.9;
+      const g = done ? shifted : grid, gid = done ? idsAfter : ids;
+      const holding = t >= 2.3 && t < 3.5;
+      const A = { matched: holding ? matchSet : new Set(), halos: [], joints: [] };
+      let P;
+      try { P = F.poses(g, tt, A, g.map((row, r) => row.map((color, c) => ({ color, kind: 'normal', id: gid[r][c] })))); } catch (e) { P = g.map(r => r.map(() => ({}))); }
+      const cheer = t >= 3.0 && t < 3.5, hop = Math.sin(Math.PI * seg(t, 3.05, 3.45)) * 7;
+      const outK = seg(t, 3.5, 3.95), after = t >= 3.5;
+      let back = '', front = '';
+      // raden som dras: lyst spor
+      if (t > .8 && t < 2.2) {
+        const op = smooth(seg(t, .8, 1.0)) * (1 - smooth(seg(t, 1.9, 2.2)));
+        back += `<rect x="2" y="${SR * 100 + 4}" width="${W - 4}" height="92" rx="20" fill="#fff" opacity="${f1(op * .14 * 100) / 100}"/>`;
+      }
+      if (t >= 2.25 && t < 3.9) {
+        const op = smooth(seg(t, 2.25, 2.6)) * (1 - smooth(seg(t, 3.45, 3.85)));
+        for (const [r, c] of sc.match) back += `<rect x="${c * 100 + 8}" y="${r * 100 + 8}" width="84" height="84" rx="30" fill="${COLOR_HEX[g[r][c]]}" opacity="${f1(op * .55 * 10) / 10}" filter="url(#${filterId})"/>`;
+      }
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const color = g[r][c], tile = { color, kind: 'normal', id: gid[r][c] };
+        const inMatch = matchSet.has(key(r, c)) && done;
+        let o = { ...(P[r][c] || {}) }, dy = 0, op = 1, sc2 = 1;
+        let xs = [c * 100];
+        if (r === SR && !done) {
+          const x = c * 100 + dragK * 100;
+          xs = x + 100 > W ? [x, x - W] : [x];
+          if (t > .85) { o.face = 'open'; o.lx = 1.6; }
+        }
+        if (cheer && inMatch) { o.LH = [30, 12]; o.RH = [70, 12]; o.face = 'open'; o.by = (o.by || 0) - 3 - hop; o.LF = [43, 95 - hop]; o.RF = [57, 95 - hop]; o.thumb = null; }
+        if (after && inMatch) {
+          const e = easeOut(outK);
+          dy = -e * 34; op = 1 - easeIn(seg(outK, .25, 1)); sc2 = 1 - .25 * e;
+          o.face = 'open'; o.LH = [30, 12]; o.RH = [70, 12]; o.shadow = false;
+          if (op <= .01) continue;
+        }
+        const body = F.tileSvg(tile, o, tt, { look: look() });
+        for (const x of xs) front += `<g transform="translate(${f1(x)},${f1(r * 100 + dy)})${sc2 !== 1 ? ` translate(50 96) scale(${f1(sc2 * 100) / 100}) translate(-50 -96)` : ''}" opacity="${f1(op * 100) / 100}">${body}</g>`;
+      }
+      // hånden: kommer inn nedenfra, trykker på raden, drar, slipper og går
+      let hnd = '';
+      if (t > .45 && t < 2.4) {
+        const inK = easeOut(seg(t, .45, .85)), outK2 = smooth(seg(t, 1.95, 2.35));
+        const press = smooth(seg(t, .85, 1.0)) * (1 - smooth(seg(t, 1.9, 2.0)));
+        const hx = 150 + dragK * 100 + outK2 * 30, hy = SR * 100 + 92 + (1 - inK) * 160 + outK2 * 120;
+        hnd = `<g opacity="${f1(Math.min(inK, 1 - outK2) * 100) / 100}">${hand(hx, hy, press)}</g>`;
+      }
+      svg.innerHTML = `<defs><filter id="${filterId}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter></defs>
+        <g opacity="${f1(fade * 100) / 100}">${back}${front}${hnd}</g>`;
+      const lab = t > .7 && t < 2.2 ? sc.label0 : t > 3.2 && t < HOLD + .05 ? sc.label : '';
+      if (lab !== lastLabel) {
+        lastLabel = lab;
+        if (lab) label.textContent = lab;
+        label.classList.toggle('on', !!lab);
+      }
+    }, scope);
+  }
   const sparkle = k => {
     let s = '';
     const e = easeOut(k), op = 1 - easeIn(seg(k, .4, 1));
@@ -955,34 +1051,45 @@ export function createUI(rootEl, deps = {}) {
 
   // ═══════════════════════════════════════════ SPILL-HUD ═══════════════════════════════════════════
   let gameScope = null;
+  const hasScoreGoal = level => (level?.goals || []).some(g => g.type === 'score');
+  // hjelpemidlene vises fra bane 4, eller så snart en kiste er åpnet (ikke i opplæringen)
+  const showBoosters = level => !level.daily && ((level.id | 0) >= 4 || (S.chestsEarned ? S.chestsEarned(data) : 0) > 0);
   function game(level, state, opts = {}) {
+    const scoreGoal = hasScoreGoal(level), boost = showBoosters(level);
     const scope = mount('game', `
       <header class="hud">
         <button class="icon-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
         <div class="hud-title"><small>${level.daily ? 'Daily Puzzle' : `Level ${level.id}`}</small><b>${esc(level.name)}</b></div>
         <div class="hud-stat"><span>Round</span><b data-h="round">1/${level.rounds}</b></div>
-        <div class="hud-stat score"><span>Score</span><b data-h="score">0</b></div>
+        ${scoreGoal ? '' : '<div class="hud-stat score"><span>Score</span><b data-h="score">0</b></div>'}
       </header>
-      <ul class="goalbar" aria-label="Goals">${(level.goals || []).map((g, i) => `<li class="goal" data-goal="${i}" title="${esc(goalText(g))}">
-        ${goalIcon(g, F)}<span class="goal-txt"><b data-have>0</b><small>/${fmt(g.n)}</small></span>
+      <ul class="goalbar" aria-label="Goals">${(level.goals || []).map((g, i) => `<li class="goal ${g.type === 'score' ? 'goal-score' : ''}" data-goal="${i}" title="${esc(goalText(g))}">
+        ${goalIcon(g, F)}<span class="goal-txt"><b data-have ${g.type === 'score' ? 'data-h="score"' : ''}>0</b><small>/${fmt(g.n)}${g.type === 'score' ? ' pts' : ''}</small></span>
         <span class="goal-bar"><i></i></span><span class="goal-check">${ICON.check}</span></li>`).join('')}</ul>
-      <div class="frame"><div class="board-host"></div></div>
-      <div class="controls">
-        <div class="moves" aria-live="polite"><span>Slides</span><div class="dots" data-h="dots"></div></div>
-        <button class="btn" data-act="undo">Undo</button>
-        <button class="btn go" data-act="run">Done – run round</button>
+      <div class="board-area">
+        <div class="frame"><div class="board-host"></div>
+          <div class="hint" role="status" aria-live="polite" hidden><span class="hint-txt"></span><button class="hint-x" type="button" hidden>Cancel</button></div>
+        </div>
       </div>
-      ${level.daily ? '' : `<div class="boosters" role="group" aria-label="Boosters">${BKINDS.map(k => `<button class="booster" data-b="${k}" title="${esc(BOOST[k].desc || '')}">${ICON[k]}<span class="b-name">${esc(BOOST[k].name)}</span><i class="b-n" data-bn="${k}">0</i></button>`).join('')}</div>`}
+      <div class="dock">
+        ${boost ? `<div class="boosters" role="group" aria-label="Boosters">${BKINDS.map(k => `<button class="booster" data-b="${k}" title="${esc(BOOST[k].desc || '')}">${ICON[k]}<span class="b-name">${esc(BOOST[k].name)}</span><i class="b-n" data-bn="${k}">0</i></button>`).join('')}</div>` : ''}
+        <div class="controls">
+          <div class="moves" aria-live="polite"><b class="moves-n" data-h="left">0 left</b><div class="dots" data-h="dots" role="img"></div></div>
+          <button class="btn" data-act="undo">Undo</button>
+          <div class="run-wrap"><button class="btn go" data-act="run">Done – run round</button><span class="done-arrow" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M12 3v14M5.5 11.5L12 18l6.5-6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+        </div>
+      </div>
       <div class="skip-hint" aria-live="polite" hidden>Tap anywhere to skip</div>
       <div class="sheet cont-sheet" hidden>
         <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Continue?">
           <h3>Out of rounds</h3>
           <p class="cont-text"></p>
-          <button class="btn go" data-c="yes">${ICON.plus}<span>Use “+1 Slide”: one more round</span></button>
+          <button class="btn go" data-c="yes">${ICON.plus}<span>Extra round – costs 1 × “+1 Slide”</span></button>
+          <p class="cont-have"></p>
           <button class="btn" data-c="no">No thanks, show results</button>
         </div>
       </div>
-      <div class="sheet" hidden>
+      <div class="sheet menu-sheet" hidden>
         <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Menu">
           <h3>Paused</h3>
           <button class="btn go" data-m="resume">Resume</button>
@@ -993,28 +1100,82 @@ export function createUI(rootEl, deps = {}) {
         </div>
       </div>`, opts);
     gameScope = scope;
-    scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set() };
+    scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal };
     wireSound(scope);
-    const sheet = $(scope, '.sheet:not(.cont-sheet)');
+    const sheet = $(scope, '.menu-sheet');
+    let paused = false;
+    const pause = on => { if (paused === on) return; paused = on; try { deps.onPause?.(on); } catch (e) { console.error(e); } };
     const openSheet = on => {
-      if (on) { sheet.hidden = false; void sheet.offsetWidth; sheet.classList.add('on'); $(scope, '[data-m=resume]').focus({ preventScroll: true }); }
-      else { sheet.classList.remove('on'); setTimeout(() => { if (!sheet.classList.contains('on')) sheet.hidden = true; }, 260); }
+      if (on) { sheet.hidden = false; void sheet.offsetWidth; sheet.classList.add('on'); $(scope, '[data-m=resume]').focus({ preventScroll: true }); pause(true); }
+      else { sheet.classList.remove('on'); setTimeout(() => { if (!sheet.classList.contains('on')) sheet.hidden = true; }, 260); pause(false); }
     };
+    scope.cleanups.push(() => pause(false));
     $(scope, '[data-act=menu]').addEventListener('click', () => openSheet(true));
     sheet.addEventListener('click', e => { if (e.target === sheet) openSheet(false); });
-    scope.el.addEventListener('keydown', e => { if (e.key === 'Escape') openSheet(sheet.hidden); });
+    // på dokumentet: etter et klikk på Ferdig (som blir deaktivert) ligger fokus på <body>, ikke i skjermen
+    const onEsc = e => { if (e.key === 'Escape' && gameScope === scope && $(scope, '.cont-sheet')?.hidden !== false) openSheet(sheet.hidden); };
+    document.addEventListener('keydown', onEsc);
+    scope.cleanups.push(() => document.removeEventListener('keydown', onEsc));
     $(scope, '[data-m=resume]').addEventListener('click', () => openSheet(false));
     $(scope, '[data-m=restart]').addEventListener('click', () => { openSheet(false); start(level); });
     $(scope, '[data-m=map]')?.addEventListener('click', () => map({ back: true }));
     $(scope, '[data-m=daily]')?.addEventListener('click', () => daily({ back: true }));
     $(scope, '[data-m=home]').addEventListener('click', () => home({ back: true }));
-    $(scope, '[data-act=run]').addEventListener('click', () => { if (!scope.data.busy) deps.onRun?.(); });
-    $(scope, '[data-act=undo]').addEventListener('click', () => { if (!scope.data.busy) deps.onUndo?.(); });
+    // Ferdig/Angre reagerer på pointerup: Chrome lager ingen «click» når en annen finger allerede ligger på brettet
+    const tapAct = (el, fn) => {
+      let id = null, handled = 0;
+      el.addEventListener('pointerdown', e => { id = e.pointerId; });
+      el.addEventListener('pointerup', e => { if (id !== e.pointerId) return; id = null; if (el.disabled) return; handled = performance.now(); fn(); });
+      el.addEventListener('pointercancel', () => { id = null; });
+      el.addEventListener('pointerleave', () => { id = null; });
+      el.addEventListener('click', () => { if (performance.now() - handled < 600 || el.disabled) return; fn(); });   // tastatur
+    };
+    tapAct($(scope, '[data-act=run]'), () => { if (!scope.data.busy) deps.onRun?.(); });
+    tapAct($(scope, '[data-act=undo]'), () => { if (!scope.data.busy) deps.onUndo?.(); });
     for (const b of $$(scope, '.booster')) b.addEventListener('click', () => deps.onBooster?.(b.dataset.b));
-    scope.cleanups.push(() => { if (gameScope === scope) gameScope = null; });
+    $(scope, '.hint-x').addEventListener('click', e => {
+      e.stopPropagation();
+      const fn = scope.data.hintCancel; hint(null);
+      try { fn?.(); } catch (err) { console.error(err); }
+    });
+    scope.cleanups.push(() => { clearTimeout(scope.data.hintTimer); if (gameScope === scope) gameScope = null; });
     paintBoosters();
     if (state) updateHud(state, { instant: true });
     return { boardEl: $(scope, '.board-host'), hudEl: $(scope, '.hud'), el: scope.el };
+  }
+
+  // Lite banner over toppen av brettet. hint(null) skjuler. opts: {cancel: fn} viser «Cancel», {ms} skjuler etter ms,
+  // {point:'done'} viser en pil ned mot Ferdig-knappen. Returnerer en funksjon som skjuler akkurat dette hintet.
+  function hint(text, opts = {}) {
+    opts = opts || {};
+    const scope = gameScope;
+    if (!scope) { if (text) toast(String(text), opts.ms || 2600); return () => {}; }
+    const d = scope.data, el = $(scope, '.hint'), arrow = $(scope, '.done-arrow'), x = $(scope, '.hint-x');
+    clearTimeout(d.hintTimer);
+    const token = (d.hintToken = (d.hintToken | 0) + 1);
+    if (!text) {
+      d.hintCancel = null; d.hintKind = null;
+      el.classList.remove('on'); arrow.hidden = true; $(scope, '[data-act=run]').classList.remove('pointed');
+      d.hintTimer = setTimeout(() => { if (d.hintToken === token) el.hidden = true; }, 220);
+      return () => {};
+    }
+    opts = opts || {};
+    const cancelFn = opts.cancel || opts.onCancel;                 // begge navn godtas
+    d.hintCancel = typeof cancelFn === 'function' ? cancelFn : null;
+    d.hintKind = opts.kind || null;
+    el.querySelector('.hint-txt').textContent = String(text);
+    x.hidden = !d.hintCancel;
+    el.classList.toggle('has-x', !!d.hintCancel);
+    const wasHidden = el.hidden;
+    el.hidden = false;
+    if (wasHidden) { void el.offsetWidth; }
+    el.classList.add('on');
+    if (wasHidden || !reduced()) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+    const point = opts.point === 'done';
+    arrow.hidden = !point;
+    $(scope, '[data-act=run]').classList.toggle('pointed', point);
+    if (opts.ms > 0) d.hintTimer = setTimeout(() => { if (d.hintToken === token && gameScope === scope) hint(null); }, opts.ms);
+    return () => { if (d.hintToken === token && gameScope === scope) hint(null); };
   }
 
   function updateHud(state, opts = {}) {
@@ -1024,7 +1185,8 @@ export function createUI(rootEl, deps = {}) {
     $(scope, '[data-h=round]').textContent = `${Math.min(state.round, state.rounds)}/${state.rounds}`;
     // poeng teller opp
     const target = state.score | 0, el = $(scope, '[data-h=score]');
-    if (opts.instant || reduced()) { d.shownScore = target; el.textContent = fmt(target); }
+    if (!el) { /* ingen poengvisning */ }
+    else if (opts.instant || reduced()) { d.shownScore = target; el.textContent = fmt(target); }
     else if (target !== d.shownScore) {
       const from = d.shownScore, t0 = performance.now(), dur = clamp(300 + Math.abs(target - from) * .5, 350, 900);
       d.scoreAnim?.(); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
@@ -1036,10 +1198,18 @@ export function createUI(rootEl, deps = {}) {
     }
     // skyv-prikker
     const dots = $(scope, '[data-h=dots]');
-    const totM = state.moves + (state.extraMoves | 0);
+    const totM = (state.moves | 0) + (state.extraMoves | 0);
+    const left = state.over ? 0 : clamp(state.movesLeft | 0, 0, totM);     // etter siste runde: ingen «nye» skyv
+    dots.classList.toggle('many', totM >= 5); dots.classList.toggle('lots', totM >= 7);
     if (dots.children.length !== totM) dots.innerHTML = Array.from({ length: totM }, (_, i) => i >= state.moves ? '<i class="extra"></i>' : '<i></i>').join('');
-    [...dots.children].forEach((x, i) => x.classList.toggle('used', i >= state.movesLeft));
-    dots.setAttribute('aria-label', `${state.movesLeft} of ${totM} ${totM === 1 ? 'slide' : 'slides'} left`);
+    [...dots.children].forEach((x, i) => {
+      const used = i >= left, was = x.classList.contains('used');
+      x.classList.toggle('used', used);
+      if (used && !was && !opts.instant && !reduced()) { x.classList.remove('spent'); void x.offsetWidth; x.classList.add('spent'); }
+    });
+    const lt = $(scope, '[data-h=left]');
+    if (lt) { lt.textContent = `${left} left`; lt.classList.toggle('zero', left === 0); }
+    dots.setAttribute('aria-label', `${left} of ${totM} ${totM === 1 ? 'slide' : 'slides'} left`);
     // mål
     let prog = [];
     try { prog = deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { prog = localGoalProgress(state); }
@@ -1047,7 +1217,7 @@ export function createUI(rootEl, deps = {}) {
     prog.forEach((g, i) => {
       const li = $(scope, `[data-goal="${i}"]`); if (!li) return;
       const have = Math.min(g.have, g.n);
-      d.goalT[i] = { have, n: g.n, done: !!g.done };
+      d.goalT[i] = { have, n: g.n, done: !!g.done, type: g.type };
       // figurer som flyr opp til målet: tallet og streken teller opp når de lander (se rescueFly)
       if (opts.instant || !(d.fly[i] > 0)) paintGoal(scope, i, have, opts.instant);
     });
@@ -1057,7 +1227,7 @@ export function createUI(rootEl, deps = {}) {
   function paintGoal(scope, i, have, instant) {
     const d = scope.data, li = $(scope, `[data-goal="${i}"]`), g = d.goalT[i]; if (!li || !g) return;
     d.goalShown[i] = have;
-    li.querySelector('[data-have]').textContent = fmt(have);
+    if (!(g.type === 'score' && d.scoreGoal)) li.querySelector('[data-have]').textContent = fmt(have);
     li.querySelector('.goal-bar i').style.transform = `scaleX(${clamp(have / g.n, 0, 1)})`;
     const done = g.done && have >= Math.min(g.have, g.n);
     if (done && !d.goalsDone.has(i)) {
@@ -1163,12 +1333,16 @@ export function createUI(rootEl, deps = {}) {
     const scope = gameScope; if (!scope) return;
     for (const b of $$(scope, '.booster')) b.classList.toggle('active', !!on && b.dataset.b === k);
     scope.el.classList.toggle('picking', !!on);
+    if (k === 'hammer' && on) hint('Tap a figure to remove it', { kind: 'hammer', cancel: () => { try { deps.onBooster?.('hammer'); } catch (e) { console.error(e); } } });
+    else if (scope.data.hintKind === 'hammer') hint(null);
     paintBoosters();
   }
   function offerContinue(state) {
     const scope = gameScope; if (!scope || bcount('plus') <= 0) return Promise.resolve(false);
     const sh = $(scope, '.cont-sheet'); if (!sh) return Promise.resolve(false);
-    $(scope, '.cont-text').textContent = `${failText(scope.data.level, state)} You have ${bcount('plus')} “+1 Slide” ${bcount('plus') === 1 ? 'booster' : 'boosters'}. Trade one for an extra round with ${state.moves} ${state.moves === 1 ? 'slide' : 'slides'}?`;
+    const miss = missingList(state);
+    $(scope, '.cont-text').innerHTML = miss.length ? `Still missing <b>${esc(joinAnd(miss))}</b>.` : 'So close!';
+    $(scope, '.cont-have').textContent = `One more round with ${state.moves} ${state.moves === 1 ? 'slide' : 'slides'}. You have ${bcount('plus')}.`;
     sh.hidden = false; void sh.offsetWidth; sh.classList.add('on');
     later(scope, () => { try { $(scope, '[data-c=yes]').focus({ preventScroll: true }); } catch (e) {} }, 60);
     return new Promise(res => {
@@ -1202,6 +1376,14 @@ export function createUI(rootEl, deps = {}) {
 
   // ═══════════════════════════════════════════ RESULTAT ═══════════════════════════════════════════
   const recorded = new WeakSet();
+  // stjernereglene (3 korte setninger) fra motoren, hvis den har dem
+  function starRules(level) {
+    try {
+      const r = deps.engine?.starRules?.(level);
+      if (Array.isArray(r) && r.length === 3 && r.every(x => typeof x === 'string' && x)) return r;
+    } catch (e) {}
+    return null;
+  }
   function computeStars(level, state) {
     try { if (deps.engine?.starsFor) return deps.engine.starsFor(state); } catch (e) {}
     const won = !!state.won;
@@ -1226,14 +1408,15 @@ export function createUI(rootEl, deps = {}) {
     }
     const chests = openChests();
     const best = level.daily ? data.daily[level.date || today()]?.score : data.levels[level.id]?.best;
-    const newBest = level.daily ? (drec ? (drec.first || drec.newBest) : false) : (rec ? rec.newBest && score > 0 && won : false);
+    const newBest = level.daily ? (drec ? (drec.first || drec.newBest) : false) : (rec ? rec.newBest && score > 0 && won && (rec.prevBest | 0) > 0 : false);   // ikke på første gjennomføring
     const newHoods = S.unlockedHoods(data).filter(h => !prevHoods.includes(h));
     const newStage = S.townStage(data);
     const rescuedNow = (state?.stats?.removedByColor || []).reduce((a, b) => a + b, 0);
     const idx = LEVELS.findIndex(l => l.id === level.id);
     const next = !level.daily && idx >= 0 ? LEVELS[idx + 1] : null;
     const nextOpen = next && S.isLevelUnlocked(data, LEVELS, next.id);
-    const near = info.nearMiss ? (typeof info.nearMiss === 'string' ? info.nearMiss : info.nearMiss.text) : '';
+    const near = !won && !level.daily ? nearText(info.nearMiss, state) : '';
+    const rules = starRules(level);
     const title = level.daily ? 'Today’s result' : won ? (stars === 3 ? 'Perfect!' : 'Level complete!') : 'Not quite …';
     const unlocks = [];
     for (const h of newHoods) { const H = (F.HOODS || []).find(x => x.id === h); unlocks.push(`New hood: <b>${esc(H?.name || h)}</b>`); }
@@ -1248,12 +1431,13 @@ export function createUI(rootEl, deps = {}) {
         <h1 class="result-title">${title}</h1>
         <div class="result-stars">${[0, 1, 2].map(i => starSvg(false, 'big')).join('')}</div>
         <div class="result-score"><b data-r="score">0</b><span>points</span></div>
-        <p class="result-best">${newBest ? '<span class="new-best">New record!</span>' : best ? `Record: <b>${fmt(best)}</b>` : ''}</p>
+        ${won || level.daily ? `<p class="result-best">${newBest ? '<span class="new-best">New record!</span>' : best ? `Record: <b>${fmt(best)}</b>` : ''}</p>` : ''}
+        ${rules && won && !level.daily ? `<ul class="star-rules compact" aria-label="How to earn stars">${rules.map((r, i) => `<li class="${i < stars ? 'got' : ''}">${[0, 1, 2].map(j => starSvg(j <= i && i < stars, 'tiny')).join('')}<span>${esc(r)}</span></li>`).join('')}</ul>` : ''}
         <svg class="result-fig" viewBox="0 -24 300 124" aria-hidden="true"></svg>
         ${fin?.points ? `<p class="finale-line">Victory Parade: <b>${fin.count}</b> ${fin.count === 1 ? 'special' : 'specials'} gave <b>+${fmt(fin.points)}</b> points</p>` : ''}
         ${!won && !level.daily ? `<p class="result-note">${esc(failText(level, state))}</p>` : ''}
         ${!won && !level.daily && !bcount('plus') ? `<p class="result-hint">Tip: Boosters are earned – one chest for every ${S.CHEST_EVERY || 10}th star.</p>` : ''}
-        ${near ? `<p class="near">So close: ${esc(near)}</p>` : ''}
+        ${near ? `<p class="near"><b>So close!</b> ${esc(near)}</p>` : ''}
         ${rescuedNow ? `<p class="rescued">${fmt(rescuedNow)} ${rescuedNow === 1 ? 'figure' : 'figures'} rescued – off they go to town.</p>` : ''}
         ${unlocks.length ? `<ul class="unlocks">${unlocks.map(u => `<li>${u}</li>`).join('')}</ul>` : ''}
         ${level.daily ? `<pre class="share-preview" aria-label="Result to share">${esc(shareText(level, score, stars, roundPts))}</pre>` : ''}
@@ -1282,21 +1466,75 @@ export function createUI(rootEl, deps = {}) {
     if (chests.length || drec?.reward?.length) later(scope, () => snd('chest'), 2300);
     return scope;
   }
+  // det som mangler, i vanlige ord: ["2 crates", "2,950 points"]
+  function missingList(state) {
+    if (!state) return [];
+    let prog;
+    try { prog = deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { prog = localGoalProgress(state); }
+    return prog.filter(g => !g.done).map(g => shortGoal(g, Math.max(1, g.n - g.have)));
+  }
+  function shortGoal(g, n) {
+    const pl = (one, many) => (n === 1 ? one : many), N = fmt(n);
+    switch (g.type) {
+      case 'score': return `${N} ${pl('point', 'points')}`;
+      case 'rescue': return g.color == null ? `${N} ${pl('figure', 'figures')}` : `${N} ${n === 1 ? COLOR_NAME[g.color] : COLOR_PL[g.color]}`;
+      case 'chain': return `${N} ${pl('chain', 'chains')}`;
+      case 'square': return `${N} ${pl('square', 'squares')}`;
+      case 'special': return `${N} special ${pl('figure', 'figures')}`;
+      case 'wake': return `${N} ${pl('sleeper', 'sleepers')}`;
+      case 'crate': return `${N} ${pl('crate', 'crates')}`;
+      default: return `${N} ${g.type}`;
+    }
+  }
+  const joinAnd = arr => arr.length <= 1 ? (arr[0] || '') : `${arr.slice(0, -1).join(', ')} and ${arr[arr.length - 1]}`;
   function failText(level, state) {
-    if (!state) return 'Try again!';
-    const prog = (() => { try { return deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { return localGoalProgress(state); } })();
-    const miss = prog.filter(g => !g.done);
+    const miss = missingList(state);
     if (!miss.length) return 'Try again!';
-    const g = miss[0];
-    const left = g.n - g.have;
-    return g.type === 'score' ? `${fmt(left)} ${left === 1 ? 'point' : 'points'} short of the goal.` : `${goalText({ ...g, n: left }, true)} and you’re there!`;
+    // «Just … short» bare når det virkelig var nære; ellers nøkternt
+    let prog = [];
+    try { prog = deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { prog = localGoalProgress(state); }
+    const close = prog.filter(g => !g.done).every(g => g.n > 0 && (g.n - g.have) / g.n <= .3);
+    return close ? `Just ${joinAnd(miss)} short.` : `Still missing ${joinAnd(miss)}.`;
+  }
+  // «So close»: bare etter tap, og bare når glippen hjelper et mål som ikke ble nådd. Vanlige ord, med runden.
+  function nearText(near, state) {
+    if (!near || !state) return '';
+    const raw = typeof near === 'string' ? near : (near.text || '');
+    let prog;
+    try { prog = deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { prog = localGoalProgress(state); }
+    const unmet = new Set(prog.filter(g => !g.done).map(g => g.type));
+    if (!unmet.size) return '';
+    // glippen sier konkret hva den hadde gitt for målene som manglet (bare de som fortsatt mangler)
+    const gains = (near.gains || []).filter(g => prog.some(p => !p.done && p.type === g.type && (p.color ?? null) === (g.color ?? null)));
+    if (gains.length) {
+      const when = near.round ? `In round ${near.round}, a` : 'A';
+      return `${when} different slide would have added ${joinAnd(gains.map(g => shortGoal(g, g.n)))}.`;
+    }
+    if (near.gains) return '';   // ny motor: ingen glipp som hjalp et manglende mål – ingen «så nær»
+    const broad = unmet.has('score') || unmet.has('rescue');
+    let what = '', kind = near.kind || '';
+    let m;
+    if ((m = /chain ×(\d+)/.exec(raw))) { what = `a chain of ${m[1]} rows holding hands`; kind = kind || 'chain'; }
+    else if (/Acrobat/.test(raw)) { what = 'a 2×2 square'; kind = kind || 'square'; }
+    else if (/Circus/.test(raw)) { what = 'a 3×3 square'; kind = kind || 'square'; }
+    else if (/Lifter/.test(raw)) { what = '4 in a row'; kind = kind || 'special'; }
+    else if (/Conductor/.test(raw)) { what = '5 in a row'; kind = kind || 'special'; }
+    else if ((m = /combo ×(\d+)/.exec(raw))) { what = `a ×${m[1]} combo`; kind = kind || 'points'; }
+    else if ((m = /(\d+)×\d+ square/.exec(raw))) { what = `a ${m[1]}×${m[1]} square`; kind = kind || 'square'; }
+    else { what = 'more matches'; kind = kind || 'points'; }
+    const ok = broad || unmet.has(kind) || (kind === 'square' && (unmet.has('special') || unmet.has('square'))) || (kind === 'special' && unmet.has('special'));
+    if (!ok) return '';
+    const pts = unmet.has('score') && near.delta > 0 ? ` (+${fmt(near.delta)} points)` : '';
+    const when = near.round ? `In round ${near.round}, a` : 'A';
+    return `${when} different slide would have made ${what}${pts}.`;
   }
 
   // Poeng teller opp; stjernene fylles én og én når tellingen passerer grensene (med lyd).
   function runResultAnim(scope, { level, score, stars, won, color }) {
     const el = $(scope, '[data-r=score]'), starEls = $$(scope, '.result-stars .star'), figEl = $(scope, '.result-fig');
     const rm = reduced();
-    const th = (level.stars || [0, 0, 0]).map((s, i) => (i < stars ? Math.min(s, score) : Infinity));
+    const th = level.stars ? level.stars.map((s, i) => (i < stars ? Math.min(s, score) : Infinity))
+      : [0, 1, 2].map(i => (i < stars ? score * (i + 1) / (stars + .4) : Infinity));   // stjerner fra runder: fordel dem over tellingen
     const dur = rm ? 0 : clamp(700 + score * .25, 900, 2000);
     const T0 = performance.now() + (rm ? 0 : 420);
     // «Ny rekord!» spretter inn når tellingen er ferdig – ikke før poengene er vist
@@ -1468,11 +1706,13 @@ export function createUI(rootEl, deps = {}) {
     const prevAt = stage ? S.TOWN_STEPS[stage - 1].at : 0;
     const prog = next ? clamp((total - prevAt) / (next.at - prevAt), 0, 1) : 1;
     const people = data.people || [];
-    const scope = mount('town', `${topbar('Town', 'home', `<span class="pill"><span class="dot-fig"></span><b>${fmt(total)}</b></span>`)}
+    const signs = [];
+    const scope = mount('town', `${topbar('Town', 'home', `<span class="pill"><span class="dot-fig"></span><b>${fmt(total)}</b>&nbsp;rescued</span>`)}
       <div class="town-wrap">
         <svg class="town" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="The town with ${fmt(total)} rescued figures">
-          ${townScene(stage)}
+          ${townScene(stage, signs)}
           <g class="walkers"></g>
+          <g class="town-signs">${signs.join('')}</g>
         </svg>
         ${total ? '' : '<p class="town-empty">Rescue figures in the levels and they’ll move in here!</p>'}
       </div>
@@ -1487,12 +1727,19 @@ export function createUI(rootEl, deps = {}) {
     return scope;
   }
 
-  function townScene(stage) {
+  // signs: skilt for steder som ikke er bygd ennå (tegnes over figurene, så ingen går oppå teksten)
+  function townScene(stage, signs = []) {
     const has = id => S.TOWN_STEPS.findIndex(s => s.id === id) < stage;
-    const ghost = (id, x, y, w, h) => {
-      const s = S.TOWN_STEPS.find(q => q.id === id);
-      return `<g class="ghost"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/><g transform="translate(${x + w / 2 - 11},${y + h / 2 - 22})" class="ghost-lock">${ICON.lock.replace('viewBox="0 0 24 24"', 'width="22" height="22" viewBox="0 0 24 24"')}</g>
-        <text x="${x + w / 2}" y="${y + h / 2 + 18}" text-anchor="middle">${esc(s.name)} · ${fmt(s.at)}</text></g>`;
+    // ikke bygd: en lys silhuett av bygget + et lite «Coming soon»-skilt
+    const ghost = (id, sil, sx, sy) => {
+      const s = S.TOWN_STEPS.find(q => q.id === id) || { name: id, at: 0 };
+      const name = esc(s.name), w = Math.max(110, (s.name.length + fmt(s.at).length + 3) * 9.4 + 26);
+      signs.push(`<g class="tsign" transform="translate(${sx},${sy})">
+        <path d="M0,0V30" stroke="#6b4226" stroke-width="4" stroke-linecap="round"/>
+        <rect x="${f1(-w / 2)}" y="-46" width="${f1(w)}" height="50" rx="9" fill="#fff6e4" stroke="#a86c3c" stroke-width="2.5"/>
+        <text y="-27" text-anchor="middle" class="tsign-s">Coming soon</text>
+        <text y="-7" text-anchor="middle" class="tsign-n">${name} · ${fmt(s.at)}</text></g>`);
+      return `<g class="ghost-sil" aria-hidden="true">${sil}</g>`;
     };
     let s = `<defs>
       <linearGradient id="tsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky1"/><stop offset="1" class="sky2"/></linearGradient>
@@ -1509,12 +1756,12 @@ export function createUI(rootEl, deps = {}) {
     <rect y="${GROUND}" width="${TW}" height="${TH - GROUND}" fill="url(#tgrass)"/>
     <path class="road" d="M0,${GROUND + 70} C160,${GROUND + 56} 420,${GROUND + 92} ${TW},${GROUND + 72} V${GROUND + 128} C420,${GROUND + 150} 180,${GROUND + 112} 0,${GROUND + 126}Z"/>`;
     // bakerste rekke (bunn på GROUND)
-    s += has('houses') ? houses(14, GROUND) : ghost('houses', 18, GROUND - 120, 170, 112);
-    s += has('circus') ? circusTent(442, GROUND) : ghost('circus', 450, GROUND - 150, 176, 142);
-    s += has('square') ? festplass(205, GROUND) : ghost('square', 210, GROUND - 104, 220, 96);
+    s += has('houses') ? houses(14, GROUND) : ghost('houses', houses(14, GROUND), 100, GROUND - 40);
+    s += has('circus') ? circusTent(442, GROUND) : ghost('circus', circusTent(442, GROUND), 534, GROUND - 74);
+    s += has('square') ? festplass(205, GROUND) : ghost('square', festplass(205, GROUND), 315, GROUND - 40);
     // fremre rekke (står på gresset, foran bakken)
-    s += has('fountain') ? fountain(118, GROUND + 52) : ghost('fountain', 56, GROUND + 6, 120, 52);
-    s += has('carousel') ? carousel(520, GROUND + 52) : ghost('carousel', 462, GROUND + 6, 120, 52);
+    s += has('fountain') ? fountain(118, GROUND + 52) : ghost('fountain', fountain(118, GROUND + 52), 118, GROUND + 30);
+    s += has('carousel') ? carousel(520, GROUND + 52) : ghost('carousel', carousel(520, GROUND + 52), 520, GROUND + 30);
     return s;
   }
   function houses(x, y) {
@@ -1584,7 +1831,9 @@ export function createUI(rootEl, deps = {}) {
     }
     const hoods = S.unlockedHoods(data);
     const Y0 = GROUND + 62, Y1 = TH - 12;                    // fotlinje-område (foran fontene/karusell – ingen går på vannet)
-    const scaleAt = y => .44 + (y - Y0) / (Y1 - Y0) * .24;
+    // på mobil er byen liten: figurene tegnes litt større så de syns
+    const svgW = gEl.ownerSVGElement?.getBoundingClientRect().width || TW, big = svgW < 520 ? 1.3 : svgW < 700 ? 1.15 : 1;
+    const scaleAt = y => (.44 + (y - Y0) / (Y1 - Y0) * .24) * big;
     let rs = 7;
     const rnd = () => { rs = (rs * 1103515245 + 12345) & 0x7fffffff; return rs / 0x7fffffff; };
     const walkers = colors.slice(0, n).map((color, i) => {
@@ -1715,7 +1964,7 @@ export function createUI(rootEl, deps = {}) {
           aria-pressed="${data.hood === h.id}" aria-label="${esc(h.name)}${un ? '' : `, unlocks at ${h.unlockStars} stars`}">
           <svg viewBox="0 -24 100 124" aria-hidden="true">${F.fig(i % 6, { face: 'happy' }, 9 + i, { hood: h.id })}</svg>
           <span class="hood-name">${esc(h.name)}</span>
-          <span class="hood-state">${un ? (data.hood === h.id ? 'Selected' : 'Select') : `${ICON.lock}${h.unlockStars}`}</span></button></li>`;
+          <span class="hood-state">${un ? (data.hood === h.id ? 'Selected' : 'Select') : `${ICON.lock}${starSvg(true, 'tiny')}${h.unlockStars}`}</span></button></li>`;
       }).join('')}</ul>`, opts);
     wireBack(scope, 'home');
     const nameEl = $(scope, '.wardrobe-name');
@@ -1771,7 +2020,7 @@ export function createUI(rootEl, deps = {}) {
     reload() { data = S.load(); return data; },
     get data() { return data; },
     get current() { return cur?.name || null; },
-    boosterCount, spendBooster, setBoosterActive, offerContinue, showSkip, rescueFly,
+    boosterCount, spendBooster, setBoosterActive, offerContinue, showSkip, rescueFly, hint,
     destroy() {
       if (cur) for (const f of cur.cleanups.splice(0)) try { f(); } catch (e) {}
       anims.clear(); if (raf) cancelAnimationFrame(raf); raf = 0;
