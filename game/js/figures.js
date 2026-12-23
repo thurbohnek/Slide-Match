@@ -155,10 +155,6 @@ function limb(J,E,L,side,isLeg,straight,bend=1.6){
   return `M${P(J)}Q${f1(mx+px*h*bend)},${f1(my+py*h*bend)} ${P(E)}`;
 }
 
-// armen som holder i ankelen over: en myk bue utenom hodet (buen vokser fram når armen strekkes, så overgangen er jevn)
-function gripArm(S,H,side){const k=clamp01((dist(S,H)-24)/34),q=(t,x,y)=>P([S[0]+(H[0]-S[0])*t+side*x*k,S[1]+(H[1]-S[1])*t+y*k]);return `M${P([S[0]-side*3*k,S[1]])}C${q(.33,19,13)} ${q(.67,23,-6)} ${P(H)}`}
-// fingrene lukket rundt ankelen (over håndballen)
-const grasp=(H,s)=>{const k=CH.hd,q=(x,y)=>P([H[0]+s*x*k,H[1]+y*k]);return `<path d="M${q(-4,-1.2)}L${q(-.8,-.6)}M${q(-3.6,1.6)}L${q(-.6,1.9)}" fill="none" stroke="#2a1208" stroke-opacity=".38" stroke-width="${f1(.9*k)}" stroke-linecap="round"/>`};
 export const mirror=svg=>`<g transform="translate(100,0) scale(-1,1)">${svg}</g>`;
 
 // ───────────────────────── hetter ─────────────────────────
@@ -744,9 +740,9 @@ function drawFront0(ci,o={},seed=0,look={},kind){
   const LH=o.LH||[37,74+by],RH=o.RH||[63,74+by],LF=o.LF||[43,95],RF=o.RF||[57,95];
   const hy=29+by,fy=31.5+by;
   const shoe=(q,s)=>R3?at3('rig.shoe'+(D.gold?'g':'')+'.0',q[0]+s*1.5-50,q[1]-95,CH.ft,CH.ft,50,98)+(D.r==='skates'?skate(q,s,false):''):`<ellipse cx="${f1(q[0]+s*1.5)}" cy="${f1(q[1])}" rx="6.8" ry="4.2" fill="${D.gold?SHOE_GOLD.fill:'#f4f0e8'}"${D.gold?` stroke="${SHOE_GOLD.dk}" stroke-width=".9"`:''}/><path d="M${f1(q[0]+s*1.5-6.6)},${f1(q[1]+1.6)}h13.2" stroke="${D.gold?'#fffaf0':'#2a1d2e'}" stroke-width="2" stroke-linecap="round"/>${sm?'':`<ellipse cx="${f1(q[0]+s*1.5-s*2.2)}" cy="${f1(q[1]-1.6)}" rx="2.2" ry="1" fill="#fff" opacity=".9"/>`}`+(D.r==='skates'?skate(q,s,false):'');
-  // beinet som holdes: et langt, tydelig buksebein på skrå ut fra hofta, og den samme skoen snudd utover (tåa bort fra kroppen)
-  const held=s=>o.kick===(s<0?'L':'R'),out=(q,s)=>held(s)?clamp01((q[1]-95)/14):Math.abs(q[0]-50)>25&&q[1]>95?clamp01(Math.abs(q[0]-50-s*7)/20):0;
-  const legK=(J,F,s)=>{const k=out(F,s);return k<.05?leg3(ci,J,F):tube3(`M${P([J[0]+s*3*k,J[1]])}L${P([F[0]-s*(held(s)?1:2)*k,F[1]-6])}`,CH.lw-(CH===CH0?0:1),ramp(colOf(ci),1,.2),1)};
+  // foten naboen i raden holder i peker utover; det frie beinet i et loddrett grep sparkes ut til siden
+  const out=(q,s)=>o.kick&&Math.abs(q[0]-50)>13&&q[1]<90?1:Math.abs(q[0]-50)>25&&q[1]>95?clamp01(Math.abs(q[0]-50-s*7)/20):0;
+  const legK=(J,F,s)=>{const k=out(F,s);return k<.05?leg3(ci,J,F):tube3(`M${P([J[0]+s*3*k,J[1]])}L${P([F[0]-s*2*k,F[1]-6])}`,CH.lw-(CH===CH0?0:1),ramp(colOf(ci),1,.2),1)};
   const kick=(q,s)=>{const k=out(q,s);return k<.05?shoe(q,s):`<g transform="rotate(${f1(-s*14*k)} ${P(q)})">${shoe(q,s)}</g>`};
   const aw=o.armW||(kind==='bearer'?2.6:0);
   const hand=(H,side)=>{
@@ -759,13 +755,13 @@ function drawFront0(ci,o={},seed=0,look={},kind){
     if(R3)return at3('rig.hand.'+sk,H[0]-50,H[1]-50,CH.hd);
     return `<circle cx="${f1(H[0])}" cy="${f1(H[1])}" r="${f1(4.8+aw*.3)}" fill="${skin}"/>`};
   const gripS=o.grip==='R'?1:o.grip==='L'?-1:0;
-  const arm=(S,H,side,show)=>{if(!show)return '';const d=side===gripS?gripArm(S,H,side):limb(S,H,31,side,0,o.straight,1.6*(o.elb??1));
-    if(R3)return tube3(sleeve(d),CH.aw+aw-(side===gripS?2:0),ramp(colOf(ci)))+hand(H,side)+(side===gripS||Math.abs(H[0]-50)>66?grasp(H,side):'');
+  const arm=(S,H,side,show)=>{if(!show)return '';const d=limb(S,H,31,side,0,o.straight||side===gripS,1.6*(o.elb??1));
+    if(R3)return tube3(sleeve(d),CH.aw+aw,ramp(colOf(ci)))+hand(H,side);
     return `<path d="${d}" fill="none" stroke="${dk}" stroke-width="${f1(12.5+aw)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="${f1(9+aw)}" stroke-linecap="round" stroke-linejoin="round"/>`+
-      (kind==='bearer'?`<path d="${d}" fill="none" stroke="${lt}" stroke-width="2" stroke-linecap="round" opacity=".55" stroke-dasharray="0 9 7 99"/>`:'')+hand(H,side)+(side===gripS||Math.abs(H[0]-50)>66?grasp(H,side):'')};
+      (kind==='bearer'?`<path d="${d}" fill="none" stroke="${lt}" stroke-width="2" stroke-linecap="round" opacity=".55" stroke-dasharray="0 9 7 99"/>`:'')+hand(H,side)};
   // fr: armen tegnes foran hodet (hånd mot ansiktet); back: armen bak kroppen (hender på ryggen)
   const fr=o.fr||'',bk=o.back||'';
-  const up=(H,side)=>side!==gripS&&(fr==='B'||fr===(side<0?'L':'R')||(CH===CH0?H[1]<36:H[1]<49&&dist(H,[hx,hy+4])<17*CH.hs+1));   // stort hode: hender ved kinnene foran hetta; løftede armer går bak, så ører og hode synes
+  const up=(H,side)=>side===gripS||fr==='B'||fr===(side<0?'L':'R')||(CH===CH0?H[1]<36:H[1]<49&&dist(H,[hx,hy+4])<17*CH.hs+1);   // stort hode: hender ved kinnene foran hetta; løftede armer går bak, så ører og hode synes
   const behind=side=>bk==='B'||bk===(side<0?'L':'R');
   // lommen (magelomma) tegnes over hendene når de er i lomma; klokke på håndleddet
   const pouch=o.pouch?`<rect x="39.6" y="${f1(59.6+by)}" width="20.8" height="10.4" rx="5" fill="${col}"/><rect x="39.6" y="${f1(59.6+by)}" width="20.8" height="10.4" rx="5" fill="${dk}" opacity=".45"/><path d="M41.4,${f1(61+by)}q8.6,-2 17.2,0" stroke="${dk}" stroke-width="1.2" fill="none" opacity=".7"/>`:'';
@@ -1624,7 +1620,7 @@ function personality(ci,o,t,seed){
 
 // opts.static (brettet): ingen tidsavhengighet – ingen blunk/tomgang/vugging her; brettets livs-system legger det
 //   på selv. o.sway=1 markerer en figur som balanserer på ett bein (brettet vugger den), o.free=1 en figur med ledige hender.
-const GRIP=[74.5,89],KICK=[74,111];   // ankelen og skotuppen til beinet som holdes (høyre side, i ruta til den som sparker)
+const HX=37,HOLD=[52,99],GRIPY=2,FREE=[69,87];   // foten som holdes, hånda under den, og det frie beinet (speilvendt når naboen under griper med venstre)
 export function poses(g,t,A,extra,opts){
   const still=!!(opts&&opts.static);
   const R=g.length,C=g[0].length,at=(r,c)=>r>=0&&c>=0&&r<R&&c<C?g[r][c]:null;
@@ -1635,7 +1631,7 @@ export function poses(g,t,A,extra,opts){
   const M=(r,c)=>r>=0&&c>=0&&r<R&&c<C&&matched.has(r*C+c)&&!obst(r,c);
   const hf=new Set();for(const j of joints)if(j.h&&!obst(j.r,j.c)&&!obst(j.r,j.c-1)){hf.add(`${j.r},${j.c-1},R`);hf.add(`${j.r},${j.c},L`)}
   // Loddrett grep (pass 10): den nederste strekker armen opp ved siden av hodet og holder om ankelen til den over, som sparker beinet ut til
-  // samme side. S = siden ('R'/'L') en figur griper opp på, regnet nedenfra og opp: foten den gir nedover må ikke være den naboen i raden holder i.
+  // siden. S = siden ('R'/'L') en figur griper opp på, regnet nedenfra og opp: foten den gir nedover må ikke være den naboen i raden holder i.
   // Paraply og ballong opptar høyre hånd: da gripes det med venstre, og naboen i raden får en fot i stedet.
   const vj=new Set();for(const j of joints)if(!j.h&&M(j.r,j.c)&&M(j.r-1,j.c))vj.add(j.r*C+j.c);   // loddrett kjedeledd: samme grep, også mellom to farger
   const lock=(r,c)=>{const x=tl(r,c);return !!(x&&(x.umbrella||x.home))},S=g.map(()=>[]);
@@ -1654,8 +1650,10 @@ export function poses(g,t,A,extra,opts){
     const dL=at(r,c-1)!=null&&at(r,c-1)!==v,dR=at(r,c+1)!=null&&at(r,c+1)!==v;
     if(a.L){const low=a.L[1]==='F'||AL[r][c-1].a.R[1]==='F';o[a.L]=a.L[1]==='F'?[15,100]:low?[-28,86]:[BL+3,52];if(low&&a.L[1]==='H')o.over=1}
     if(a.R){const low=a.R[1]==='F'||AL[r][c+1].a.L[1]==='F';o[a.R]=a.R[1]==='F'?[85,100]:low?[128,86]:[BR-3,52];if(low&&a.R[1]==='H')o.over=1}   // over: holderen tegnes over naboens fot
-    if(a.U){const q=a.U==='RH';o.grip=q?'R':'L';o[a.U]=q?[GRIP[0],GRIP[1]-100]:[100-GRIP[0],GRIP[1]-100];o.hx=tile&&tile.umbrella?q?46:54:q?40:60}
-    if(a.D&&!o[a.D]){const q=a.D==='RF';o.kick=q?'R':'L';o[a.D]=q?[KICK[0],KICK[1]]:[100-KICK[0],KICK[1]];const f=q?'LF':'RF';if(!o[f])o[f]=[q?44:56,95];o.by=-4}
+    // som i den gamle versjonen: rett arm opp, hånda på foten til den over; han står på den foten og sparker det andre beinet ut til siden
+    if(a.U){const q=a.U==='RH';o.grip=q?'R':'L';o[a.U]=[q?HOLD[0]:100-HOLD[0],GRIPY];o.hx=q?HX:100-HX}
+    if(a.D){const q=S[r+1][c]==='R',st=q?'LF':'RF',fr=q?'RF':'LF',one=o[st]||o[fr],hold=[q?HOLD[0]:100-HOLD[0],HOLD[1]];
+      o.kick=q?'R':'L';if(one)o[a.D]=hold;else{o[st]=hold;o[fr]=[q?FREE[0]:100-FREE[0],FREE[1]]}}
     // high five i skjøten mellom to treff
     if(hf.has(`${r},${c},L`)&&!o.LH){o.LH=[BL+4,14];o.hf=1}
     if(hf.has(`${r},${c},R`)&&!o.RH){o.RH=[BR-4,14];o.hf=1}
@@ -1666,7 +1664,6 @@ export function poses(g,t,A,extra,opts){
     else{if(dL&&!o.LH)o.LH=[36,66];if(dR&&!o.RH)o.RH=[64,66]}
     o.lx=n.R||o.hf&&o.RH?1.6:n.L?-1.6:dL&&!dR?1.4:dR&&!dL?-1.4:0;
     if(o.hx==null)o.hx=50+(dL&&!dR?2:dR&&!dL?-2:0);
-    if(o.kick){const h=o.kick+'H',q=o[h];if(!q||q[0]>30&&q[0]<70&&q[1]>60)o[h]=[o.kick==='R'?67:33,61]}   // ledig hånd opp i siden, så beinet synes
     // føtter
     const free=['LF','RF'].filter(f=>!o[f]);
     if(free.length===1){const sf=free[0];o[sf]=[50,96];if(still)o.sway=1;else o.rot=[Math.sin(t*2.3+h%7)*3.2,50,96]}

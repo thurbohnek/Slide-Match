@@ -38,3 +38,6 @@ The watcher reports 16 to 24 empty frames ("cover 0.00") in the second level of 
 
 ## After the one-canvas painter (ink.js)
 Checked again in game/: vertical and horizontal grips, drag, cheer and leaving. The new painter had dropped `sp.over` (a hand holding a neighbour's foot was drawn behind it); put back in the ink.put call in board.js. The hotfix is not affected.
+
+## Changed again (owner's wish): as in v11
+The curved arm to the raised ankle read as a grip on the knee. Now the lower figure reaches straight up and holds the FOOT the upper one stands on; the upper one kicks the other leg out to the side. The free hand stays still in the cheer.

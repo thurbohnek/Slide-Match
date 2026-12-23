@@ -593,7 +593,7 @@ export function create(K) {
         if (cheer && inMatch && !tile.stubborn) {
           for (const kk of ['LH', 'RH']) { const p = o[kk]; if (o.grip === kk[0] || (p && (p[0] <= 8 || p[0] >= 92) && p[1] > 70)) continue;   // grepet om ankelen holder
             if (p && (p[0] <= 8 || p[0] >= 92)) o[kk] = [p[0], 14]; else if (!p || p[1] > 40) o[kk] = kk === 'LH' ? [30, 12] : [70, 12]; }
-          o.face = 'open'; o.by = (o.by || 0) - 3 - hop; if (o.kick !== 'L') o.LF = [43, 95 - hop]; if (o.kick !== 'R') o.RF = [57, 95 - hop]; o.thumb = null; o.wink = 0;
+          o.face = 'open'; o.by = (o.by || 0) - 3 - hop; if (!o.kick) { o.LF = [43, 95 - hop]; o.RF = [57, 95 - hop]; } o.thumb = null; o.wink = 0;
         }
         if (after) {
           const keep = sc.keep && sc.keep[0] === r && sc.keep[1] === c;
@@ -749,7 +749,7 @@ export function create(K) {
           if (t > .85) { o.face = 'open'; o.lx = 1.6; }
           if (dy < -4) { o.LH = [30, 14]; o.RH = [70, 14]; o.shadow = false; }
         }
-        if (cheer && inMatch) { if (o.grip !== 'L') o.LH = [30, 12]; if (o.grip !== 'R') o.RH = [70, 12]; o.face = 'open'; o.by = (o.by || 0) - 3 - hop; if (o.kick !== 'L') o.LF = [43, 95 - hop]; if (o.kick !== 'R') o.RF = [57, 95 - hop]; o.thumb = null; }
+        if (cheer && inMatch) { if (!o.grip) { o.LH = [30, 12]; o.RH = [70, 12]; } o.face = 'open'; o.by = (o.by || 0) - 3 - hop; if (!o.kick) { o.LF = [43, 95 - hop]; o.RF = [57, 95 - hop]; } o.thumb = null; }
         if (after && inMatch) {
           const e = easeOut(outK);
           dy = -e * 34; op = 1 - easeIn(seg(outK, .25, 1)); sc2 = 1 - .25 * e;
@@ -820,7 +820,7 @@ export function create(K) {
         let o = { ...(P[0][c] || {}) }, dy = 0, op = 1, sc2 = 1;
         if (wave2 && t < 4.6) { const k = easeOut(seg(t, 4.2 + c * .06, 4.6 + c * .06)); dy = -(1 - k) * 120; op = Math.min(1, k * 3); o.face = 'open'; }
         if (!wave2 && !arrived) o.lx = 1.7;
-        if (cheer) { o.face = 'open'; if (o.grip !== 'L') o.LH = [30, 12]; if (o.grip !== 'R') o.RH = [70, 12]; o.by = (o.by || 0) - 3 - hop; o.thumb = null; }
+        if (cheer) { o.face = 'open'; if (!o.grip) { o.LH = [30, 12]; o.RH = [70, 12]; } o.by = (o.by || 0) - 3 - hop; o.thumb = null; }
         if (t >= outA) { const e = easeOut(outK); dy = -e * 34; op = 1 - easeIn(seg(outK, .25, 1)); sc2 = 1 - .25 * e; o.face = 'open'; o.LH = [30, 12]; o.RH = [70, 12]; o.shadow = false; if (op <= .01) continue; }
         const body = isW && t < 2.18 ? F.tileSvg(tile, { ...o, ang: turnAng(-90, 0, seg(t, 2.0, 2.18)) }, tt, { look: look() }) : F.tileSvg(tile, o, tt, { look: look() });
         front += `<g transform="translate(${c * 100},${f1(dy)})${sc2 !== 1 ? ` translate(50 96) scale(${f1(sc2 * 100) / 100}) translate(-50 -96)` : ''}" opacity="${f1(op * 100) / 100}">${body}</g>`;

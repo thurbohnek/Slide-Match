@@ -2616,7 +2616,7 @@ export function createBoard(rootEl, opts = {}) {
       const tgt = (p, def) => (p && (p[0] <= 8 || p[0] >= 92) && p[1] > 70 ? p : p && (p[0] <= 8 || p[0] >= 92) ? [p[0], 14] : def);
       const up = smooth(local / 100);
       s.over = o.over || 0;
-      const LT = o.grip === 'L' ? L0 : tgt(o.LH, [o.grip ? 18 : 30, 12]), RT = o.grip === 'R' ? R0 : tgt(o.RH, [o.grip ? 82 : 70, 12]);
+      const LT = o.grip === 'L' ? L0 : tgt(o.LH, o.grip ? L0 : [30, 12]), RT = o.grip === 'R' ? R0 : tgt(o.RH, o.grip ? R0 : [70, 12]);
       o.LH = lerpP(L0, LT, up); o.RH = lerpP(R0, RT, up); o.straight = up > .6;
       // to hopp: 95–280 og 280–445 ms
       let h = 0, crouch = 0;
