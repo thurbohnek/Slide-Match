@@ -1,21 +1,19 @@
-MIT License
+Copyright (c) 2026 thurbohnek. All rights reserved.
 
-Copyright (c) 2026 thurbohnek
+"Slide & Match" (the game, its source code, graphics, levels, texts, sounds and
+name) belongs to the copyright holder named above.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+You may view the source code in this repository, and you may play the game
+where the copyright holder has published it.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Without prior written permission from the copyright holder you may not copy,
+modify, publish, distribute, sell, sublicense or otherwise use this work or any
+part of it, or make works based on it. Rights that GitHub's Terms of Service
+give other GitHub users (viewing and forking within GitHub), and rights that
+follow from mandatory law, are not affected.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. THE COPYRIGHT
+HOLDER IS NOT LIABLE FOR ANY CLAIM OR DAMAGE ARISING FROM IT OR ITS USE.
+
+Third-party material is not covered by this notice: the font Baloo 2 is used
+under the SIL Open Font License 1.1, see licenses/Baloo2-OFL.txt.
