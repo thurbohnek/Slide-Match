@@ -29,6 +29,8 @@ Final code, level 9, 390x740 dpr 2, 4 runs each, alternating, median. Headless C
 - **Not reached: total CPU in idle** is 18–30 % above v11, and 12 % above in unslowed row drags. It is in the compositor and the software GPU process. The SVG version was also above v11 there (2130 against 1570 in an earlier run; the new code gave 1980 in that run). On a phone this could mean more battery use; not measured.
 - An earlier run of nearly the same code (5 runs) gave larger gains (chain 68 → 36 ms, rows 21 → 14 at 4x). The table shows the later, weaker run because it is the final code.
 
+- **All speed numbers above are from before a later fix by PLAY.** New figures walking in, and the wrap copy in a drag, were left to the worker while still empty, so they were invisible for 1-26 frames. My tests did not count blank frames and missed it. Empty layers are now painted at once on the page (`show()` in `tilecanvas.js`); PLAY reports 0 blank frames after. This moves some work back to the main thread in chains and drags; the comparison with v11 must be measured again (PLAY does chains at 4x).
+
 ## Same picture
 `pix.cjs`: 592 drawings (6 hoods, 6 colours, kinds, obstacles, rare looks, outfits, side, turn, small, colour-blind), eyes open and closed, SVG against canvas, dpr 2: mean difference 0.26 of 255 (worst drawing 0.56); pixels off by more than 24: median 0.08 %, worst 0.37 %. Single edge pixels differ by up to 180. The worker path gives the same figures. dpr 1 and 3 were compared before the last edits, with similar or smaller differences. At dpr 2.625 only an earlier version was compared (mean 0.29).
 

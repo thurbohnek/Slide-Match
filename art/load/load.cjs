@@ -1,0 +1,18 @@
+// first visit on a slow network. node load.cjs port kbps rtt cpu tag   (server srv.mjs does bandwidth, latency, gzip)
+const {chromium}=require('playwright'),http=require('http');const [,,port,kbps,rtt,cpu,tag]=process.argv;const U='http://localhost:'+port;const get=u=>new Promise(r=>http.get(U+u,s=>{let d='';s.on('data',x=>d+=x);s.on('end',()=>r(d))}));
+(async()=>{await get(`/__ctl?kbps=${kbps}&rtt=${rtt}&rules=[]`);const b=await chromium.launch(),c=await b.newContext({viewport:{width:390,height:740},deviceScaleFactor:3,isMobile:true,hasTouch:true}),p=await c.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+if(+cpu){const cd=await c.newCDPSession(p);await cd.send('Emulation.setCPUThrottlingRate',{rate:+cpu})}
+await c.addInitScript(()=>{window.__cls=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())__cls.push([Math.round(e.startTime),+e.value.toFixed(3),(e.sources||[]).map(s=>s.node?.className?.baseVal??s.node?.className??s.node?.nodeName).slice(0,3).join('/')])}).observe({type:'layout-shift',buffered:true})}catch(e){}});
+const sum=async()=>{const l=JSON.parse(await get('/__log')).filter(e=>e.t1);const im=l.filter(e=>/webp/.test(e.u));return {req:l.length,kB:Math.round(l.reduce((a,e)=>a+e.n,0)/1e3),img:im.length,imgkB:Math.round(im.reduce((a,e)=>a+e.n,0)/1e3),list:l}};
+const t0=Date.now(),T=()=>((Date.now()-t0)/1000).toFixed(1);let k=0,stop=0;const shots=(async()=>{while(!stop){const n=T();try{await p.screenshot({path:`${__dirname}/s/${tag}-${String(k++).padStart(2,'0')}-${n}.jpg`,type:'jpeg',quality:50,scale:'css'})}catch(e){}await p.waitForTimeout(+process.env.EV||900)}})();
+await p.goto(U+'/',{waitUntil:'commit'});await p.waitForFunction(()=>window.__skyv&&document.querySelector('.screen button'),null,{timeout:120000});const h=T(),s=await sum();console.log(tag,`home usable ${h} s, ${s.req} requests ${s.kB} kB, pictures ${s.img} = ${s.imgkB} kB`);console.log('   ',s.list.filter(e=>/webp/.test(e.u)).map(e=>e.u.split('/').pop()).join(' '));
+await p.waitForTimeout(700);
+// press Play like a new player
+const act=await p.evaluate(()=>[...document.querySelectorAll('.screen:not(.is-leaving) button')].map(b=>(b.dataset.act||'')+':'+b.textContent.trim().slice(0,18)).slice(0,8).join(' | '));console.log('    ',act);
+await p.evaluate(()=>{const b=document.querySelector('.screen:not(.is-leaving) [data-act=play]')||document.querySelector('.screen:not(.is-leaving) .btn.go');b.click()});const pl=T();
+await p.waitForTimeout(400);await p.evaluate(()=>{if(!__skyv.session){const b=document.querySelector('.screen:not(.is-leaving) [data-act=start]')||document.querySelector('.screen-intro .btn.go')||document.querySelector('.screen:not(.is-leaving) .btn.go');b&&b.click()}});
+await p.waitForFunction(()=>__skyv.session&&!__skyv.session.board.busy&&document.querySelector('.sb-board'),null,{timeout:60000});const l1=T(),s1=await sum();console.log(`     Play pressed ${pl} s, level 1 playable ${l1} s: ${s1.req} requests ${s1.kB} kB, pictures ${s1.img} = ${s1.imgkB} kB`);
+await p.waitForFunction(()=>document.querySelector('.sb-3df')&&__skyv.session.board.debugPerf(),null,{timeout:60000}).catch(()=>{});console.log('     board in 3D',T());
+await p.waitForTimeout(6000);stop=1;await shots;const s2=await sum();console.log('     later:',s2.list.slice(s1.req).map(e=>e.u.split('/').pop()+'@'+((e.t1-t0)/1000).toFixed(1)).join(' '));console.log('     layout shifts',JSON.stringify(await p.evaluate(()=>__cls)),errs.slice(0,3));
+if(process.env.WF)for(const e of s2.list)console.log('      ',((e.t0-t0)/1000).toFixed(2),((e.t1-t0)/1000).toFixed(2),e.n,e.u);
+await b.close();await get('/__ctl?kbps=0&rtt=0')})().catch(e=>{console.error(e);process.exit(1)})

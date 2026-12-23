@@ -1,0 +1,24 @@
+const L=require('./lib.cjs');const {ok}=L,fs=require('fs');const mode=process.argv[2];
+(async()=>{const ls=JSON.parse(fs.readFileSync('save-'+(mode==='small'?'early':'tour32')+'.json'));const t=await L.open({ls,touch:true,dark:mode==='dark',reduced:mode==='rm'||mode==='small',dpr:2});const p=t.p;
+await p.evaluate(()=>{window.__di=0;const o=CanvasRenderingContext2D.prototype.drawImage;CanvasRenderingContext2D.prototype.drawImage=function(...a){if(this.canvas.isConnected||this.canvas.width>300)window.__di++;return o.apply(this,a)};window.__lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())__lt.push(Math.round(e.duration))}).observe({entryTypes:['longtask']})});
+await p.evaluate(()=>__skyv.ui.town());await p.waitForTimeout(2600);if(await p.$('.gz-sheet.on')){await p.click('.gz-close');await p.waitForTimeout(500)}
+await p.evaluate(()=>{__di=0;__lt.length=0;document.querySelector('.screen:not(.is-leaving) [data-act=photo]').click()});const rdy=()=>p.waitForFunction(()=>document.querySelector('.photo-sheet.ready'),null,{timeout:60000});await rdy();
+const N=await p.evaluate(()=>__skyv.ui.data.totalRescued),dr=await p.evaluate(()=>+document.querySelector('.photo-cv').dataset.drawn);console.log(mode,'rescued',N,'drawn',dr,'drawImage calls',await p.evaluate(()=>__di),'long',await p.evaluate(()=>__lt.join()));ok('drawn == rescued',N===dr);await p.waitForTimeout(500);await t.shot('p-'+mode+'-0');
+const Z=()=>p.evaluate(()=>{const s=document.querySelector('.photo-sheet');return{out:!s.querySelector('[data-z=out]').disabled,in:!s.querySelector('[data-z=in]').disabled,scroll:s.querySelector('.photo-card').scrollTop,vv:visualViewport.scale,open:s.classList.contains('on')}});
+const cdp=await t.c.newCDPSession(p);const bx=await p.evaluate(()=>{const r=document.querySelector('.photo-cv').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2,r.width,r.height]});
+const T=(type,pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([x,y],i)=>({x,y,id:i}))});
+const pinch=async(d0,d1,cx=bx[0],cy=bx[1])=>{await T('touchStart',[[cx-d0,cy]]);await T('touchStart',[[cx-d0,cy],[cx+d0,cy]]);for(let i=1;i<=12;i++){const d=d0+(d1-d0)*i/12;await T('touchMove',[[cx-d,cy],[cx+d,cy]]);await p.waitForTimeout(16)}await T('touchEnd',[[cx-d1,cy]]);await T('touchEnd',[]);await p.waitForTimeout(700)};
+console.log('before',await Z());await pinch(25,130);let z=await Z();ok('pinch out zooms the picture, not the page',z.out&&z.vv===1&&z.open,z);await t.shot('p-'+mode+'-1pinch');
+await pinch(25,130);await t.shot('p-'+mode+'-2pinch');
+// pan with one finger
+await T('touchStart',[[bx[0]+60,bx[1]]]);for(let i=1;i<=10;i++){await T('touchMove',[[bx[0]+60-i*12,bx[1]+i*3]]);await p.waitForTimeout(16)}await T('touchEnd',[]);await p.waitForTimeout(600);await t.shot('p-'+mode+'-3pan');console.log('pan',await Z());
+await pinch(130,15);await pinch(130,15);await pinch(130,15);z=await Z();ok('pinch in goes back out',!z.out,z);
+// drag on unzoomed photo scrolls the sheet?
+await T('touchStart',[[bx[0],bx[1]+60]]);for(let i=1;i<=10;i++){await T('touchMove',[[bx[0],bx[1]+60-i*14]]);await p.waitForTimeout(16)}await T('touchEnd',[]);await p.waitForTimeout(500);console.log('swipe unzoomed',await Z());await p.evaluate(()=>{document.querySelector('.photo-card').scrollTop=0});
+if(await p.$eval('[data-act=photo-find]',e=>!e.hidden)){await p.tap('[data-act=photo-find]');await p.waitForTimeout(1800);await t.shot('p-'+mode+'-4find');console.log('find',await p.evaluate(()=>{const e=document.querySelector('.m8-tag');return[e.hidden,e.innerText]}))}
+for(let k=0;k<3;k++){await p.evaluate(()=>{const c=document.querySelector('.photo-card');c.scrollTop=0});await p.tap('[data-act=photo-again]');await p.waitForTimeout(150);await rdy();await p.waitForTimeout(300);const d=await p.evaluate(()=>+document.querySelector('.photo-cv').dataset.drawn);ok('again '+k,d===N,d);await t.shot('p-'+mode+'-5again'+k)}
+// rotate, also mid-show
+await p.setViewportSize({width:740,height:390});await p.waitForTimeout(600);await rdy();await p.waitForTimeout(400);await t.shot('p-'+mode+'-6land');ok('after rotate all drawn',await p.evaluate(()=>+document.querySelector('.photo-cv').dataset.drawn)===N);
+await p.evaluate(()=>document.querySelector('[data-act=photo-again]').click());await p.waitForTimeout(700);await p.setViewportSize({width:390,height:740});await p.waitForTimeout(900);await rdy();await p.waitForTimeout(500);await t.shot('p-'+mode+'-7rot');ok('rotate during show',await p.evaluate(()=>+document.querySelector('.photo-cv').dataset.drawn)===N);
+await p.waitForTimeout(2500);console.log('thumbs',await p.evaluate(()=>[...document.querySelectorAll('.m8-wall [data-mark]')].map(b=>b.dataset.mark+':'+b.querySelector('canvas').dataset.drawn).join()));
+console.log('long',await p.evaluate(()=>__lt.join()),'ERR',t.errs);await t.b.close()})().catch(e=>{console.error(e.message.slice(0,500));process.exit(1)})

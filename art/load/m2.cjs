@@ -1,0 +1,9 @@
+// detail: which images are held. node m2.cjs new|before screens
+const M=require('./ml.cjs'),L=M.E;const U={v11:'http://localhost:8823/',before:'http://localhost:8821/',new:'http://localhost:8822/'};
+(async()=>{const v=process.argv[2]||'before',t=await L.open({ls:M.save('all48'),url:U[v],dpr:3}),p=t.p;const S=(process.argv[3]||'home,30').split(',');
+for(const s of S){if(+s){await L.start(p,+s);await p.waitForTimeout(2500);for(const x of [1,2,-2])await L.drag(p,{axis:'row',idx:3,steps:x});await L.fastRound(p);await L.idle(p)}else await p.evaluate(s=>__skyv.ui[s](),s);await p.waitForTimeout(+process.argv[4]||8000);
+const q=M.procs(),d=(await M.dump(t.b))[q.pid];const e=Object.entries(d);const cc=e.filter(([k])=>/^cc\/image/.test(k)).sort((a,b)=>b[1]-a[1]);const grp={};for(const [k,x] of e){const g=k.replace(/0x[0-9a-f]+|\d+/g,'#');grp[g]=(grp[g]||0)+x;}
+console.log('==',s,'pss',M.procs().pss);console.log(Object.entries(grp).filter(x=>x[1]>1.5&&!/partition|blink_gc|blink_obj|malloc\/|v8\//.test(x[0])).sort((a,b)=>b[1]-a[1]).filter(x=>/^cc\/image_memory\/cache_[^\/]*$|^canvas$|^malloc$|^shared_memory$/.test(x[0])).map(([k,x])=>k+' '+x.toFixed(1)).join(', '));
+const sz={};for(const [k,x] of cc)if(/image_[-\dx]+/.test(k.split('/').pop())){const c=k.split('/')[2].slice(-6),z=c+' '+x.toFixed(1);sz[z]=(sz[z]||0)+x}console.log('by cache+size:',Object.entries(sz).sort((a,b)=>b[1]-a[1]).slice(0,36).map(([k,x])=>k+(x>+k.split(' ')[1]*1.3?' =>'+x.toFixed(0):'')).join(' | '));if(0)console.log('images held:',cc.filter(x=>/image_\d+$|image_[0-9a-fx]+$/.test(x[0])).length,cc.slice(0,28).map(([k,x])=>k.split('/').slice(-2).join('/')+' '+x.toFixed(1)).join(' | '));
+console.log(await p.evaluate(async()=>{const x=performance.getEntriesByType('resource').filter(r=>/img\//.test(r.name)).map(r=>r.name.split('/').pop());return [...new Set(x)].join(' ')}))}
+await t.b.close()})().catch(e=>{console.error(e);process.exit(1)})

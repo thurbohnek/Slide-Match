@@ -151,17 +151,24 @@ export function parse(str) {
   }
   return stack.length === 1 && !/\S/.test(str.slice(at)) ? root : null;
 }
+// the pictures a list is made of, and whether one has been cut out already (then its sheet is not needed)
+const cutKey = (q, r) => q.a + '|' + r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3];
+export const pictures = l => flat(l.ops).filter(o => o.q);
+export const cutReady = o => cuts.has(cutKey(o.q, o.r));
 const flat = ops => ops.flatMap(o => o.sub ? flat(o.sub) : [o]);
 function invert(m) { const d = m[0] * m[3] - m[1] * m[2]; if (!d) return null; return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d]; }
 
 // ── sprites: the crop is cut out of the atlas once; a cut keeps the drawing sharp-edged and cheap (own mip levels, no big atlas) ──
 // halved copies are made for small sizes, the way the browser's own scaling does it (the mip level just above, then bilinear): same picture, half the work
-const cuts = new Map(); let cutPx = 0;
+const cuts = new Map(); let cutPx = 0; const CUT_MAX = 4e6;      // pixels kept (16 MB)
 function newCut(w, h, img, x, y, sw, sh) {
-  const c = mk(w, h); c.getContext('2d').drawImage(img, x, y, sw, sh, 0, 0, w, h); cutPx += w * h; return c;
+  const c = mk(w, h); c.getContext('2d').drawImage(img, x, y, sw, sh, 0, 0, w, h); cutPx += w * h;
+  while (cutPx > CUT_MAX && cuts.size > 40) { const [k0, o] = cuts.entries().next().value; cuts.delete(k0); for (const q of o) cutPx -= q.width * q.height; }      // the ones first made
+  return c;
 }
 function cut(q, r, s) {
-  const key = q.a + '|' + r[0] + '|' + r[1] + '|' + r[2] + '|' + r[3]; let c = cuts.get(key);
+  const key = cutKey(q, r); let c = cuts.get(key);
+  if (!c) { const im = R.source(q); if (q.sh && im === q.sh.keep) { const f = im.naturalWidth / q.W, t = mk(Math.max(1, Math.round(r[2] * f)), Math.max(1, Math.round(r[3] * f))); t.getContext('2d').drawImage(im, r[0] * f, r[1] * f, r[2] * f, r[3] * f, 0, 0, t.width, t.height); return t; } }      // the small copy: for now, not kept
   if (!c) cuts.set(key, c = [newCut(Math.ceil(r[2]), Math.ceil(r[3]), R.source(q), r[0], r[1], r[2], r[3])]);
   let n = s < 1 ? Math.min(5, Math.floor(-Math.log2(s))) : 0;
   for (let i = c.length; i <= n; i++) { const p = c[i - 1]; if (p.width < 4 || p.height < 4) { n = i - 1; break; } c[i] = newCut(p.width >> 1, p.height >> 1, p, 0, 0, p.width, p.height); }
@@ -185,7 +192,7 @@ function draw(ctx, ops, k, ox, oy, shut, depth) {
 export function paint(ctx, list, k, ox, oy, shut) { ctx.imageSmoothingQuality = 'low'; draw(ctx, list.ops, k, ox, oy, shut, 0); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; }
 
 
-export function releasePaint() { paths.clear(); elems.clear(); cuts.clear(); cutPx = 0; temps.length = 0; }
+export function releasePaint() { paths.clear(); elems.clear(); cuts.clear(); cutPx = 0; temps.length = 0; pads.clear(); }
 export const paintMemory = () => ({ cuts: cutPx * 4, nCuts: cuts.size, paths: paths.size });
 
 // ── finished drawings: display lists and small bitmaps, for one user (page or worker). The oldest go when the budget is full ──

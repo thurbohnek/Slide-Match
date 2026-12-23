@@ -36,7 +36,9 @@ export function sceneLayer(root) {
     return node;
   };
   const div = (cls, html, sty = '') => { const d = document.createElement('div'); d.className = cls; d.style.cssText = sty; d.innerHTML = html; return d; };
-  const pic = (d, src, onbad) => { const i = d.querySelector('img'); i.onload = () => i.classList.add('on'); i.onerror = onbad; i.src = src; if (i.complete && i.naturalWidth) i.classList.add('on'); };
+  // the same picture object is kept (not its unpacked form): otherwise every visit makes the browser unpack a copy of its own
+  const held = new Map(), hold = u => { if (!held.has(u)) { const i = new Image(); i.src = u; held.set(u, i); } };
+  const pic = (d, src, onbad) => { hold(src); const i = d.querySelector('img'); i.onload = () => i.classList.add('on'); i.onerror = onbad; i.src = src; if (i.complete && i.naturalWidth) i.classList.add('on'); };
   function clouds() {
     if (!hasSpr('logo.c1')) return '';
     return [['c1', 1], ['c2', 2], ['c1', 3], ['c2', 4], ['c1', 5]].map(([n, i]) => `<span class="sh-cloud k${i}">${sprSvg('logo.' + n)}</span>`).join('');

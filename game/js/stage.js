@@ -2,6 +2,7 @@
 // Everything that stands still is painted once on two canvases: the floor (plates, door lanes, chalk, snow, garden blocks)
 // and the rim around it. No filters, no work while a line is dragged. Without the packs board.js draws its old SVG version.
 import { hasSpr, sprRaw, loadPack } from './sprites.js';
+
 export const isDark = () => { const t = document.documentElement.dataset.theme; return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme:dark)').matches); };
 export const stageOn = () => hasSpr('stage.l0');
 export const objOn = () => hasSpr('stageo.pond0') && hasSpr('stageo.snow10');
@@ -9,26 +10,35 @@ export const objOn = () => hasSpr('stageo.pond0') && hasSpr('stageo.snow10');
 const RIMPACK = {};
 for (const [p, l] of Object.entries({ stagef: 'bunting diamonds scallops stitches knit crate bricks lights', stageg: 'chalk cobbles frost waves leaves ridge daisies' })) for (const n of l.split(' ')) RIMPACK[n] = p;
 export const RIMS = ['stagef', 'stageg'];
+export const rimPack = name => RIMPACK[name];
 export function rimOn(name) { const p = RIMPACK[name]; if (!p) return false; if (hasSpr(`${p}.${name}.t`)) return true; loadPack(p); return false; }
 export function loadStage() { return loadPack('stageo'); }
-// fetched early (after the figures have had a head start), so the first board does not change its look while you watch
-if (typeof window !== 'undefined') setTimeout(loadStage, 700);
+// fetched by the home screen (ui.js, loadLevelPacks), so the first board does not change its look while you watch
 export function onTheme(fn) {
   const mq = matchMedia('(prefers-color-scheme:dark)'), mo = new MutationObserver(fn);
   mq.addEventListener?.('change', fn); mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   return () => { mq.removeEventListener?.('change', fn); mo.disconnect(); };
 }
+// pieces cut out of the big sheets, the last ones used (a repaint after each round must not unpack a whole sheet again)
+const pieces = new Map(); let piecePx = 0;
+function cutOf(q) {
+  let c = pieces.get(q.k); if (c) { pieces.delete(q.k); pieces.set(q.k, c); return c; }
+  const r = q.r; c = document.createElement('canvas'); c.width = r[2]; c.height = r[3]; c.getContext('2d').drawImage(q.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+  pieces.set(q.k, c); piecePx += r[2] * r[3];
+  for (const [k, o] of pieces) { if (piecePx < 2e6 || pieces.size < 8) break; pieces.delete(k); piecePx -= o.width * o.height; }
+  return c;
+}
 // a sprite in its own units: origin (ox,oy) in canvas pixels, kx/ky pixels per unit
 function put(g, name, ox, oy, kx, ky = kx) {
   const q = sprRaw(name) || sprRaw(name.replace(/\d$/, '0')); if (!q) return; const r = q.r;   // a missing variant: the first one
-  g.drawImage(q.img, r[0], r[1], r[2], r[3], ox + r[4] * kx, oy + r[5] * ky, r[6] * kx, r[7] * ky);
+  g.drawImage(cutOf(q), 0, 0, r[2], r[3], ox + r[4] * kx, oy + r[5] * ky, r[6] * kx, r[7] * ky);
 }
 // the part x0..x1, y0..y1 (sprite units) of a sprite -> the rectangle dx,dy,dw,dh (pixels)
 function part(g, name, x0, y0, x1, y1, dx, dy, dw, dh) {
   const q = sprRaw(name); if (!q) return; const r = q.r, kx = dw / (x1 - x0), ky = dh / (y1 - y0), ux = r[2] / r[6], uy = r[3] / r[7];
   const a = Math.max(x0, r[4]), b = Math.min(x1, r[4] + r[6]), c = Math.max(y0, r[5]), d = Math.min(y1, r[5] + r[7]);
   if (b <= a || d <= c) return;
-  g.drawImage(q.img, r[0] + (a - r[4]) * ux, r[1] + (c - r[5]) * uy, (b - a) * ux, (d - c) * uy, dx + (a - x0) * kx, dy + (c - y0) * ky, (b - a) * kx, (d - c) * ky);
+  g.drawImage(cutOf(q), (a - r[4]) * ux, (c - r[5]) * uy, (b - a) * ux, (d - c) * uy, dx + (a - x0) * kx, dy + (c - y0) * ky, (b - a) * kx, (d - c) * ky);
 }
 const urls = {};
 // one sprite as a CSS image (data: URL, made once), for backgrounds that repeat
@@ -54,7 +64,7 @@ export function show(host, cv, wait = 350) {
     img.decode().then(() => {
       if (n !== st.n || !cv.isConnected) { URL.revokeObjectURL(url); return; }
       host.insertBefore(img, cv); if (st.img) st.img.remove(); if (st.url) URL.revokeObjectURL(st.url); st.img = img; st.url = url;
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (n === st.n) cv.remove(); }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (n === st.n) { cv.remove(); cv.width = cv.height = 1; } }));      // its memory goes back; size() sets it up again
     }).catch(() => URL.revokeObjectURL(url));
   }); } catch (e) { /* the canvas stays */ } }, wait);
 }

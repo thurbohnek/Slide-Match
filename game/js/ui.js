@@ -74,7 +74,10 @@ import * as T3 from './town3d.js';
 import { flatten, flatFor, bakeStr, nightArt, nightVersion } from './townflat.js';   // pass9 TOWN: the rendered town
 import { createPhoto, drawThumb, photoAspect, VARIANTS } from './photo.js';   // pass8 C2: town photo
 import * as SC from './scenes.js';   // pass9: rendered scenery (home, places, lettering, map)
-import { sprInline, spr, hasSpr, needPack, packMisses, packVersion } from './sprites.js';   // pass9: rendered parts inside SVG-as-image
+import { warmLevel, loadLevelPacks } from './board.js';
+import { compile, paint } from './tilecanvas.js';
+import { pictures, cutReady } from './tilepaint.js';
+import { openSprites, cutsDone, sprInline, spr, hasSpr, needPack, packMisses, packVersion } from './sprites.js';   // pass9: rendered parts inside SVG-as-image
 
 // ─────────────────────────────────────────── hjelpere ───────────────────────────────────────────
 const NBSP = ' ';
@@ -352,7 +355,8 @@ const aOrAn = w => (/^[aeiou]/i.test(String(w)) ? `an ${w}` : `a ${w}`);
 export function createUI(rootEl, deps = {}) {
   const F = deps.figures, S = deps.store, A = deps.audio || {}, LV = deps.levels || {};
   const LEVELS = LV.LEVELS || [], CHAPTERS = LV.CHAPTERS || [];
-  loadIcons('icons').then(() => setTimeout(() => loadIcons('icons2'), 1200));   // pass9: souvenirs can wait; both have drawn fallbacks
+  needPack('look');                                                             // pass9 LOOK: the pointing glove (10 KB)
+  setTimeout(() => loadIcons('icons2'), 9000);   // pass9: souvenirs can wait (drawn fallback); the main sheet: main.js, after the figures
   if (!F || !S) throw new Error('createUI: deps.figures and deps.store are required');
   const today = () => (deps.today ? deps.today() : S.todayStr ? S.todayStr() : new Date().toISOString().slice(0, 10));
   const snd = (name, ...a) => { try { A[name]?.(...a); } catch (e) {} };
@@ -1123,10 +1127,13 @@ export function createUI(rootEl, deps = {}) {
     try { scene.home($(scope, '.hero'), () => rootEl.classList.remove('sc-home-on')); } catch (e) { console.error(e); }
     if (!SC.logo3d()) SC.loadLogo().then(ok => { if (!ok || cur !== scope) return;
       const l = $(scope, '.logo-svg'), g = $(scope, '.hero-rail'); if (l) l.outerHTML = SC.logo3d(); if (g) g.innerHTML = SC.stage3d(); });
-    later(scope, () => { SC.loadScenes(); if (nextL) SC.warmScene(sceneOf(nextL)); }, 1800);
+    // the next board first (floor, rim, sparks), so that it does not change its look while somebody plays; then the rest, one after the other (LOAD)
+    later(scope, () => { loadLevelPacks(nextL).then(() => { if (nextL) SC.warmScene(sceneOf(nextL)); return SC.loadScenes(); }).then(() => { needPack('wear'); }); }, 300);
     // pass9 TOWN: the town's pictures are fetched while the home screen rests, so that the town opens at once (not when the player saves data)
     if (!navigator.connection?.saveData) later(scope, () => { const go = () => { if (cur === scope) { T3.townMode(eveNow()); T3.loadTown().then(ok => { if (ok) prebakeTown(scope); }).catch(() => {}); } }; if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go(); }, 5000);
     heroAnim(scope, $(scope, '.hero-actors'));
+    // the turns and steps the figures will show here, cut out beforehand while nothing happens (LOAD)
+    if (F.figReady(look().hood)) later(scope, async () => { try { for (let k = 1; k < 8; k++) for (let c = 0; c < 5; c++) { if (cur !== scope) return; figTurnTo(c, { face: 'happy' }, [3, 8, 14, 21, 27][c], null, c <= 2 ? 90 : -90, 0, k / 8); if (c === 4) { await cutsDone(); await new Promise(r => setTimeout(r, 60)); } } } catch (e) { console.warn(e); } }, 400);
     if (chests.length) { snd('chest'); later(scope, () => { const ch = [...scope.el.querySelectorAll('.chip-boost-sum,.chip-boost')].find(e => e.offsetWidth > 0); chestToast(chests, 3800, { bottom: true, flyTo: ch?.classList.contains('chip-boost-sum') ? ch : null }); }, 500); }
     return scope;
   }
@@ -1513,6 +1520,7 @@ export function createUI(rootEl, deps = {}) {
     return `<svg class="rw-fig rw-pair" viewBox="-6 -16 212 118" aria-hidden="true">${t(a, (i * 2 + 1) % 6, 3)}<g transform="translate(100,0)">${t(b, (i * 2 + 3) % 6, 5)}</g></svg>`; };
   const markNewThingsSeen = level => { if (!data.seenIntro) return; if (levelHasPostman(level)) data.seenIntro['new:postman'] = true; if (levelHasPip(level)) data.seenIntro['new:pip'] = true; };
   function intro(level, opts = {}) {
+    warmLevel(level, look().hood);
     const ch = level.tour ? null : CHAPTERS.find(c => c.id === level.chapter);
     const rec = level.tour ? data.tour?.stops?.[level.tour] : data.levels[level.id];
     const sc = demoScene(level);
@@ -1848,8 +1856,8 @@ export function createUI(rootEl, deps = {}) {
     const T0 = performance.now();
     let last = 0, lastLabel = '';
     const hand = (x, y, press) => `<g transform="translate(${f1(x)},${f1(y)}) scale(${f1((1 - press * .1) * 100) / 100})">
-      <path d="M-6,-2 V-34 a7,7 0 0 1 14,0 V-12 l14,3 a8,8 0 0 1 6,9 l-3,22 a12,12 0 0 1 -12,10 h-14 a12,12 0 0 1 -10,-6 l-12,-20 a6,6 0 0 1 9,-8 z"
-        fill="#fff" stroke="#2a1d2e" stroke-width="4" stroke-linejoin="round"/>
+      ${hasSpr('look.hand') ? spr('look.hand', { x: -22, y: -49 }) : `<path d="M-6,-2 V-34 a7,7 0 0 1 14,0 V-12 l14,3 a8,8 0 0 1 6,9 l-3,22 a12,12 0 0 1 -12,10 h-14 a12,12 0 0 1 -10,-6 l-12,-20 a6,6 0 0 1 9,-8 z"
+        fill="#fff" stroke="#2a1d2e" stroke-width="4" stroke-linejoin="round"/>`}
       ${press > .2 ? `<circle cx="1" cy="-38" r="${f1(10 + 8 * press)}" fill="none" stroke="#fff" stroke-width="3" opacity="${f1(.6 * press)}"/>` : ''}</g>`;
     anim(now => {
       if (now - last < 28) return; last = now;
@@ -2207,6 +2215,7 @@ export function createUI(rootEl, deps = {}) {
     $(scope, '.cm-txt').textContent = String(text);
     el.dataset.mood = mood;
     el.hidden = false;
+    el.classList.remove('two'); el.classList.toggle('two', $(scope, '.cm-txt').offsetHeight > 26);      // pass9 LOOK: two lines leave no room for the name
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     d.cmOn = { t: now, mood };
     // pass 8 (charm 4): byens seks har hver sin stemme
@@ -2554,7 +2563,7 @@ export function createUI(rootEl, deps = {}) {
     el.style.top = `${Math.round(up >= 8 ? up : Math.min(innerHeight - h - 8, y + cell * .75))}px`;
     requestAnimationFrame(() => el.classList.add('on'));
     let offBack = null;
-    const off = () => { d.infoOff = null; clearTimeout(timer); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', off, true); offBack?.(); el.classList.remove('on'); setTimeout(() => el.remove(), 180); };
+    const off = e => { if (e?.key === 'Escape') e.preventDefault(); /* Esc closes only the card, not also opens the menu */ d.infoOff = null; clearTimeout(timer); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', off, true); offBack?.(); el.classList.remove('on'); setTimeout(() => el.remove(), 180); };
     const timer = setTimeout(off, 5000);
     document.addEventListener('pointerdown', off, true); document.addEventListener('keydown', off, true);
     scope.cleanups.push(() => { if (d.infoOff === off) off(); });
@@ -2613,14 +2622,14 @@ export function createUI(rootEl, deps = {}) {
     }
     m = /^(.+? left) – (.+)$/.exec(text);
     if (m && /hop/.test(m[2])) return `<span class="hp-hop" aria-hidden="true">⤴</span><span><b>${esc(m[1])}</b> – ${esc(m[2])}</span>`;
-    return esc(text);
+    return (t => { const m = /^(🎂|🍀|🎲) (.+)$/su.exec(t); return m ? `<span class="hp-ic"><svg data-ic="${{ '🎂': 'party', '🍀': 'clover', '🎲': 'twist' }[m[1]]}" viewBox="0 0 24 24" aria-hidden="true"><text x="1" y="19" font-size="18">${m[1]}</text></svg></span><span>${esc(m[2])}</span>` : esc(t); })(text);     // pass9 LOOK: rendered icon instead of an emoji (emoji stays as fallback)
   }
   // Banneret står i båndet over brettet når det er plass (da viker kommentatoren), ellers over toppen av brettet.
   function placeHint(scope, el) {
     const fr = $(scope, '.frame'), gb = $(scope, '.goalbar'), dk = $(scope, '.dock');
     let at = '';
     el.classList.remove('above', 'below', 'tight', 'at-dock', 'side', 'over');
-    el.style.top = el.style.left = el.style.maxWidth = '';
+    el.style.top = el.style.left = el.style.maxWidth = ''; el.onclick = null;
     if (fr && gb && dk) {
       const F = fr.getBoundingClientRect(), G = gb.getBoundingClientRect(), D = dk.getBoundingClientRect();
       const side = D.left >= F.right - 4;
@@ -2641,7 +2650,7 @@ export function createUI(rootEl, deps = {}) {
       if (!at) { el.classList.add('tight'); at = fit(); }
       if (!at) {
         const ctr = $(scope, '.controls')?.getBoundingClientRect(), h = el.offsetHeight;
-        if (ctr && ctr.top - F.bottom >= h * .6 && !/\bboosters?\b/i.test(scope.data.hintText || '')) { /* forklaringen av hjelpemidlene dekker dem ikke */ el.classList.add('at-dock'); el.style.top = `${Math.round(Math.max(F.height + 4, ctr.top - F.top - h - 6))}px`; at = ''; }
+        if (ctr && ctr.top - F.bottom >= h * .6 && !/\bboosters?\b/i.test(scope.data.hintText || '')) { /* forklaringen av hjelpemidlene dekker dem ikke */ el.classList.add('at-dock'); if (!scope.data.hintCancel) el.onclick = () => hint(null);   /* the boosters are hidden behind it: a tap brings them back */ el.style.top = `${Math.round(Math.max(F.height + 4, ctr.top - F.top - h - 6))}px`; at = ''; }
         else {
           // pass 6: over brettets øvre kant – men aldri inn i målraden (2-linjers bobler rørte målene)
           el.classList.add('over');
@@ -2779,7 +2788,7 @@ export function createUI(rootEl, deps = {}) {
       return put(Math.max(8, D.top + (D.height - h) / 2), 'dock');
     }
     const laneBusy = !!scope.el.querySelector('.hint.on.below');          // hint-banneret står allerede i fila
-    if (!laneBusy && D.top - F.bottom >= h + 6) return put(F.bottom + (D.top - F.bottom - h) / 2, 'below');
+    if (!laneBusy && D.top - F.bottom >= h - 8) return put(     /* pass9 LOOK: a few px over the rim beats half a row of figures */ F.bottom + (D.top - F.bottom - h) / 2, 'below');
     if (F.top - G.bottom >= h + pad * 2) return put(G.bottom + (F.top - G.bottom - h) / 2, 'above');
     // pass 6: ellers flyter kortet over brettets nedre kant (ingen fast fil som stjeler brettstørrelse); enhver berøring fjerner det
     put(Math.max(F.top + 4, Math.min(F.bottom - h * .55, D.top - h - 6)), 'over');
@@ -4197,8 +4206,10 @@ export function createUI(rootEl, deps = {}) {
       box.setAttribute('class', 'town t3 t3-warm'); box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none;overflow:hidden';
       box.innerHTML = `<g class="town-scene">${html}</g>`; document.body.appendChild(box);
       await flatten(box.firstChild, { W: L.W, H: TH, scale, key, alive: () => box.isConnected });
-      box.remove();      // and the figure sheets are unpacked, one colour at a time
-      for (let i = 0; i < 6; i++) { await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 200))); if (cur !== scope) return; const e = await bakeStr(F.fig(i, { face: 'happy' }, 5 + i, look()), 1); if (e) URL.revokeObjectURL(e.url); }
+      box.remove();
+      // drawing them once here is enough: sprites.js then cuts out the pieces they need (LOAD: the sheets themselves do not stay unpacked)
+      for (const f of [() => folkList(14).filter(f => f.name).slice(0, 6).forEach(f => folkFig(f, { face: 'happy', shadow: false })), ...inf.available.map(p => () => projMini(p)), () => whoFace('Mayor Puff')]) {
+        await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 200))); if (cur !== scope) return; try { f(); } catch (e) { console.warn(e); } await cutsDone(); }
     } catch (e) { console.error(e); } finally { box.remove(); }
   }
 
@@ -4610,7 +4621,7 @@ export function createUI(rootEl, deps = {}) {
         <article class="gz-lead">${art(h0.quote?.who || 'Mayor Puff', 0)}<div><h4>${esc(h0.head)}</h4><p>${esc(h0.sub || '')}</p>
           ${h0.quote ? `<blockquote>${whoFace(h0.quote.who)}<span>“${esc(h0.quote.text)}”<cite>– ${esc(h0.quote.who)}</cite></span></blockquote>` : ''}</div></article>
         <div class="gz-cols">${rest.map((h, i) => `<article><h4>${esc(h.head)}</h4><p>${esc(h.sub || '')}</p>${h.quote ? `<blockquote>${whoFace(h.quote.who)}<span>“${esc(h.quote.text)}”<cite>– ${esc(h.quote.who)}</cite></span></blockquote>` : ''}</article>`).join('')}</div>
-        <button class="btn go gz-close" type="button">Fold the paper</button>
+        <div class="gz-foot"><button class="btn go gz-close" type="button">Fold the paper</button></div>
       </div>`;
     sc.el.appendChild(sheet);
     const ctl = sheetCtl(sc, sheet, { initial: '.gz-close', onClose: () => { later(sc, () => sheet.remove(), 400); try { o.onClose?.(); } catch (e) {} } });
@@ -5292,6 +5303,14 @@ export function createUI(rootEl, deps = {}) {
     img.onload = () => res(img); img.onerror = () => res(null);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(w)}" height="${Math.round(h)}">${markup}</svg>`);
   }); };
+  // a figure for the photo, painted straight from its drawing (LOAD: as an SVG picture every sprite had to be packed into the text first)
+  async function figImg(str) {
+    try {
+      const l0 = compile(str); if (!l0) return svgImg(str);
+      await openSprites(pictures(l0).filter(o => !cutReady(o)).map(o => o.q), 4000); const l = compile(str); if (!l) return svgImg(str);
+      return { paint(c, x, y, w) { const W = Math.ceil(w), k = document.createElement('canvas'); k.width = W; k.height = Math.ceil(w * 1.14); paint(k.getContext('2d'), l, w / 100, 0, -14); c.drawImage(k, x, y); k.width = k.height = 0; } };
+    } catch (e) { return svgImg(str); }
+  }
   // pass8 C2: layout, drawing and zoom live in photo.js; here only who is in it, the show around it and the photo wall
   async function shoot(sh, scope, o = {}) {
     const run = (sh._run = (sh._run | 0) + 1);
@@ -5365,7 +5384,7 @@ export function createUI(rootEl, deps = {}) {
       guests.forEach((r, i) => draw.push(() => rareFig(r, i % 2 ? { shadow: false, RH: [76, 16], thumb: null } : { shadow: false }, 7 + i)));
       await packsFor([...draw, () => needPack('photo')]);
       const shade = '<ellipse cx="50" cy="96" rx="25" ry="4" fill="#4a2a3e" opacity=".16"/><ellipse cx="50" cy="96" rx="17" ry="2.6" fill="#4a2a3e" opacity=".26"/>';
-      const L = draw.map(d => svgImg(shade + d()));
+      const L = draw.map(d => figImg(shade + d()));
       sh._cast = { images: await Promise.all(L), bg: await photoTown() };
     }
     // residents and friends mixed in the front row; friends spread between the residents
@@ -5667,7 +5686,8 @@ export function createUI(rootEl, deps = {}) {
   const TP = { x0: 22, x1: 298, y: 78 };
   const tourStopX = (R, k) => TP.x0 + (TP.x1 - TP.x0) * (k - R.first) / Math.max(1, R.last - R.first);
   function tourPath(R, n) {
-    let s = `<path d="M${TP.x0 - 30},${TP.y + 2} C110,${TP.y - 6} 210,${TP.y + 6} ${TP.x1 + 30},${TP.y}" class="tj-road"/>`;
+    const rd = (dy, c) => `<path d="M${TP.x0 - 30},${TP.y + 2 + dy} C110,${TP.y - 6 + dy} 210,${TP.y + 6 + dy} ${TP.x1 + 30},${TP.y + dy}" class="tj-road ${c}"/>`;
+    let s = rd(1.5, 'sh') + rd(.9, 'lo') + rd(0, '');       // pass9 LOOK: stepping stones with an edge and a shadow
     for (let k = R.first; k <= R.last; k++) {
       const x = f1(tourStopX(R, k)), won = k <= tourBest(), cur = k === n, fest = k % 5 === 0;
       const f3 = SC.flag3d(fest ? 'fest' : won ? 'won' : cur ? 'cur' : 'open', +x, TP.y + 3, fest ? .34 : cur ? .32 : .25);

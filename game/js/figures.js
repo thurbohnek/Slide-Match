@@ -67,11 +67,15 @@ export const figReady=hood=>{const h=HIDS.has(hood)?hood:'bear';const a=needPack
 const late=new Map();let lateId=0;
 export function live(draw){const m=packMisses(),s=draw();if(packMisses()===m)return s;
   const id=++lateId;late.set(id,draw);if(late.size>1500)late.delete(late.keys().next().value);return `<g data-f3="${id}">${s}</g>`}
-if(typeof document!=='undefined')onPacks(()=>{if(!late.size)return;
-  for(const el of document.querySelectorAll('[data-f3]')){const id=+el.dataset.f3,d=late.get(id);if(!d)continue;
-    try{const m=packMisses(),s=d();el.innerHTML=s;if(packMisses()===m)el.removeAttribute('data-f3')}catch(e){console.error(e)}}
-});
-export const loadFig=hood=>loadPacks(['rig','h'+(HOODS.some(h=>h.id===hood)?hood:'bear')]).then(ok=>{setTimeout(()=>needPack('wear'),2500);return ok});   // spesialfigurenes pynt hentes i ro etterpå, så den første ikke bytter utseende
+// Litt om gangen (LOAD): høyst ~5 ms per bilde, de som synes først. Kommer enda en pakke imens, begynner runden på nytt.
+let lateRun=0;
+if(typeof document!=='undefined')onPacks(()=>{if(!late.size)return;const run=++lateRun;
+  requestAnimationFrame(()=>{if(run!==lateRun)return;const H=innerHeight,W=innerWidth,L=[...document.querySelectorAll('[data-f3]')].map(el=>{const r=el.getBoundingClientRect();return [r.bottom>0&&r.top<H&&r.right>0&&r.left<W&&r.width>0?0:1,el]}).sort((a,b)=>a[0]-b[0]);
+    let i=0;const some=()=>{if(run!==lateRun)return;const t0=performance.now();
+      while(i<L.length&&performance.now()-t0<5){const el=L[i++][1],id=+el.dataset.f3,d=late.get(id);if(!d||!el.isConnected)continue;
+        try{const m=packMisses(),s=d();el.innerHTML=s;if(packMisses()===m)el.removeAttribute('data-f3')}catch(e){console.error(e)}}
+      if(i<L.length)setTimeout(()=>requestAnimationFrame(some),0)};some()})});
+export const loadFig=hood=>loadPacks(['rig','h'+(HOODS.some(h=>h.id===hood)?hood:'bear')]).then(ok=>{return ok});   // spesialfigurenes pynt hentes i ro etterpå, så den første ikke bytter utseende
 const at3=(name,dx=0,dy=0,sx,sy,ox,oy)=>sprAt(name,dx,dy,FL<0,sx,sy,ox,oy);
 // små ruter (look.small): rundere leketøysfigur – stort hode, store øyne og votter, tykkere armer og bein. Rekkevidde og fotlinje er de samme.
 // hs hode, hy hodet ned, bx kropp i bredden, aw/lw arm- og beintykkelse, hd hender, ft sko, ek øyne, mk magemerkets y
@@ -406,7 +410,7 @@ const SHOE_GOLD={fill:'#f6c935',dk:'#b8860b'};
 function bellyMark(ci,cx,cy,dk,kx,cb,big){
   // pass 9: et lite påsydd merke i tøyet (myk skygge under, lys kant over), samme mål og symbol som før
   if(!cb){const r=big?7:4.7;return `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${f1(kx*100)/100} 1)">${LOD?'':`<circle cx=".3" cy=".6" r="${f1(r+.35)}" fill="${dk}" opacity=".45"/>`}<circle r="${r}" fill="#fffaf2"/>${big?`<g transform="scale(1.62)">${glyph(ci,0,0,dk)}</g>`:glyph(ci,0,0,dk)}</g>`}
-  return `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${f1(kx*100)/100} 1)"><circle r="9" fill="#fff" stroke="${INK}" stroke-width="1.5"/><g transform="scale(2.3)">${glyph(ci===GUARD_CI?4:ci,0,0,INK)}</g></g>`;
+  return `<g transform="translate(${f1(cx)} ${f1(cy)}) scale(${f1(kx*115)/100} 1.15)"><circle r="9" fill="#fff" stroke="${INK}" stroke-width="1.5"/><g transform="scale(2.3)">${glyph(ci===GUARD_CI?4:ci,0,0,INK)}</g></g>`;
 }
 
 // et punkt på hodets overflate: psi = grader rundt fra ansiktets midte, R = radius; a2 = figurens vinkel
@@ -1304,9 +1308,11 @@ function zzz(t,seed,x0,y0){let s='';
     const op=Math.min(1,k/.18)*(1-smooth((k-.6)/.4));
     if(op<.02)continue;
     const d=`M${f1(x-sz/2)},${f1(y-sz/2)}h${f1(sz)}l${f1(-sz)},${f1(sz)}h${f1(sz)}`;
-    s+=`<g opacity="${f1(op)}"><path d="${d}" stroke="#2a1d2e" stroke-opacity=".55" stroke-width="${f1(sz*.42+1.6)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" stroke="#eef4ff" stroke-width="${f1(sz*.42)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    s+=`<g opacity="${f1(op)}"><path d="${d}" stroke="#fff" stroke-opacity=".95" stroke-width="${f1(sz*.42+2)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" stroke="#4f63d8" stroke-width="${f1(sz*.46)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
   }
   return s}
+// colour-blind mode: the crate hides the belly, so the symbol sits on the crate
+const crateMark=ci=>bellyMark(ci,50,76,INK,1.02,true);
 // Trekasse foran figuren
 function crate(){
   if(wHas('wear.crate'))return `<ellipse cx="50" cy="97.6" rx="41" ry="3.6" fill="#0005"/>`+sprAt('wear.crate');
@@ -1405,7 +1411,7 @@ function tileWhole(tile,pose,t,opts){
     // bare hodet over kanten, hendene griper kassekanten
     const {col,skin}=pal(ci,seed);
     const hand=(x)=>`<path d="M${x-4.6},52.4a4.8,4.8 0 0 1 9.2,0" fill="${skin}"/><path d="M${x-2},49.4v2.8M${x+.6},49v3.2M${x+3},49.6v2.6" stroke="#0003" stroke-width=".8" stroke-linecap="round"/>`;
-    s+=crate()+(wHas('wear.grip.0')?w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),31,52)+w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),69,52):`<path d="M26,51.4q4,-5 10,-3.6l-.4,4Z" fill="${col}"/><path d="M74,51.4q-4,-5 -10,-3.6l.4,4Z" fill="${col}"/>`+hand(31)+hand(69));
+    s+=crate()+(look.colorblind?crateMark(ci):'')+(wHas('wear.grip.0')?w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),31,52)+w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),69,52):`<path d="M26,51.4q4,-5 10,-3.6l-.4,4Z" fill="${col}"/><path d="M74,51.4q-4,-5 -10,-3.6l.4,4Z" fill="${col}"/>`+hand(31)+hand(69));
   }
   if(!raw&&tile.sleep)s+=zzz(t,seed,70,22+(o.by||0)*.5);
   if(!raw&&tile.stubborn)s+=cloud(t,seed);
@@ -1509,7 +1515,7 @@ function tilePartsRaw0(tile,pose,opts){
   if(!raw&&tile.crate){
     const {col,skin}=pal(ci,seed);
     const hand=(x)=>`<path d="M${x-4.6},52.4a4.8,4.8 0 0 1 9.2,0" fill="${skin}"/><path d="M${x-2},49.4v2.8M${x+.6},49v3.2M${x+3},49.6v2.6" stroke="#0003" stroke-width=".8" stroke-linecap="round"/>`;
-    ov+=crate()+(wHas('wear.grip.0')?w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),31,52)+w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),69,52):`<path d="M26,51.4q4,-5 10,-3.6l-.4,4Z" fill="${col}"/><path d="M74,51.4q-4,-5 -10,-3.6l.4,4Z" fill="${col}"/>`+hand(31)+hand(69));
+    ov+=crate()+(look.colorblind?crateMark(ci):'')+(wHas('wear.grip.0')?w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),31,52)+w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),69,52):`<path d="M26,51.4q4,-5 10,-3.6l-.4,4Z" fill="${col}"/><path d="M74,51.4q-4,-5 -10,-3.6l.4,4Z" fill="${col}"/>`+hand(31)+hand(69));
   }
   if(!raw&&tile.sleep)deco.zzz=[70,22+(o.by||0)*.5];
   if(!raw&&tile.stubborn)deco.cloud=1;
@@ -1528,7 +1534,7 @@ const DRAWN={
 };
 const fxS=(vb,...parts)=>`<svg viewBox="${vb}" aria-hidden="true">${parts.join('')}</svg>`;
 export const DECO={
-  get z(){return hasSpr('fx.z')?fxS('-5 -5 10 10',spr('fx.z',{s:.44})):DRAWN.z},
+  get z(){return hasSpr('look.z')?fxS('-5 -5 10 10',spr('look.z',{s:.36})):hasSpr('fx.z')?fxS('-5 -5 10 10',spr('fx.z',{s:.44})):DRAWN.z},
   get cloud(){return hasSpr('fx.cloud')?fxS('-11 -9 22 13',spr('fx.cloud',{s:.42,y:-1.6})):DRAWN.cloud},
   get rain(){return hasSpr('fx.drop')?fxS('-11 4 22 8',spr('fx.drop',{s:.2,x:-4,y:7.6}),spr('fx.drop',{s:.17,x:1.4,y:8.4}),spr('fx.drop',{s:.2,x:6.4,y:7.2})):DRAWN.rain},
   twinkle:c=>hasSpr('fx.twk')&&/^#fff/i.test(c)?fxS('-6 -6 12 12',spr('fx.twk',{s:.42})):DRAWN.twinkle(c),

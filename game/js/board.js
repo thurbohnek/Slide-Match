@@ -28,7 +28,7 @@
 
 import { canShift, shiftPreview, applyShift, undo as engineUndo, analyze, peekIncoming } from './engine.js';
 import * as ENG from './engine.js';                       // valgfrie API-er (dragPreview) – sjekkes før bruk
-import { hasSpr, spr, sprSvg, sprRaw, onPacks } from './sprites.js';
+import { hasSpr, spr, sprSvg, sprRaw, onPacks, loadPacks } from './sprites.js';
 import { COLS, tileSvg, poses as figPoses, DECO, propSvg, umbrellaArt, rareKey } from './figures.js';
 import { createLife, IDLE_NAMES } from './life.js';
 import { createPets } from './pets.js';
@@ -241,7 +241,7 @@ ${twKeyframes()}
 /* pass 7: Pip «↔ next» (hvor han hopper ved rundeslutt), regnbuerad (lucky board), forvarsel: nesten-kjede og levering */
 .sb-pipl{position:absolute;inset:0;pointer-events:none;z-index:505;transition:opacity .2s}
 .sb-pipl.sb-hide,.sb-busy .sb-pipl{opacity:0}
-.sb-pipm{position:absolute;transform:translate(-50%,-50%);font:800 clamp(9px,calc(100cqw / var(--sb-n) * .2),13px)/1 system-ui,sans-serif;color:#fff;background:repeating-linear-gradient(-45deg,#ff8a2b 0 4px,#2b2340 4px 8px);
+.sb-pipm{position:absolute;transform:translate(-50%,-50%);font:800 clamp(10px,calc(100cqw / var(--sb-n) * .2),13px)/1 "Baloo 2",system-ui,sans-serif;color:#fff;background:linear-gradient(#43355f,#2b2340);
   padding:.18em .42em .22em;border-radius:99px;box-shadow:0 0 0 1.5px #fffaf0,0 2px 0 #0006;white-space:nowrap;text-shadow:0 1px 0 #000a;animation:sb-pipb 1.6s ease-in-out infinite}
 .sb-rest .sb-pipm{animation:none}
 @keyframes sb-pipb{50%{transform:translate(-50%,-50%) scale(1.1)}}
@@ -473,6 +473,10 @@ function frameUri(name) {
   if (!FRAME_ART[name]) return '';
   return FRAME_URI[name] || (FRAME_URI[name] = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><g fill="#fff" opacity=".24">${[0, 90, 180, 270].map(a => `<g transform="rotate(${a} 60 60)">${FRAME_ART[name]}</g>`).join('')}</g></svg>`)}")`);
 }
+// a level is about to open (intro, start): the sheets it draws from are unpacked beside the page's own thread
+export const warmLevel = (level, hood) => { try { TC.warm(['rig', 'h' + (hood || 'bear'), 'wear', 'fx', 'stageo', STG.rimPack(frameName(level))]); } catch (e) { console.warn(e); } };
+// what a level's board needs, in the order it matters -> Promise (never fails)
+export const loadLevelPacks = level => loadPacks(['stageo', level && STG.rimPack(frameName(level))].filter(Boolean)).then(() => loadPacks(['fx'])).catch(() => false);
 function frameName(level) {
   if (!level) return '';
   if (level.tour) return FRAME_TOUR[Math.floor((Math.max(1, level.tour | 0) - 1) / 10) % 6];
@@ -1416,7 +1420,7 @@ export function createBoard(rootEl, opts = {}) {
     let h = '';
     for (const p of list) {
       if (!p.to) continue;
-      const x = (p.c + p.to[1]) / 2 + .5, y = (p.r + p.to[0]) / 2 + .5, vert = p.to[1] === p.c;
+      const x = (p.c + p.to[1]) / 2 + .5, vert = p.to[1] === p.c, y = (p.r + p.to[0]) / 2 + (vert ? .5 : .87);      // sideways: at their feet, not over their faces
       h += `<div class="sb-pipm" style="left:${(x / N * 100).toFixed(3)}%;top:${(y / N * 100).toFixed(3)}%">${vert ? '↕' : '↔'} next</div>`;
     }
     pipL.innerHTML = h;
@@ -2174,7 +2178,7 @@ export function createBoard(rootEl, opts = {}) {
     drag = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, r, c, cs, axis: null, dead: false, steps: 0, raw: 0, off: 0, dir: 0, lastMove: 0, near: true, clasp: null };
     boardEl.classList.add('sb-dragging');
     e.preventDefault();
-    clearTimeout(holdT); holdT = typeof onInspect === 'function' ? setTimeout(holdFire, HOLD_MS, drag) : 0;
+    clearTimeout(holdT); holdT = typeof onInspect === 'function' ? setTimeout(holdFire, HOLD_MS, drag, performance.now()) : 0;
   }
   // langt trykk uten å dra (pass 8): onInspect(tile, r, c, {x, y}) – draget avsluttes uten skyv. Blir det et drag (6 px),
   // slippes fingeren eller skjer noe annet, skjer ingenting.
@@ -2185,8 +2189,10 @@ export function createBoard(rootEl, opts = {}) {
     try { onInspect(t, r, c, pos); } catch (e) { console.warn(e); }
     return true;
   }
-  function holdFire(d) {
+  function holdFire(d, t0) {
     holdT = 0;
+    // the page stood still (slow phone): finger moves may still be waiting in line – let them in first, or a drag is lost
+    if (d && d === drag && !d.axis && performance.now() - t0 > HOLD_MS + 60) { holdT = setTimeout(holdFire, 90, d, performance.now() - HOLD_MS + 90); return; }
     if (!d || d !== drag || d.axis || d.dead || d.snap || busy || picking || destroyed || !inputOn) return;
     if (!(view[d.r] && view[d.r][d.c])) return;
     drag = null; boardEl.classList.remove('sb-dragging'); clearDr(); hl.style.opacity = 0;
@@ -2523,7 +2529,8 @@ export function createBoard(rootEl, opts = {}) {
   }
   function onUp(e) {
     if (!drag || (e && e.pointerId !== drag.pid)) return;
-    const d = drag;
+    if (e && e.type === 'pointerup' && !drag.dead && !drag.snap) onMove(e);      // a quick flick on a busy page: lifted before the last moves were seen
+    const d = drag; if (!d) return;
     clearTimeout(holdT); holdT = 0;
     (boardEl.classList.remove('sb-dragging'), clearDr());
     if (d.snap) return;
@@ -4186,7 +4193,7 @@ export function createBoard(rootEl, opts = {}) {
     if (handEl && handEl.classList.contains('sb-fixed') === fixed) return handEl;
     if (handEl) handEl.remove();
     handEl = document.createElement('div'); handEl.className = 'sb-hand' + (fixed ? ' sb-fixed' : '');
-    handEl.innerHTML = HAND_SVG + '<i></i>';
+    handEl.innerHTML = (hasSpr('look.hand') ? `<svg viewBox="0 0 64 84" aria-hidden="true">${spr('look.hand')}</svg>` : HAND_SVG) + '<i></i>';   // pass9 LOOK: the rendered glove
     (fixed ? document.body : wrap).appendChild(handEl);
     handEl._r = handEl.lastChild; handEl._tf = ''; handEl._op = null;
     return handEl;

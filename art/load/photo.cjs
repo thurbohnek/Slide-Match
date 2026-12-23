@@ -1,0 +1,15 @@
+// town photo: opening time, long tasks, zoom frames, memory, and a picture. node photo.cjs url tag [throttle]
+const M=require('./ml.cjs'),L=M.E;(async()=>{const ls=M.save('all48');const t=await L.open({ls,url:process.argv[2],dpr:3,settle:300}),p=t.p,cd=await t.c.newCDPSession(p);
+await p.evaluate(()=>{const d=__skyv.ui.data;const k=11746/Math.max(1,d.totalRescued);d.people=(d.people||[]).map(x=>Math.round(x*k));d.totalRescued=11746;window.__lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())__lt.push([Math.round(e.startTime),Math.round(e.duration)])}).observe({entryTypes:['longtask']})});
+if(+process.argv[4])await cd.send('Emulation.setCPUThrottlingRate',{rate:+process.argv[4]});
+if(!process.env.COLD)await p.waitForTimeout(9000);await p.evaluate(()=>__skyv.ui.town());await p.waitForTimeout(process.env.COLD?500:3000);
+let peak=0;const iv=setInterval(()=>{peak=Math.max(peak,M.procs().pss)},300);
+const r=await p.evaluate(async()=>{__lt.length=0;const b=[...document.querySelectorAll('.screen:not(.is-leaving) button')].find(b=>/photo/i.test((b.dataset.act||'')+b.textContent));const t0=performance.now();b.click();let seen=0;while(performance.now()-t0<90000){await new Promise(r=>setTimeout(r,30));const cv=document.querySelector('.photo-cv');const g=document.querySelector('.photo-sub')?.textContent;if(!seen&&cv&&cv.width>10&&cv.style.width){seen=performance.now()-t0}if(cv?.dataset.drawn)return {firstCanvas:Math.round(seen),ready:Math.round(performance.now()-t0),drawn:cv.dataset.drawn,rescued:cv.dataset.rescued,size:cv.width+'x'+cv.height,long:__lt.filter(x=>x[1]>100).map(x=>x[1]).join()}}return 'timeout'});
+console.log(process.argv[3],JSON.stringify(r));await p.waitForTimeout(500);await p.screenshot({path:__dirname+'/ph-'+process.argv[3]+'.png'});
+const box=await (await p.$('.photo-cv')).boundingBox();await p.mouse.move(box.x+box.width/2,box.y+box.height*.6);
+const z=async(n,f)=>{await p.evaluate(()=>{window.__f=[];let l=performance.now();window.__go=1;const s=n=>{__f.push(n-l);l=n;if(__go)requestAnimationFrame(s)};requestAnimationFrame(s)});await f();const a=await p.evaluate(()=>{__go=0;return __f.slice(1)});a.sort((x,y)=>x-y);console.log('  ',n,'frames',a.length,'median',a[a.length>>1]?.toFixed(0),'p95',a[Math.floor(a.length*.95)]?.toFixed(0),'max',a[a.length-1]?.toFixed(0))};
+await z('zoom in',async()=>{for(let i=0;i<24;i++){await p.mouse.wheel(0,-60);await p.waitForTimeout(30)}await p.waitForTimeout(600)});
+await p.waitForTimeout(1500);await p.screenshot({path:__dirname+'/ph-'+process.argv[3]+'-z.png'});
+await z('pan',async()=>{await p.mouse.down();for(let i=0;i<30;i++){await p.mouse.move(box.x+box.width/2+Math.sin(i/5)*90,box.y+box.height*.6+Math.cos(i/4)*50);await p.waitForTimeout(25)}await p.mouse.up();await p.waitForTimeout(600)});
+await z('zoom out',async()=>{for(let i=0;i<24;i++){await p.mouse.wheel(0,60);await p.waitForTimeout(30)}await p.waitForTimeout(500)});
+clearInterval(iv);console.log('   peak pss',peak);await p.evaluate(()=>__skyv.ui.home());await p.waitForTimeout(12000);console.log('   home after',M.procs().pss,t.errs.slice(0,3));await t.b.close()})()

@@ -5,9 +5,12 @@
 //   flatten(sceneEl, {W, H, scale, alive, key}) -> Promise<bool>;  flatFor(key) -> the finished scene as text, or null
 import { compile, paint } from './tilecanvas.js';
 import { render } from './flatdraw.js';
+import { sprBlob, sprFull, openSprites } from './sprites.js';
+import { pictures, cutReady } from './tilepaint.js';
 const NS = 'http://www.w3.org/2000/svg', MOVE = /(^|\s)(t3-(gar|flag|pen|jet|drop|puff|spin|unspin|float|bob|swing|taxi|boat|fish|hm|hh|fw|ring|glint)|cloud|note)(\s|$)/;
 const PAD = { spin: 0, taxi: 26, boat: 32, fish: 22, swing: 34, puff: 40, cloud: 60, float: 14, drop: 40, fw: 60, note: 40 };
 const imgs = new Map(); let urls = [];
+let fT = 0; const idleForget = () => { clearTimeout(fT); fT = setTimeout(() => imgs.clear(), 4000); };      // the unpacked sheets are not kept
 const load = src => { let p = imgs.get(src); if (!p) { const i = new Image(); i.src = src; p = i.decode().then(() => i); p.catch(() => imgs.delete(src)); if (!src.startsWith('blob:')) imgs.set(src, p); } return p; };
 const cls = el => el.getAttribute('class') || '';
 const num = (el, a) => parseFloat(el.getAttribute(a)) || 0;
@@ -30,7 +33,7 @@ function leaf(el, m, op) {
     const im = t === 'svg' ? el.firstElementChild : el; if (!im || im.localName !== 'image' || (t === 'svg' && el.childElementCount !== 1)) return null;
     const x = num(el, 'x'), y = num(el, 'y'), w = num(el, 'width'), h = num(el, 'height'), src = im.getAttribute('href'); if (!src || !(w > 0)) return null;
     const v = t === 'svg' ? (el.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number) : null; if (v && (v.length !== 4 || num(im, 'x') || num(im, 'y'))) return null;
-    return { b: box(m, x, y, w, h), k: 'i', src: new URL(src, document.baseURI).href, op, m: six(m), v, iw: num(im, 'width'), x, y, w, h };
+    return { b: box(m, x, y, w, h), k: 'i', src: new URL(sprFull(src), document.baseURI).href, op, m: six(m), v, iw: num(im, 'width'), x, y, w, h };
   }
   if (!/^(path|ellipse|circle|rect)$/.test(t)) return null;
   const st = getComputedStyle(el), g = el.getBBox(), sw = st.stroke !== 'none' ? parseFloat(st.strokeWidth) || 0 : 0; if (st.filter !== 'none' || st.maskImage && st.maskImage !== 'none') return null;
@@ -57,8 +60,8 @@ function worker() {
   return W1;
 }
 export async function toBlob(job) {
-  const w = worker(); if (w) { try { return await new Promise((a, b) => { const id = ++nr; waits.set(id, [a, b]); w.postMessage({ id, job }); }); } catch (e) { /* drawn on the page below */ } }
-  return render(job, load);
+  const w = worker(); if (w) { try { return await new Promise((a, b) => { const id = ++nr; waits.set(id, [a, b]); const blobs = []; for (const i of job.items) if (i.src?.startsWith('blob:') && !blobs.some(q => q[0] === i.src)) { const d = sprBlob(i.src); if (d) blobs.push([i.src, d]); } w.postMessage({ id, job, blobs }); setTimeout(() => { waits.delete(id); b(new Error('no answer')); }, 30000); }); } catch (e) { /* drawn on the page below */ } }
+  try { return await render(job, load); } finally { idleForget(); }
 }
 // -> {done: Promise<image element>}
 function picture(items, scale, W, H) {
@@ -121,14 +124,14 @@ export async function flatten(root, { W, H, scale, alive, key }) {
     root.replaceChildren(out); dropFlat(); urls = made.map(e => e.url);
     if (key) { const c = root.cloneNode(true); for (const w of c.querySelectorAll('.walkers')) w.replaceChildren(); for (const o of c.querySelectorAll('.off')) o.classList.remove('off'); last = { key, html: c.innerHTML }; } else last = null;
     return true;
-  } catch (e) { for (const x of made) URL.revokeObjectURL(x.url); if (e) console.warn('town: not flattened', e); return false; }
+  } catch (e) { for (const x of made) URL.revokeObjectURL(x.url); if (e) { console.warn('town: not flattened', e); for (const i of root.querySelectorAll('svg.spr>image')) { const u = i.getAttribute('href'), f = sprFull(u); if (f !== u) i.setAttribute('href', f); } } return false; }
 }
 
 // A figure drawing (string) -> <image> element without ever putting its ~60 parts into the page; null: not possible, use the string
 export async function bakeStr(str, scale, night, shut) {
   try {
     if (/<text|class="(w-|cf-)/.test(str)) return null;
-    const l = compile(str); if (!l || !l.box) return null;
+    const l0 = compile(str); if (!l0 || !l0.box) return null; await openSprites(pictures(l0).filter(o => !cutReady(o)).map(o => o.q)); const l = compile(str); if (!l || !l.box) return null;      // (a pack may have arrived meanwhile)
     const [x0, y0, x1, y1] = l.box, x = Math.floor(x0) - 1, y = Math.floor(y0) - 1, w = Math.ceil(x1) + 1 - x, h = Math.ceil(y1) + 1 - y; if (!(w > 2 && h > 2 && w < 400 && h < 400)) return null;
     const cw = Math.ceil(w * scale), ch = Math.ceil(h * scale), O = typeof OffscreenCanvas === 'function', cv = O ? new OffscreenCanvas(cw, ch) : Object.assign(document.createElement('canvas'), { width: cw, height: ch }), c = cv.getContext('2d');
     paint(c, l, scale, x, y, !!shut);
@@ -146,7 +149,7 @@ function dimSheet(src) {
   dark.set(src, null);
   load(src).then(async i => { const O = typeof OffscreenCanvas === 'function', w = i.naturalWidth, h = i.naturalHeight, cv = O ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), c = cv.getContext('2d');
     c.drawImage(i, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = `rgb(${DIM.map(v => v * 255 | 0)})`; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'destination-in'; c.drawImage(i, 0, 0);
-    const b = O ? await cv.convertToBlob() : await new Promise(r => cv.toBlob(r)); if (b) { const u = URL.createObjectURL(b); await load(u); dark.set(src, u); nightV++; } }).catch(() => {});
+    const b = O ? await cv.convertToBlob() : await new Promise(r => cv.toBlob(r)); if (b) { const u = URL.createObjectURL(b); await load(u); dark.set(src, u); nightV++; } idleForget(); }).catch(() => {});
 }
 const hx = v => Math.round(v).toString(16).padStart(2, '0');
 export function nightArt(str) {

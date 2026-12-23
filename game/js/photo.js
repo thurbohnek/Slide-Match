@@ -124,6 +124,8 @@ export function photoLayout({ n, colors, W, H, frontN = 0, formation = 'mixed', 
 
 const wait = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const LEVELS = [140, 96, 64, 44, 30, 21, 15, 10, 7, 5];
+// a figure is an <img> or {paint(ctx, corner x, corner y, width)}
+const drawIm = (c, im, x, y, w, h) => { if (im.paint) im.paint(c, x, y, w); else c.drawImage(im, x, y, w, h); };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
 
 // images: one <img> (SVG) per sprite, viewBox 0 -14 100 114. Sprite i = colour * VARIANTS + variant; the named ones follow.
@@ -135,7 +137,7 @@ async function makeAtlas(images, alive) {
     for (let i = 0; i < images.length; i++) {
       const x = (i % per) * (w + pad), y = Math.floor(i / per) * (h + pad);
       if (up) g.drawImage(up.c, (i % per) * (up.w + pad), Math.floor(i / per) * (up.h + pad), up.w, up.h, x, y, w, h);
-      else { if (images[i]) g.drawImage(images[i], x, y, w, h); await wait(); if (!alive()) return null; }
+      else { if (images[i]) drawIm(g, images[i], x, y, w, h); await wait(); if (!alive()) return null; }
     }
     out.push({ c, w, h, pad, per });
   }
@@ -214,7 +216,7 @@ export function createPhoto(cv, o = {}) {
   // one figure: x = middle, y = top, in photo units; t = {k (scale in device px), ox, oy}. Always draws something (counted).
   const sprite = (c, id, x, y, s, t, crisp) => {
     const d = s * t.k, X = (x - t.ox) * t.k - d / 2, Y = (y - t.oy) * t.k;
-    if (crisp && d > LEVELS[0] * 1.15 && images[id]) { c.drawImage(images[id], X, Y, d, d * AR); return 1; }
+    if (crisp && d > LEVELS[0] * 1.15 && images[id]) { drawIm(c, images[id], X, Y, d, d * AR); return 1; }
     let l = LEVELS.length - 1; while (l > 0 && LEVELS[l] < d * .95) l--;
     const a = atlas[l]; c.drawImage(a.c, (id % a.per) * (a.w + a.pad), Math.floor(id / a.per) * (a.h + a.pad), a.w, a.h, X, Y, d, d * AR);
     return 1;
@@ -242,12 +244,15 @@ export function createPhoto(cv, o = {}) {
     else { const k = view.z; g.drawImage(base, view.x * dpr, view.y * dpr, cv.width / k, cv.height / k, 0, 0, cv.width, cv.height); }
     o.onView?.({ z: view.z, zMax: zMax(), mark: mark && { x: (mark.x - view.x) * view.z, y: (mark.y - view.y) * view.z, s: mark.s * view.z, w: mark.who } });
   };
+  // Drawing on a canvas is only noted down and done when the canvas is used. Using one pixel of it after every slice keeps the slices
+  // small; otherwise all of it is done in the frame that shows the finished picture (a hitch of 0.1 to 0.2 s).
+  let dot = null; const settleDown = k => { dot = dot || mk(1, 1).getContext('2d'); dot.drawImage(k, 0, 0, 1, 1, 0, 0, 1, 1); };
   // the sharp version of a zoomed view, in slices; any new movement cancels it
   const sharpen = async () => {
     const my = ++job, key = keyOf(); if (view.z <= 1.0001 || sharpFor === key || !ready) return;
     const c = sharp.getContext('2d'), t = T(); sharpFor = '';
     c.setTransform(t.k, 0, 0, t.k, -t.ox * t.k, -t.oy * t.k); paintBg(c); c.setTransform(1, 0, 0, 1, 0, 0);
-    let i = 0; while (i < L.crowd) { i = drawSome(c, t, i, L.crowd, 8, true); if (i < L.crowd) { await wait(); if (my !== job || dead) return; } }
+    let i = 0; settleDown(sharp); while (i < L.crowd) { i = drawSome(c, t, i, L.crowd, 3, true); settleDown(sharp); await wait(); if (my !== job || dead) return; }
     c.setTransform(t.k, 0, 0, t.k, -t.ox * t.k, -t.oy * t.k); haze(c); c.setTransform(1, 0, 0, 1, 0, 0);
     drawFront(c, t, true); labels(c, t);
     if (my !== job || dead) return; sharpFor = key; blit();

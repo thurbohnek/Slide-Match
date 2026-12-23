@@ -1,0 +1,6 @@
+const M=require('./ml.cjs'),L=M.E;(async()=>{const t=await L.open({ls:M.save('all48'),url:process.argv[2],dpr:3}),p=t.p,cd=await t.c.newCDPSession(p);
+const rep=async n=>{await p.waitForTimeout(1500);await cd.send('Memory.simulatePressureNotification',{level:'critical'});await p.waitForTimeout(1500);const q=M.procs(),d=(await M.dump(t.b))[q.pid]||{};console.log(n.padEnd(20),'pss',M.procs().pss,Object.entries(d).filter(([k])=>!k.includes('/')).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>k+' '+v.toFixed(0)).join(' '),'|',Object.entries(d).filter(([k])=>/^malloc\/(partitions\/)?[^/]+$|^canvas\/[^/]+$|^cc\/[^/]+$|^shared_memory\/[^/]+$|^v8\/[^/]+$/.test(k)).filter(x=>x[1]>3).sort((a,b)=>b[1]-a[1]).slice(0,14).map(([k,v])=>k.replace(/ResourceProvider_0x\w+(\w{4})/,'RP$1')+' '+v.toFixed(0)).join(' '))};
+await rep('home');await L.start(p,30);await rep('start30');for(const x of [1,2,-2])await L.drag(p,{axis:'row',idx:3,steps:x});await rep('drags');await L.fastRound(p);await L.idle(p);await rep('round');
+if(!/8823/.test(process.argv[2])){await p.evaluate(async()=>{(await import('/js/tilecanvas.js')).release()});await rep('released')}
+await p.evaluate(()=>{for(const c of document.querySelectorAll('canvas'))if(c.width>500)c.width=c.height=1});await rep('fx canvas gone');
+await p.evaluate(()=>__skyv.ui.home());await rep('home');await t.b.close()})()

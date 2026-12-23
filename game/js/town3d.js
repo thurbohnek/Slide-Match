@@ -6,7 +6,7 @@
 //   scene(o), party(W, front), bunting(x0, x1, y, sag), sign(x, y, w, sel), mini(kind, p, cls)
 import { PACKS } from './sprites.data.js';
 import { toBlob } from './townflat.js';
-import { hasSpr, spr, sprBox, sprRaw, loadPacks } from './sprites.js';
+import { hasSpr, spr, sprBox, sprRaw, sprCut, loadPacks } from './sprites.js';
 const HEX = ['#ef476f', '#ffc43d', '#1fc98e', '#48b7f8', '#9a5cf0', '#ff8a4c'], TAU = Math.PI * 2, PER = 640;
 let mode = 'day', BB = null, plain = false;
 export const isDark = () => { const t = document.documentElement.dataset.theme; return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme:dark)').matches); };
@@ -162,7 +162,7 @@ export const item = s;
 export const defs = () => `<radialGradient id="thalo"><stop offset="0" stop-color="${mode === 'night' ? '#cfd8ff' : mode === 'eve' ? '#ffd08a' : '#fff6d0'}" stop-opacity="${mode === 'night' ? .5 : .8}"/><stop offset="1" stop-color="${mode === 'night' ? '#cfd8ff' : '#fff6d0'}" stop-opacity="0"/></radialGradient><linearGradient id="tbeam" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".42"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></linearGradient><radialGradient id="tlamp"><stop offset="0" stop-color="#ffdf9a" stop-opacity="${mode === 'night' ? .62 : .42}"/><stop offset=".35" stop-color="#ffc25a" stop-opacity="${mode === 'night' ? .26 : .16}"/><stop offset="1" stop-color="#ffb040" stop-opacity="0"/></radialGradient><radialGradient id="tpool"><stop offset="0" stop-color="#ffcf78" stop-opacity="${mode === 'night' ? .85 : .5}"/><stop offset=".45" stop-color="#ffb648" stop-opacity="${mode === 'night' ? .4 : .22}"/><stop offset="1" stop-color="#ffb040" stop-opacity="0"/></radialGradient>`;
 // small picture for a card: framed by what is really in it
 export function mini(kind, p, cls) {
-  BB = [1e9, 1e9, -1e9, -1e9]; let a = '', b; try { a = art(kind, 0, 0, { ...p, mini: true }); b = BB; } finally { BB = null; }
+  BB = [1e9, 1e9, -1e9, -1e9]; let a = '', b; const was = sprCut(true); try { a = art(kind, 0, 0, { ...p, mini: true }); b = BB; } finally { BB = null; sprCut(was); }
   if (!a || b[2] < b[0]) return '';
   const px = (b[2] - b[0]) * .04, py = (b[3] - b[1]) * .04;
   return `<svg class="${cls} tmini m3d" viewBox="${r1(b[0] - px)} ${r1(b[1] - py)} ${r1(b[2] - b[0] + px * 2)} ${r1(b[3] - b[1] + py * 2)}" aria-hidden="true">${a}</svg>`;

@@ -8,12 +8,14 @@ import * as engine from './engine.js';
 import * as figures from './figures.js';
 import * as store from './store.js';
 import * as levels from './levels.js';
-import { createBoard } from './board.js';
+import { createBoard, warmLevel } from './board.js';
 import { createFx } from './fx.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import * as lines from './gags.js';
 import { loadLogo } from './scenes.js';
+import { loadIcons } from './icons.js';
+import { cutsDone } from './sprites.js';
 
 const vibrate = p => { try { navigator.vibrate?.(p); } catch (e) {} };
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -807,6 +809,7 @@ function startLevel(level, opts = {}) {
     for (const id of s.albumed) s.friends.add(id);
   } else if (!level.rehearsal) { const r = storedRun(); if (r && !isRunOf(r, level)) s.prevRun = r; }
   session = s;
+  warmLevel(level, lookNow().hood);
   const g = ui.game(level, state);
   const { boardEl } = g;
   s.gameEl = g.el || boardEl.closest('.screen') || root;
@@ -1853,7 +1856,9 @@ const ui = createUI(root, {
 
 // pass 9: figurpakkene (rendrede deler) for hetta som er på – vent litt på dem, men aldri lenge: mangler de, vises de
 // tegnede figurene og byttes ut når pakkene er lastet (figures.js: data-f3; brettet: onPacks)
-try { await Promise.race([Promise.all([figures.loadFig?.(lookNow().hood), loadLogo()]), new Promise(r => setTimeout(r, 1200))]); } catch (e) { console.warn(e); }
+try { await Promise.race([Promise.all([figures.loadFig?.(lookNow().hood).then(ok => { if (ok) for (let c = 0; c < 6; c++) { figures.fig(c, { face: 'happy' }, 5 + c, lookNow()); figures.figSide(c, { __flip: c > 2 }, 5 + c, lookNow()); } return cutsDone(); }), loadLogo()]), new Promise(r => setTimeout(r, performance.now() > 6500 ? 600 : 3500))   /* a very slow line: do not wait for them */]); } catch (e) { console.warn(e); }
+// the icon sheet comes after the figures (icons have good drawn versions); from the cache it is there within the short wait
+try { await Promise.race([loadIcons('icons'), new Promise(r => setTimeout(r, 250))]); } catch (e) { console.warn(e); }
 ui.home();
 musicSettings();
 try { if (!audio.music?.mood?.()) audio.music?.set?.('home'); } catch (e) {}

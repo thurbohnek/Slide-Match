@@ -134,3 +134,38 @@ details.chapter.full>summary>.sc-pic::before{content:"";position:absolute;inset:
 /* the little demo in the level intro stands on the same light floor as the board */
 .screen-intro .intro-card:not(.winter) .demo{background:radial-gradient(120% 100% at 50% 100%,light-dark(#f1e2ca,#4a3458),light-dark(#d5bd99,#241830));box-shadow:inset 0 3px 8px light-dark(#7a542a55,#0008),inset 0 -2px 0 light-dark(#fff6,#fff1)}
 .screen-intro .intro-card.winter .demo{background:radial-gradient(120% 100% at 50% 100%,light-dark(#eaf4fd,#3b5878),light-dark(#b4d3ee,#16202e));box-shadow:inset 0 3px 8px light-dark(#4a7aa055,#0008)}
+
+/* ═══ pass9 LOOK: art direction fixes ═══ */
+/* action bars: the soft field behind them fades out on all sides (no box edge on wide or tall screens) and hides text below the buttons */
+.app.sc-on .actionbar::before{inset:0 -12px -18px;-webkit-mask:linear-gradient(#0000,#000 16px calc(100% - 18px),#0000);mask:linear-gradient(#0000,#000 16px calc(100% - 18px),#0000)}
+.app.sc-on .screen-intro .actionbar::before{inset-inline:calc(max(4vw,14px) - 14px);--m:linear-gradient(#0000,#000 16px calc(100% - 18px),#0000),linear-gradient(90deg,#0000,#000 14px calc(100% - 14px),#0000);-webkit-mask:var(--m);mask:var(--m);-webkit-mask-composite:source-in;mask-composite:intersect}
+@media (max-height:660px) and (orientation:portrait){.app.sc-on .result-actions.actionbar::before{background:light-dark(#fffaf3e0,#241b2ce6)}}
+/* the paper's button has the paper behind it */
+.gz-foot{position:sticky;bottom:0;z-index:2;margin:10px -16px 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:linear-gradient(#0000,light-dark(#fbf6ea,#2a2230) 12px)}
+.gz-sheet .gz-foot .gz-close{position:static;margin:0}
+/* a message over the booster row replaces it for as long as it stands (badges used to stick out behind it) */
+.boosters{transition:opacity .18s}
+.screen-game:has(.hint.at-dock.on) .boosters{opacity:0;pointer-events:none}
+.hint .hint-txt:has(.hp-ic){display:flex;align-items:center;gap:8px}.hint .hp-ic{flex:none;display:block;width:30px;height:30px;margin:-4px 0 -4px -5px}.hint .hp-ic svg{display:block;width:100%;height:100%}
+/* slides left: readable on flowers and paths */
+.screen-game .moves{position:relative;isolation:isolate}
+.screen-game .moves::before{content:"";position:absolute;inset:-7px -4px -7px -5px;z-index:-1;border-radius:15px;background:light-dark(#fffaf3d6,#1d1628c7)}
+/* home counters: air on the right of every number */
+@media (max-width:429px) and (orientation:portrait){.screen-home .chip{flex:none;padding-right:9px;gap:2px}.screen-home .chip-boost{gap:4px;padding:0 8px 0 5px}.screen-home .chip-boost .bp{gap:1px}.screen-home .chip-boost b{font-size:14px}.ic3 .screen-home .chip-boost svg{width:18px;height:18px}.ic3 .screen-home .chip .chip-ico{width:24px;height:24px}.screen-home .chips{gap:4px}}
+.m8-road.has-sign>p{align-items:center}.m8-road.has-sign>p span{padding:0}
+/* the walked road in the Tour picture: small stepping stones that show on sand, snow and paving */
+.tj-road{stroke:light-dark(#f7ead2,#b9aec8);stroke-width:4.4;stroke-dasharray:.6 7.4}.tj-road.lo{stroke:light-dark(#c39a6c,#6d6284)}.tj-road.sh{stroke:light-dark(#6b432640,#0a061470);stroke-width:5.6}
+@media (max-width:374px){.goal .goal-word{font-size:11.5px;margin-left:3px}}
+/* first levels have no star target yet: the two boxes in the header are one height */
+.screen-game .g8-round:not(.has-tgt){min-height:0;align-self:center;text-align:right;padding-block:3px 4px}.screen-game .g8-round:not(.has-tgt) b{font-size:16px}
+.rw-cap{align-content:flex-start;padding-top:4px}
+/* combo book: whole cards, no coloured edge */
+.cb-item.seen{border-left:1px solid transparent}
+@media (max-width:340px){.jr-title b{font-size:16px}.jr-journey .souv-ico{display:none}}
+/* festival prizes further on: pale but recognisable */
+.rg-dot.fest:not(.got,.done,.cur) .souv-ico{filter:saturate(.6)!important;opacity:.8}
+/* a two-line comment keeps clear of the board; the face says who it is */
+.band .cm.two .cm-who{display:none}
+/* record stamp on score levels: beside "points", not over the line above */
+.result-score:not(.g8-small) .score-stamp{top:46px;margin-left:-14px}
+@media (max-width:380px){.result-score:not(.g8-small) .score-stamp{top:33px;margin-left:-6px}}
