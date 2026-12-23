@@ -1,0 +1,1 @@
+const L=require('./lib.cjs');(async()=>{for(const [w,h] of [[320,568],[390,740],[412,915],[740,390],[820,1180],[1280,800]]){const t=await L.open({w,h,save:'raw',settle:300,rawscene:1});console.log(w,h,await t.p.evaluate(()=>{const P=document.querySelector('.town-pan');return[P.clientWidth,P.getBoundingClientRect().width,P.clientHeight,innerHeight*.4]}));await t.b.close()}})()

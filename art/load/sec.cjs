@@ -1,0 +1,16 @@
+// hostile storage: every text, number and key in the save is replaced by markup, one top field at a time; what gets through the store, and does any of it become an element?
+const {chromium}=require('playwright'),fs=require('fs');const E='/tmp/claude-0/s/784372650524/scratchpad/improve8/E/';const U='http://localhost:8822/';
+const P='"\'><img src=x data-pwn=1 onerror="window.__pwn=1"><svg onload=window.__pwn=1>';
+(async()=>{const b=await chromium.launch();const src={...JSON.parse(fs.readFileSync(E+'save-tour32.json')),...JSON.parse(fs.readFileSync(E+'save-all48.json'))};const base=JSON.parse(src['skyv-v2']);
+const mut=(v,m)=>typeof v==='string'?(m.s?P:v):typeof v==='number'?(m.n?P:v):Array.isArray(v)?(m.s||m.n?[...v.map(x=>mut(x,m)),P]:v):v&&typeof v==='object'?Object.fromEntries([...Object.entries(v).map(([k,x])=>[k,mut(x,m)]),...(m.k?[[P,Object.values(v)[0]??1]]:[])]):v;
+const cases=[];for(const k of Object.keys(base))for(const [mn,m] of [['text',{s:1}],['num',{n:1,s:1}],['key',{k:1}]]){if(m.k&&(typeof base[k]!=='object'||!base[k]))continue;cases.push([k+':'+mn,{...src,'skyv-v2':JSON.stringify({...base,[k]:mut(base[k],m)})}])}
+for(const x of ['skyv-v2-run','skyv-v2-seen','skyv-v2-gazette','skyv-theme'])cases.push([x,{...src,[x]:P}],[x+':json',{...src,[x]:JSON.stringify([P,{id:P,label:P}])}]);
+for(const k of Object.keys(src))if(k!=='skyv-v2'){try{const o=JSON.parse(src[k]);for(const [n,m] of [['text',{s:1}],['num',{n:1,s:1}],['key',{k:1}]])cases.push([k+':'+n,{...src,[k]:JSON.stringify(mut(o,m))}])}catch(e){}}
+const c=await b.newContext({viewport:{width:390,height:740},reducedMotion:'reduce'});let bad=0,through=new Set();
+for(const [n,ls] of cases){const p=await c.newPage();const errs=[];let ext=0;p.on('pageerror',e=>errs.push(e.message.slice(0,90)));p.on('request',r=>{if(!/^(http:\/\/localhost:|data:|blob:)/.test(r.url()))ext++});await p.addInitScript(ls=>{localStorage.clear();for(const k in ls)localStorage.setItem(k,ls[k])},ls);
+try{await p.goto(U);await p.waitForFunction(()=>window.__skyv,null,{timeout:30000});const got=await p.evaluate(()=>{const out=[];const w=(o,a)=>{if(typeof o==='string'){if(o.includes('data-pwn'))out.push(a)}else if(o&&typeof o==='object')for(const k in o){if(k.includes('data-pwn'))out.push(a+'.<key>');w(o[k],a+'.'+(/^\d+$/.test(k)?'#':k.slice(0,20)))}};w(__skyv.ui.data,'');return [...new Set(out)]});got.forEach(g=>through.add(g));
+const hit=async()=>p.evaluate(()=>!!window.__pwn||!!document.querySelector('[data-pwn]'));let at='';
+for(const s of ['home','map','wardrobe','town','album','tour']){await p.evaluate(s=>{try{__skyv.ui[s]?__skyv.ui[s]():document.querySelector('[data-act='+s+']')?.click()}catch(e){console.error(e)}},s);await p.waitForTimeout(180);if(await hit())at+=s+' '}
+await p.evaluate(()=>document.querySelector('.screen:not(.is-leaving) [data-act=photo]')?.click());await p.waitForTimeout(250);if(await hit())at+='photo ';
+if(at||errs.length||ext){bad++;console.log(at?'INJECTED':'error',n,at,errs.slice(0,2),ext)}}catch(e){bad++;console.log('FAIL',n,e.message.slice(0,150),errs.slice(0,2))}await p.close()}
+console.log(cases.length+' cases, '+bad+' with something; payload survives the store in:',[...through]);await b.close()})()

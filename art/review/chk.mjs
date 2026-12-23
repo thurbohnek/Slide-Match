@@ -1,0 +1,2 @@
+const L=await import('/home/user/skyv/game/js/levels.js'),V=await import('/home/user/skyv/game/js/levels.verify.mjs');
+for(const n of process.argv.slice(2).map(Number)){const l=L.tourLevel(n);let h=0,g=0,s=0;for(let k=0;k<25;k++){h+=V.play(l,l.seed,'human',9000+k,k+40).won;}for(let k=0;k<20;k++){const x=V.play(l,l.seed,'good',9000+k,k+40);g+=x.won;s+=x.stars===3}console.log(n,'human',h/25,'good',g/20,'3star',s/20,l.starRounds.join())}

@@ -6,6 +6,8 @@
 // createPhoto(canvas, o) -> viewer: shoot(), zoomTo(), find(), resize(), destroy(). The canvas is never larger than the frame:
 //   zooming redraws the visible part, so memory does not grow with n. All heavy work is split into slices of a few ms.
 
+import { sprRaw } from './sprites.js';
+
 export function photoRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const DX = .5, DY = .275, AR = 1.14;                 // step sideways / to the next row, and height, in figure sizes
@@ -121,7 +123,9 @@ export function photoLayout({ n, colors, W, H, frontN = 0, formation = 'mixed', 
 }
 
 const wait = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
-const LEVELS = [96, 64, 44, 30, 21, 15, 10, 7, 5];
+const LEVELS = [140, 96, 64, 44, 30, 21, 15, 10, 7, 5];
+// a figure is an <img> or {paint(ctx, corner x, corner y, width)}
+const drawIm = (c, im, x, y, w, h) => { if (im.paint) im.paint(c, x, y, w); else c.drawImage(im, x, y, w, h); };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
 
 // images: one <img> (SVG) per sprite, viewBox 0 -14 100 114. Sprite i = colour * VARIANTS + variant; the named ones follow.
@@ -133,7 +137,7 @@ async function makeAtlas(images, alive) {
     for (let i = 0; i < images.length; i++) {
       const x = (i % per) * (w + pad), y = Math.floor(i / per) * (h + pad);
       if (up) g.drawImage(up.c, (i % per) * (up.w + pad), Math.floor(i / per) * (up.h + pad), up.w, up.h, x, y, w, h);
-      else { if (images[i]) g.drawImage(images[i], x, y, w, h); if (i % 8 === 7) { await wait(); if (!alive()) return null; } }
+      else { if (images[i]) drawIm(g, images[i], x, y, w, h); await wait(); if (!alive()) return null; }
     }
     out.push({ c, w, h, pad, per });
   }
@@ -142,7 +146,7 @@ async function makeAtlas(images, alive) {
 
 // sky, sun, hills and the player's town behind everyone
 const hillAt = (x, W, H, L) => { const u = (x / W - .5) * 2; return (L ? L.y0 : H * .4) + (L ? L.s0 * .62 : 0) + (L ? L.bow : 10) * u * u; };
-function paintScene(c, W, H, L, bgImg) {
+function paintDrawn(c, W, H, L, bgImg) {
   const hillY = x => hillAt(x, W, H, L);
   const sky = c.createLinearGradient(0, 0, 0, hillY(W / 2) + 20); sky.addColorStop(0, '#7cc8f7'); sky.addColorStop(.7, '#d3efff'); sky.addColorStop(1, '#fff3d9');
   c.fillStyle = sky; c.fillRect(0, 0, W, H);
@@ -154,6 +158,33 @@ function paintScene(c, W, H, L, bgImg) {
   if (bgImg) { const k = Math.max(Math.min(1, (hy + 4) / bgImg.h, W / bgImg.w), (hy + 4) / bgImg.h * .72) * bgImg.k, w = bgImg.w * k, h = bgImg.h * k; c.drawImage(bgImg.img, (W - w) / 2, hy + 7 - h, w, h); }
   const gr = c.createLinearGradient(0, hy, 0, H); gr.addColorStop(0, '#a5da85'); gr.addColorStop(1, '#7cc35f');
   c.fillStyle = gr; c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= W + 3; x += 4) c.lineTo(x, hillY(x)); c.lineTo(W, H); c.fill();
+}
+// pass 9: the rendered set (pack 'photo', art/folk/set.py): sky, far hills, bunting, the square itself. Without it: the drawn one.
+const piece = (c, n, x, y, w, h) => { const q = sprRaw('photo.' + n); if (q) c.drawImage(q.img, q.r[0], q.r[1], q.r[2], q.r[3], x, y, w, h); };
+const aspect = n => { const q = sprRaw('photo.' + n); return q ? q.r[3] / q.r[2] : 1; };
+let square = null;                                    // the paving, cut out of its sheet once
+const paving = () => { if (square) return square; const q = sprRaw('photo.plaza'); if (!q) return null; const m = mk(q.r[2], q.r[3]); m.getContext('2d').drawImage(q.img, q.r[0], q.r[1], q.r[2], q.r[3], 0, 0, m.width, m.height); return (square = m); };
+const skyLine = (W, H, L) => hillAt(W / 2, W, H, L);
+function paintScene(c, W, H, L, bgImg) {
+  const pv = paving(); if (!pv || !sprRaw('photo.hills')) return paintDrawn(c, W, H, L, bgImg);
+  const hy = skyLine(W, H, L), hillY = x => hillAt(x, W, H, L);
+  c.imageSmoothingQuality = 'high';
+  const sky = c.createLinearGradient(0, 0, 0, hy); sky.addColorStop(0, '#4fb3f2'); sky.addColorStop(.55, '#a5dcfb'); sky.addColorStop(1, '#fff0d2');
+  c.fillStyle = sky; c.fillRect(0, 0, W, H);
+  // warm light from the upper left, where the sun is
+  const su = clamp(hy * .42, 20, 74), sx = W * .11, sy = Math.max(su * .5, hy * .2), gl = c.createRadialGradient(sx, sy, 0, sx, sy, W * .6);
+  gl.addColorStop(0, 'rgba(255,241,190,.85)'); gl.addColorStop(1, 'rgba(255,241,190,0)'); c.fillStyle = gl; c.fillRect(0, 0, W, hy + 20);
+  piece(c, 'sun', sx - su / 2, sy - su / 2, su, su * aspect('sun'));
+  for (const [n, x, y, k] of [['cloud1', .3, .05, .25], ['cloud2', .6, .17, .16], ['cloud1', .84, .03, .2]]) { const w = Math.min(W * k, hy * k * 5); piece(c, n, W * x, hy * y, w, w * aspect(n)); }
+  const hw = Math.max(W * 1.06, hy * 2.2), hh = Math.min(hw * aspect('hills'), hy * .8); piece(c, 'hills', (W - hw) / 2, hy + 10 - hh, hw, hh);
+  if (bgImg) { const k = Math.max(Math.min(1, (hy + 4) / bgImg.h, W / bgImg.w), (hy + 4) / bgImg.h * .72) * bgImg.k, w = bgImg.w * k, h = bgImg.h * k; c.drawImage(bgImg.img, (W - w) / 2, hy + 7 - h, w, h); }
+  { const w = W * 1.02, h = Math.min(w * aspect('bunting'), hy * .95); piece(c, 'bunting', (W - w) / 2, hy + 12 - h, w, h); }
+  // the square: the paving follows the curved far edge, strip by strip
+  c.save(); c.beginPath(); c.moveTo(0, H + 1); for (let x = 0; x <= W + 3; x += 4) c.lineTo(x, hillY(x)); c.lineTo(W, H + 1); c.closePath(); c.clip();
+  const N = 48, gw = Math.max(W, (H - hy) * 1.15), g0 = (W - gw) / 2;
+  for (let i = 0; i < N; i++) { const x = W * i / N, w = W / N + .6, y = hillY(x + w / 2) - 2; c.drawImage(pv, (x - g0) / gw * pv.width, 0, w / gw * pv.width, pv.height, x, y, w, H - y + 1); }
+  const li = c.createLinearGradient(0, hy, 0, H); li.addColorStop(0, 'rgba(255,246,222,.5)'); li.addColorStop(.35, 'rgba(255,246,222,0)'); li.addColorStop(1, 'rgba(90,50,80,.16)'); c.fillStyle = li; c.fillRect(0, hy - 2, W, H - hy + 4); c.restore();
+  c.strokeStyle = '#fff3da'; c.lineWidth = 3; c.beginPath(); for (let x = 0; x <= W + 3; x += 4) c[x ? 'lineTo' : 'moveTo'](x, hillY(x)); c.stroke();
 }
 const paintHaze = (c, W, H, L) => { const hillY = x => hillAt(x, W, H, L); if (!L || L.crowd < MIX_MAX) return; const y1 = L.y0 + L.yLen * .42, h = c.createLinearGradient(0, L.y0, 0, y1); h.addColorStop(0, 'rgba(226,242,255,.24)'); h.addColorStop(1, 'rgba(226,242,255,0)'); c.fillStyle = h; c.beginPath(); c.moveTo(0, y1); for (let x = 0; x <= W + 3; x += 4) c.lineTo(x, hillY(x) - L.s0 * .5); c.lineTo(W, y1); c.fill(); };
 
@@ -185,7 +216,7 @@ export function createPhoto(cv, o = {}) {
   // one figure: x = middle, y = top, in photo units; t = {k (scale in device px), ox, oy}. Always draws something (counted).
   const sprite = (c, id, x, y, s, t, crisp) => {
     const d = s * t.k, X = (x - t.ox) * t.k - d / 2, Y = (y - t.oy) * t.k;
-    if (crisp && d > LEVELS[0] * 1.15 && images[id]) { c.drawImage(images[id], X, Y, d, d * AR); return 1; }
+    if (crisp && d > LEVELS[0] * 1.15 && images[id]) { drawIm(c, images[id], X, Y, d, d * AR); return 1; }
     let l = LEVELS.length - 1; while (l > 0 && LEVELS[l] < d * .95) l--;
     const a = atlas[l]; c.drawImage(a.c, (id % a.per) * (a.w + a.pad), Math.floor(id / a.per) * (a.h + a.pad), a.w, a.h, X, Y, d, d * AR);
     return 1;
@@ -213,12 +244,15 @@ export function createPhoto(cv, o = {}) {
     else { const k = view.z; g.drawImage(base, view.x * dpr, view.y * dpr, cv.width / k, cv.height / k, 0, 0, cv.width, cv.height); }
     o.onView?.({ z: view.z, zMax: zMax(), mark: mark && { x: (mark.x - view.x) * view.z, y: (mark.y - view.y) * view.z, s: mark.s * view.z, w: mark.who } });
   };
+  // Drawing on a canvas is only noted down and done when the canvas is used. Using one pixel of it after every slice keeps the slices
+  // small; otherwise all of it is done in the frame that shows the finished picture (a hitch of 0.1 to 0.2 s).
+  let dot = null; const settleDown = k => { dot = dot || mk(1, 1).getContext('2d'); dot.drawImage(k, 0, 0, 1, 1, 0, 0, 1, 1); };
   // the sharp version of a zoomed view, in slices; any new movement cancels it
   const sharpen = async () => {
     const my = ++job, key = keyOf(); if (view.z <= 1.0001 || sharpFor === key || !ready) return;
     const c = sharp.getContext('2d'), t = T(); sharpFor = '';
     c.setTransform(t.k, 0, 0, t.k, -t.ox * t.k, -t.oy * t.k); paintBg(c); c.setTransform(1, 0, 0, 1, 0, 0);
-    let i = 0; while (i < L.crowd) { i = drawSome(c, t, i, L.crowd, 8, true); if (i < L.crowd) { await wait(); if (my !== job || dead) return; } }
+    let i = 0; settleDown(sharp); while (i < L.crowd) { i = drawSome(c, t, i, L.crowd, 3, true); settleDown(sharp); await wait(); if (my !== job || dead) return; }
     c.setTransform(t.k, 0, 0, t.k, -t.ox * t.k, -t.oy * t.k); haze(c); c.setTransform(1, 0, 0, 1, 0, 0);
     drawFront(c, t, true); labels(c, t);
     if (my !== job || dead) return; sharpFor = key; blit();

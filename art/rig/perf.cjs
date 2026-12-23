@@ -1,0 +1,18 @@
+// node perf.cjs new|old [query] : 4x CPU slowdown; home, idle board, row drags, one round
+const HO=s=>{if(process.env.HOOD){const d=JSON.parse(s['skyv-v2']);d.hood=process.env.HOOD;if(process.env.CB)(d.settings=d.settings||{}).colorblind=true;if(process.env.NOFIT)d.outfit={};s['skyv-v2']=JSON.stringify(d)}return s};
+const L=require('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/lib.cjs'),fs=require('fs');
+(async()=>{const tag=process.argv[2],url=(tag==='old'?'http://localhost:8798/':(process.env.PORT?'http://localhost:'+process.env.PORT+'/':'http://localhost:8796/'))+(process.argv[3]||'');
+const t=await L.open({ls:HO(JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-tour32.json'))),url,dpr:2});const p=t.p;if(process.env.NOPACK){await t.c.route('**/hbear.webp',r=>r.abort());await p.reload();await p.waitForFunction(()=>window.__skyv);}const cdp=await t.c.newCDPSession(p);await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});await cdp.send('Performance.enable');
+await p.evaluate(()=>{window.__lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())__lt.push(Math.round(e.duration))}).observe({entryTypes:['longtask']});window.__f=[];let q=performance.now();const f=t=>{__f.push(t-q);q=t;requestAnimationFrame(f)};requestAnimationFrame(f)});
+const m=async()=>{const r=await cdp.send('Performance.getMetrics');const g=k=>r.metrics.find(x=>x.name===k).value;return{t:g('TaskDuration'),s:g('ScriptDuration'),y:g('RecalcStyleDuration'),l:g('LayoutDuration'),n:g('Nodes'),h:g('JSHeapUsedSize')}};
+const cp=require('child_process');const cpu=()=>{const o=cp.execSync('ps -eo pid,ppid,args').toString().split('\n').slice(1).map(l=>l.trim().split(/\s+/));const kids=new Map();for(const [a,b,...c] of o){if(!kids.has(b))kids.set(b,[]);kids.get(b).push([a,c.join(' ')])}
+const r={main:0,rend:0,gpu:0};const go=(id)=>{for(const [k,a] of kids.get(id)||[]){try{const st=fs.readFileSync('/proc/'+k+'/stat','utf8').split(') ')[1].split(' ');const v=(+st[11]+ +st[12])*10;r[/type=renderer/.test(a)?'rend':/type=gpu/.test(a)?'gpu':'main']+=v}catch(e){}go(k)}};go(String(process.pid));return r};
+const seg=async(n,f)=>{const c0=cpu();await p.evaluate(()=>{__lt.length=0;__f.length=0});const a=await m();await f();const b=await m();const c1=cpu();const r=await p.evaluate(()=>({lt:__lt.slice(),f:__f.slice().sort((a,b)=>a-b)}));const tot=r.f.reduce((x,y)=>x+y,0);console.log(tag.padEnd(4),n.padEnd(9),'task',((b.t-a.t)*1e3)|0,'script',((b.s-a.s)*1e3)|0,'style',((b.y-a.y)*1e3)|0,'fps',(r.f.length/tot*1e3).toFixed(1),'p95',(r.f[(r.f.length*.95)|0]||0).toFixed(0),'long n/max/sum',r.lt.length,Math.max(0,...r.lt),r.lt.reduce((x,y)=>x+y,0),'nodes',b.n,'CPU rend',c1.rend-c0.rend,'gpu',c1.gpu-c0.gpu,'frames',r.f.length)};
+if(process.env.CSS)await p.addStyleTag({content:process.env.CSS});if(process.env.IDLE){await L.start(p,12);await p.waitForTimeout(+process.env.WAIT||15000);for(let i=0;i<3;i++)await seg('idle 4s',()=>p.waitForTimeout(4000));await t.b.close();return}
+await L.start(p,12);await p.waitForTimeout(+process.env.WAIT||6000);await seg('idle 4s',()=>p.waitForTimeout(4000));
+await seg('6 rows',async()=>{for(const s of process.env.SHORT?[1,-1,1]:[1,-1,1,-1,2,-2]){await L.drag(p,{axis:'row',idx:3,steps:s});}await p.waitForTimeout(400)});
+if(process.env.SHORT){await t.b.close();return}
+await seg('4 cols',async()=>{for(const s of [1,-1,1,-1]){await L.drag(p,{axis:'col',idx:2,steps:s});}await p.waitForTimeout(400)});
+await L.start(p,12);await p.waitForTimeout(5000);
+await seg('round',async()=>{await L.fastRound(p);await L.idle(p);});
+console.log(t.errs.slice(0,5));await t.b.close()})().catch(e=>{console.error(e.message.slice(0,300));process.exit(1)})

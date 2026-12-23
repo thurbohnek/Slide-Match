@@ -1,0 +1,7 @@
+import fs from 'fs';import assert from 'assert';
+const m=new Map();globalThis.localStorage={getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),key:i=>[...m.keys()][i],get length(){return m.size}};
+const O=await import('/home/user/skyv/game.v11-backup/js/store.js'),N=await import('/home/user/skyv/game/js/store.js');
+const OL=await import('/home/user/skyv/game.v11-backup/js/levels.js'),NL=await import('/home/user/skyv/game/js/levels.js');
+for(const n of['early','mid','all48','tour32']){const t=JSON.parse(fs.readFileSync(`save-${n}.json`))['skyv-v2'];const f=S=>{m.clear();m.set('skyv-v2',t);const d=S.load();const a=JSON.parse(JSON.stringify(d));S.save(d);return{a,saved:JSON.parse(m.get('skyv-v2')),stars:S.starsTotal(d),med:S.medalsTotal(d),hoods:S.unlockedHoods(d),town:S.townState(d),raw:JSON.parse(t)}};
+const a=f(O),b=f(N);assert.deepEqual(b.a,a.a);delete a.saved.rev;delete b.saved.rev;for(const x of[a,b]){delete x.saved.savedAt}assert.deepEqual(b.saved,a.saved);for(const k of['stars','med','hoods','town'])assert.deepEqual(b[k],a[k]);console.log(n,'same',b.stars,b.med,b.a.totalRescued)}
+let diff=[];OL.LEVELS.forEach((l,i)=>{if(JSON.stringify(l)!==JSON.stringify(NL.LEVELS[i]))diff.push(l.id)});for(let k=1;k<=60;k++)for(const w of OL.tourTwistOptions(k))if(JSON.stringify(OL.tourLevel(k,{twist:w}))!==JSON.stringify(NL.tourLevel(k,{twist:w})))diff.push('t'+k+w);console.log('changed levels',diff);

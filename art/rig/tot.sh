@@ -1,0 +1,2 @@
+# sh tot.sh mode n : renderer CPU per thread, old / new alternating
+for i in $(seq $2); do for v in ${V:-8798 8796}; do timeout 58 node self.cjs $v $1 | awk -v v=$v$BLOCK -v m=$1 '{for(i=1;i<=NF;i++){if($i=="total"){t=$(i+1);n=$(i-1)}if($i=="frames")f=$(i+1)} if(n=="CrRendererMain"){M=t;F=f} else if(n=="Compositor")C=t; else if(n ~ /Worker/)W+=t} END{printf "%s %s main %d comp %d worker %d frames %d sum %d perframe %.1f\n",v,m,M,C,W,F,M+C+W,(M+C+W)/F}'; done; done

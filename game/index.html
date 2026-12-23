@@ -10,11 +10,24 @@
 <meta name="claude:search" content="Slide &amp; Match is a cheerful puzzle game played in the browser, on phone or computer. You slide whole rows and columns of small hooded figures, match three or more of the same colour, and rescue them. There are 48 levels in 11 chapters, an endless Tour of bonus stops, special figures with super combos, and a town that grows with everyone you rescue. It is free of ads, timers and purchases, and progress is saved on the device.">
 <meta name="description" content="Slide whole rows and columns, make matches and squares, and rescue the figures. New levels, a growing town and hoods to unlock.">
 <link rel="stylesheet" href="css/font.css">
-<link rel="stylesheet" href="css/style.css">
-<script type="module" src="js/main.js"></script>
+<script src="js/early.js"></script>
+<style>
+.boot{position:fixed;inset:0;display:grid;justify-items:center;align-content:start;gap:4px;padding-top:max(17vh,70px);font:800 clamp(50px,15vw,76px)/.92 "Baloo 2",system-ui,sans-serif;letter-spacing:-.02em;text-align:center;color:#fff;
+  background:linear-gradient(#62bcf3 0,#a9dcf6 20vh,#ffeccb 41vh,#86cf72 47vh,#5aab62);text-shadow:0 3px 0 #4b2a5c,0 7px 14px #2a144040;-webkit-text-stroke:0}
+.boot i{font-style:normal;color:#ffd257}
+.boot p{margin:22vh 0 0;display:flex;gap:12px}
+.boot p b{width:16px;height:16px;border-radius:50%;background:var(--c);box-shadow:inset -2px -3px 0 #0002,0 3px 5px #0003;animation:bt 1s ease-in-out infinite alternate;animation-delay:var(--d)}
+@keyframes bt{to{transform:translateY(-14px)}}
+@media (prefers-color-scheme:dark){.boot{background:linear-gradient(#17123f 0,#37276e 20vh,#a8608f 41vh,#3d5f80 47vh,#1f2c50)}}
+@media (prefers-reduced-motion:reduce){.boot p b{animation:none}}
+</style>
 </head>
 <body>
-<main id="app"></main>
+<main id="app"><div class="boot" role="status" aria-label="Loading Slide &amp; Match"><span><i>Slide</i> &amp;<br>Match</span><p aria-hidden="true"><b style="--c:#ef476f;--d:0s"></b><b style="--c:#ffc43d;--d:-.2s"></b><b style="--c:#1fc98e;--d:-.4s"></b><b style="--c:#48b7f8;--d:-.6s"></b><b style="--c:#9a5cf0;--d:-.8s"></b></p></div></main>
+<!-- below the loading picture, so that it shows while these are on their way; main.js waits for them by itself -->
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/scenes.css">
+<script type="module" src="js/main.js"></script>
 <noscript><p style="padding:24px">Slide &amp; Match needs JavaScript.</p></noscript>
 </body>
 </html>

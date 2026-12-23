@@ -1,0 +1,3 @@
+import assert from 'assert';import {photoLayout} from '/tmp/claude-0/s/784372650524/scratchpad/folkjs/photo.js';
+let k=0;for(const n of[1,2,7,40,299,301,1200,11746,60000,200000])for(const f of['mixed','rainbow','heart','star'])for(const [W,H] of[[340,272],[340,456],[590,366]]){const fr=Math.min(12,n),c=Array(6).fill(0);for(let i=0;i<n-fr;i++)c[(i*7)%6]++;
+const L=photoLayout({n,colors:c,W,H,frontN:fr,formation:f,seed:n});assert.equal(L.X.length+L.front.length,n);const h=Array(6).fill(0);for(const x of L.C)h[x]++;assert.deepEqual(h,c);for(let i=0;i<L.crowd;i++)assert(L.X[i]>=0&&L.X[i]<=W&&L.Y[i]>-L.S[i]&&L.Y[i]<H&&L.S[i]>0);k++}console.log(k,'layouts ok');

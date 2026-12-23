@@ -1,0 +1,14 @@
+const {chromium}=require('playwright');const fs=require('fs');const sv=n=>JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-'+n+'.json','utf8'));
+(async()=>{const b=await chromium.launch();
+{ // boot: js held back
+ const p=await b.newPage({viewport:{width:390,height:740}});await p.route('**/main.js',r=>setTimeout(()=>r.continue(),1500));await p.goto('http://localhost:8796/',{waitUntil:'commit'});await p.waitForTimeout(900);await p.screenshot({path:'s/boot.png'});await p.waitForFunction(()=>window.__skyv);console.log('boot gone',await p.evaluate(()=>!document.querySelector('.boot')));await p.close();}
+{ // no images at all
+ const c=await b.newContext({viewport:{width:390,height:740}});await c.addInitScript(ls=>{for(const k in ls)localStorage.setItem(k,ls[k])},sv('mid'));const p=await c.newPage();const er=[];p.on('pageerror',e=>er.push(e.message));await p.route('**/*.webp',r=>r.abort());await p.goto('http://localhost:8796/');await p.waitForFunction(()=>window.__skyv);await p.waitForTimeout(2500);await p.screenshot({path:'s/noimg-home.png'});await p.evaluate(()=>__skyv.ui.map());await p.waitForTimeout(900);await p.screenshot({path:'s/noimg-map.png'});
+ await p.evaluate(async()=>{const l=await import('/js/levels.js');__skyv.startLevel(l.LEVELS[8])});await p.waitForTimeout(2500);await p.screenshot({path:'s/noimg-game.png'});console.log('noimg err',er);await c.close();}
+{ // flow: home -> map -> level -> home, back, theme switch, reduced
+ const c=await b.newContext({viewport:{width:390,height:740},reducedMotion:'reduce'});await c.addInitScript(ls=>{for(const k in ls)localStorage.setItem(k,ls[k])},sv('mid'));const p=await c.newPage();const er=[];p.on('pageerror',e=>er.push(e.message));await p.goto('http://localhost:8796/');await p.waitForFunction(()=>window.__skyv);await p.waitForTimeout(1500);
+ const st=()=>p.evaluate(()=>[__skyv.ui.current,[...document.querySelectorAll('.sc-layer>*')].map(e=>e.className).join('|'),document.getAnimations().filter(a=>a.playState==='running'&&a.effect.target.closest?.('.sc-layer')).length]);console.log(await st());
+ await p.evaluate(()=>{document.documentElement.dataset.theme='dark'});await p.waitForTimeout(700);console.log(await st());await p.evaluate(()=>{delete document.documentElement.dataset.theme});
+ await p.evaluate(()=>__skyv.ui.map());await p.waitForTimeout(700);console.log(await st(),await p.evaluate(()=>[document.querySelector('.lvl.current').getBoundingClientRect().top,document.documentElement.scrollHeight,document.documentElement.scrollWidth]));
+ await p.click('.lvl.current');await p.waitForTimeout(700);console.log(await st());await p.goBack();await p.waitForTimeout(700);await p.goBack();await p.waitForTimeout(700);console.log(await st(),er);await c.close();}
+await b.close()})();

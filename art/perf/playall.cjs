@@ -1,0 +1,7 @@
+// normal play on several levels, looking for errors: node playall.cjs
+const L=require('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/lib.cjs'),fs=require('fs');const base=JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-all48.json'));
+const V=[['normal',{},[3,12,22,30]],['fast',{fast:1},[9,17,41]],['reduced',{reduced:true},[14,33]],['dark cb small',{dark:true,w:360,h:640,cb:1},[26,46]]];
+(async()=>{for(const [n,o,lv] of V){const ls={...base},d=JSON.parse(ls['skyv-v2']);d.settings=d.settings||{};if(o.cb)d.settings.colorblind=true;if(o.fast)d.settings.fast=d.settings.fastPlay=true;ls['skyv-v2']=JSON.stringify(d);const t=await L.open({ls,dpr:2,...o}),p=t.p;
+for(const id of lv){await L.start(p,id);await p.waitForTimeout(1200);if(o.fast)await p.evaluate(()=>__skyv.session.board.setFast(true));for(let r=0;r<2;r++){if(await p.evaluate(()=>!__skyv.session||__skyv.session.state.over))break;const h=await L.hintShift(p);if(h&&h.axis)await L.drag(p,h);await L.fastRound(p);await L.idle(p).catch(()=>console.log('idle timeout'));}
+const i=await L.info(p),q=await p.evaluate(()=>{const s=__skyv.session;if(!s)return null;const x=s.board.debugPerf();return [x.canvases,(x.canvasBytes/1e6).toFixed(1)+' MB',x.painter.bad,x.painter.badStr.slice(0,60),(x.painter.bitmaps/1e6).toFixed(1)+' MB bm',(x.painter.cuts/1e6).toFixed(1)+' MB cuts',s.board.debugSprites().length]});console.log(n,id,JSON.stringify(i),JSON.stringify(q))}
+console.log(n,'errors',t.errs.filter(e=>!/404/.test(e)));await t.b.close()}})()

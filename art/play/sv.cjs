@@ -1,0 +1,5 @@
+const L=require('./lib.cjs'),fs=require('fs');const {ok}=L;const src=fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/t2.cjs','utf8');const F=eval(src.match(/const F=(p=>[\s\S]*?\}\);)/)[1].slice(0,-1));
+(async()=>{for(const n of ['early','mid','all48','tour32']){const ls=L.save(n);const o=await L.open({url:L.OLD,ls}),A=await F(o.p);await o.b.close();const t=await L.open({ls}),B=await F(t.p);
+const df=Object.keys(A).filter(k=>JSON.stringify(A[k])!==JSON.stringify(B[k]));ok(n+' identical '+Object.keys(A).length+' fields',!df.length,df.map(k=>[k,JSON.stringify(A[k])?.slice(0,200),JSON.stringify(B[k])?.slice(0,200)]));
+const raw=JSON.parse(ls['skyv-v2']);const now=JSON.parse((await L.ls(t.p))['skyv-v2']);ok(n+' stored text keeps every old key',Object.keys(raw).every(k=>k in now),Object.keys(raw).filter(k=>!(k in now)));console.log(n,'stars',B.stars,'rescued',B.total,'medals',B.medals);
+await t.p.reload();await t.p.waitForFunction(()=>window.__skyv);ok(n+' same after reload',JSON.stringify(await F(t.p))===JSON.stringify(B));console.log(t.errs);await t.b.close()}})()

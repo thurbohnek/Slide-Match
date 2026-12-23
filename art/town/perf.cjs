@@ -1,0 +1,11 @@
+const L=require('./lib.cjs');
+(async()=>{const a=process.argv;const t=await L.open({old:a[2]=='old',save:a[3]||'full',dark:a.includes('dark'),town:false,dpr:3});const p=t.p,cdp=await t.c.newCDPSession(p);await p.waitForTimeout(1500);
+await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});await cdp.send('Performance.enable');
+await p.evaluate(()=>{window.__lt=[];new PerformanceObserver(l=>{for(const e of l.getEntries())__lt.push(Math.round(e.duration))}).observe({entryTypes:['longtask']});window.__f=[];let q=performance.now();const f=t=>{__f.push(t-q);q=t;requestAnimationFrame(f)};requestAnimationFrame(f)});
+const m=async()=>{const r=await cdp.send('Performance.getMetrics');const g=k=>r.metrics.find(x=>x.name===k).value;return{t:g('TaskDuration'),s:g('ScriptDuration'),y:g('RecalcStyleDuration'),l:g('LayoutDuration')}};
+const seg=async(n,ms,f)=>{await p.evaluate(()=>{__lt.length=0;__f.length=0});const A=await m();await f();const B=await m();const r=await p.evaluate(()=>({lt:__lt.slice(),f:__f.slice()}));const tot=r.f.reduce((x,y)=>x+y,0),s=[...r.f].sort((x,y)=>x-y);console.log(a[2],n.padEnd(14),'main',((B.t-A.t)*1e3|0)+'ms','script',((B.s-A.s)*1e3)|0,'fps',(r.f.length/tot*1e3).toFixed(1),'p95',s[s.length*.95|0]|0,'long max/sum',Math.max(0,...r.lt),r.lt.reduce((x,y)=>x+y,0))};
+await seg('open 4s',0,async()=>{await p.evaluate(()=>{__skyv.ui.town({noGazette:true})});await p.waitForTimeout(4000)});
+await seg('idle 4s',0,async()=>{await p.evaluate(()=>dispatchEvent(new Event('keydown')));await p.waitForTimeout(4000)});
+await seg('scroll 4s',0,async()=>{await p.evaluate(()=>new Promise(r=>{const e=document.querySelector('.town-pan');e.scrollLeft=0;const T=performance.now();const f=t=>{const k=(t-T)/4000;e.scrollLeft=(e.scrollWidth-e.clientWidth)*Math.min(1,k);k<1?requestAnimationFrame(f):r()};requestAnimationFrame(f)}))});
+await p.waitForTimeout(6500);await seg('rest 4s',0,()=>p.waitForTimeout(4000));
+if(t.errs.length)console.log(t.errs.slice(0,2));await t.b.close()})();

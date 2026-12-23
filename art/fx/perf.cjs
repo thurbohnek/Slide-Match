@@ -1,0 +1,12 @@
+// CPU of the main thread per frame in a big chain, fixed frame count (virtual clock), so other load on the machine does not count.
+// node perf.cjs [runs]   : x4 = what a 4x slower phone would use per frame
+const L=require('./lib.cjs'),fs=require('fs'),clock=require('./clock.cjs');const ls=JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-all48.json'));
+const med=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
+(async()=>{const VS=(process.argv[3]||'old,new').split(',');const R=Object.fromEntries(VS.map(v=>[v,[]]));for(let k=0;k<(+process.argv[2]||2);k++)for(const v of k%2?[...VS].reverse():VS){
+ const t=await L.open({url:v==='old'?L.OLD:L.NEW,ls,w:390,h:740,dpr:2,init:clock});if(v==='nofig'){await t.p.route(/(hbear|rig|wear|h[a-z]+)\.webp/,r=>r.abort());await t.p.reload();await t.p.waitForFunction(()=>window.__skyv)}await L.start(t.p,9);await t.p.waitForTimeout(1500);
+ await L.setup(t.p,{tiles:[[3,1,2],[3,2,2],[3,3,2,'circus'],[3,4,2],[1,1,0,'bearer'],[5,5,1,'acrobat'],[2,5,3,'conductor']]});await t.p.waitForTimeout(400);
+ const c=await t.p.context().newCDPSession(t.p);await c.send('Performance.enable',{timeDomain:'threadTicks'});const M=async()=>Object.fromEntries((await c.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+ await t.p.evaluate(V=>{const s=__skyv.session,E=__skyv.engine;if(V==='nofx')for(const k of ['sparkle','stars','puff','glint','ring','beam','gather','fly','rise','pebbles','rays','motes','burst','snow','flash'])if(s.fx[k])s.fx[k]=()=>{};let x=12345;Math.random=()=>{x=(x*16807)%2147483647;return x/2147483647};__clk.freeze();const nf=V==='nofx';window.__e=E.resolveRound(s.state).events;window.__dn=0;s.board.playEvents(__e,{fx:s.fx,audio:__skyv.audio,quips:false}).then(()=>__dn=1)},v);
+ const a=await M();const n=await t.p.evaluate(async()=>{let n=0,pk=0;window.__fxT=0;while(!__dn&&n<700){__clk.step(16.67);n++;pk=Math.max(pk,__skyv.session.fx.count||0);await new Promise(r=>__clk.rr(()=>setTimeout(r,0)))}return [n,pk,__e.map(e=>e.type).filter(x=>x==='activate'||x==='cascade').length]});const b=await M();
+ const d=q=>+((b[q]-a[q])*1000/n[0]).toFixed(2);const r={frames:n[0],particles:n[1],chain:n[2],task:d('TaskDuration'),script:d('ScriptDuration'),style:d('RecalcStyleDuration'),layout:d('LayoutDuration'),x4:+(d('TaskDuration')*4).toFixed(1)};R[v].push(r);console.log(v,JSON.stringify(r),t.errs.filter(e=>/PAGE/.test(e)));await t.b.close();}
+ for(const v in R)console.log(v,'median',Object.keys(R[v][0]).map(k=>k+' '+med(R[v].map(x=>x[k]))).join(' '))})()

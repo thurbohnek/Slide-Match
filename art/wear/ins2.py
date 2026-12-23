@@ -1,0 +1,22 @@
+p='/home/user/skyv/game/js/figures.js'; s=open(p,encoding='utf8').read()
+def r(a,b,c=1):
+    global s
+    assert s.count(a)==c,(s.count(a),a[:90]); s=s.replace(a,b)
+r("const wAsk=n=>{const k=n.slice(0,n.indexOf('.'));if(!wAsked.has(k)){wAsked.add(k);loadPacks([k])}return false};","const wAsk=n=>needPack(n.slice(0,n.indexOf('.')))&&hasSpr(n);")
+r("const wAsked=new Set();\n","")
+if 'needPack' not in s[:s.index("from './sprites.js'")]: r("packVersion } from './sprites.js'","packVersion, needPack } from './sprites.js'")
+r("collar(hx,47.6+by,32)","collar(hx,47.6+by,32,0,by)"); r("collar(53,47.4+by,20)","collar(53,47.4+by,20,90,by)")
+r("topHat(hx+1.5,hy-13.2,-9,p)","topHat(hx+1.5,hy-13.2,-9,p,0,hx,hy)"); r("topHat(48,hy-14,-12,p)","topHat(48,hy-14,-12,p,90,49,hy)"); r("topHat(hcx+1.5*ca-1*sa,hy-13.2-.8*as,-9*ca-12*sa,p)","topHat(hcx+1.5*ca-1*sa,hy-13.2-.8*as,-9*ca-12*sa,p,a2,hcx,hy)")
+r("pipCap(49,hy,.97)","pipCap(49,hy,.97,90)"); r("postCapFront(hcx,hy):look.pip?pipCap(hcx,hy):","postCapFront(hcx,hy,a2):o.__acc&&o.__acc.guard?capFront(hcx,hy,a2):look.pip?pipCap(hcx,hy,1,a2):")
+r("whistleG(55,51+by,80)","(W3('wear.lan',90,0,by)||whistleG(55,51+by,80))")
+r("bodyDeco=`<path d=\"M44,${f1(41+by)}","bodyDeco=W3('wear.sash',90,0,by)||`<path d=\"M44,${f1(41+by)}")
+r("bodyDeco=`<path d=\"M38.6,${f1(45.5+by)}","bodyDeco=W3('wear.sash',0,0,by)||`<path d=\"M38.6,${f1(45.5+by)}")
+r("${acc&&acc.trav?`<path d=\"M46.4,${f1(43.4+by)}","${acc&&acc.trav?wHas('wearx.pack.0')?packStraps(by,90):`<path d=\"M46.4,${f1(43.4+by)}")
+r("skate([sx,F[1]],0,false,rx)","skate([sx,F[1]],0,false,rx,a2)",2)
+r("(Math.abs(ca)<.3?muffSvg(hcx,hy,p,0,1):muffSvg(hcx,hy,p,ca))","(Math.abs(ca)<.3?muffSvg(hcx,hy,p,0,1,a2):muffSvg(hcx,hy,p,ca,0,a2))")
+r("  if(kind==='acrobat'){\n    const pts=","  const sash3=kind==='acrobat'?W3('wear.sash',a2,0,by):'';chest+=sash3;\n  if(kind==='postman'&&wHas('wear.bag.0'))chest+=W3('wear.bag',a2,0,by);\n  if(o.__acc&&o.__acc.guard&&wHas('wear.vest.0'))chest+=W3('wear.vest',a2,0,by)+W3('wear.lan',a2,0,by);\n  if(o.__acc&&o.__acc.trav&&wHas('wearx.pack.0'))chest+=W3('wearx.pack',a2,0,by);\n  if(kind==='acrobat'&&!sash3){\n    const pts=")
+r("  if(kind==='bearer'){\n    const cx=hcx+1.2*sa","  if(kind==='bearer')helmet=W3('wear.lift',a2,hcx-50,hy-29);\n  if(kind==='bearer'&&!helmet){\n    const cx=hcx+1.2*sa")
+r("  if(kind==='circus'){const bs=[];","  if(kind==='circus')collarF=W3('wear.collar',a2,0,by);\n  if(kind==='circus'&&!collarF){const bs=[];")
+g="`<path d=\"M26,51.4q4,-5 10,-3.6l-.4,4Z\" fill=\"${col}\"/><path d=\"M74,51.4q-4,-5 -10,-3.6l.4,4Z\" fill=\"${col}\"/>`+hand(31)+hand(69);"
+r("+"+g,"+(wHas('wear.grip.0')?w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),31,52)+w0('wear.grip.'+Math.max(0,SKIN.indexOf(skin)),69,52):"+g[:-1]+");",2)
+open(p,'w',encoding='utf8').write(s)

@@ -69,7 +69,15 @@
 //     onLeaveGame(){ board?.destroy(); fx?.destroy?.(); }, onLook(l){ board?.setLook(l); } });
 //   ui.home();
 
+import { loadIcons } from './icons.js';   // pass9: rendered icons
+import * as T3 from './town3d.js';
+import { flatten, flatFor, bakeStr, nightArt, nightVersion } from './townflat.js';   // pass9 TOWN: the rendered town
 import { createPhoto, drawThumb, photoAspect, VARIANTS } from './photo.js';   // pass8 C2: town photo
+import * as SC from './scenes.js';   // pass9: rendered scenery (home, places, lettering, map)
+import { warmLevel, loadLevelPacks } from './board.js';
+import { compile, paint, rest as releaseTiles } from './tilecanvas.js';
+import { pictures, cutReady } from './tilepaint.js';
+import { openSprites, cutsDone, sprInline, spr, hasSpr, needPack, packMisses, packVersion } from './sprites.js';   // pass9: rendered parts inside SVG-as-image
 
 // ─────────────────────────────────────────── hjelpere ───────────────────────────────────────────
 const NBSP = ' ';
@@ -245,8 +253,9 @@ export function goalText(g, more = false) {
     default: return `${g.type} ${n}`;
   }
 }
+const GOAL_IC = { score: 'star', link: 'chain', rescue: 'none' };
 function goalIcon(g, F) {
-  const s = (inner, vb = '0 0 24 24') => `<svg class="gi" viewBox="${vb}" aria-hidden="true">${inner}</svg>`;
+  const s = (inner, vb = '0 0 24 24') => `<svg data-ic="${GOAL_IC[g.type] || g.type}" class="gi" viewBox="${vb}" aria-hidden="true">${inner}</svg>`;
   switch (g.type) {
     case 'score': return s(`<path d="M12 2.6l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.4l-5.6 3.2 1.3-6.2L3 9.1l6.3-.7z" fill="#f4a72c" stroke="#b86d00" stroke-width="1.2" stroke-linejoin="round"/>`);
     case 'rescue': {
@@ -306,37 +315,37 @@ const STAR_PATH = 'M12 1.8l3.1 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.6l-6.4 3.6 1.5-7.
 const starSvg = (on, cls = '') => `<svg class="star ${on ? 'on' : ''} ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path class="star-bg" d="${STAR_PATH}"/><path class="star-fg" d="${STAR_PATH}"/></svg>`;
 const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  bulb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a6.6 6.6 0 0 0-3.9 11.9c.8.6 1.2 1.4 1.2 2.3v.6h5.4V17c0-.9.4-1.7 1.2-2.3A6.6 6.6 0 0 0 12 2.8z" fill="#ffd34d" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.4 19.4h5.2M10.2 21.6h3.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M10.4 13.6c0-2 .6-3 1.6-3s1.6 1 1.6 3" fill="none" stroke="#b86d00" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="9.6" cy="7.4" rx="1.3" ry="2" fill="#fff" opacity=".7" transform="rotate(30 9.6 7.4)"/></svg>',
+  bulb: '<svg data-ic="bulb" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8a6.6 6.6 0 0 0-3.9 11.9c.8.6 1.2 1.4 1.2 2.3v.6h5.4V17c0-.9.4-1.7 1.2-2.3A6.6 6.6 0 0 0 12 2.8z" fill="#ffd34d" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M9.4 19.4h5.2M10.2 21.6h3.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M10.4 13.6c0-2 .6-3 1.6-3s1.6 1 1.6 3" fill="none" stroke="#b86d00" stroke-width="1.3" stroke-linecap="round"/><ellipse cx="9.6" cy="7.4" rx="1.3" ry="2" fill="#fff" opacity=".7" transform="rotate(30 9.6 7.4)"/></svg>',
   menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
-  lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.6" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',
+  lock: '<svg data-ic="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.6" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',
   soundOn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   soundOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
-  grid: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.6" fill="currentColor"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="6" r="2.6" fill="currentColor"/><circle cx="6" cy="18" r="2.6" fill="currentColor"/><circle cx="18" cy="18" r="2.6" fill="currentColor"/><path d="M6 6l6 6 6-6M6 18l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".5"/></svg>',
+  grid: '<svg data-ic="board" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.6" fill="currentColor"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="6" r="2.6" fill="currentColor"/><circle cx="6" cy="18" r="2.6" fill="currentColor"/><circle cx="18" cy="18" r="2.6" fill="currentColor"/><path d="M6 6l6 6 6-6M6 18l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".5"/></svg>',
   sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M12 12.4l1.2 2.4 2.6.3-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.3z" fill="currentColor"/></svg>',
-  town: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 20.5h19M4 20.5V11l5-4 5 4v9.5M14 20.5v-7h6.5v7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/><path d="M7.5 20.5v-4h3v4" fill="currentColor"/></svg>',
+  town: '<svg data-ic="town" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 20.5h19M4 20.5V11l5-4 5 4v9.5M14 20.5v-7h6.5v7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/><path d="M7.5 20.5v-4h3v4" fill="currentColor"/></svg>',
   hood: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="6" cy="5.6" r="2.6" fill="currentColor"/><circle cx="18" cy="5.6" r="2.6" fill="currentColor"/><ellipse cx="12" cy="14" rx="5" ry="4.6" fill="currentColor" opacity=".45"/></svg>',
   copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M5 15.5V6.5A2.5 2.5 0 0 1 7.5 4h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   // pass 8 (C1): hjelpemidlene fylt i to toner (som kisten og kronen), like tydelige på kort, mørk bunn og honning-knapp
-  hammer: '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-35 12 12)" stroke-width="1.4" stroke-linejoin="round"><rect x="10.3" y="9" width="3.4" height="13.4" rx="1.6" fill="#d99a55" stroke="#8a5a2b"/><rect x="4.4" y="3" width="15.2" height="7.6" rx="2.2" fill="#8fb0cf" stroke="#46607c"/><path d="M6.6 5.2h7" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" stroke-linecap="round"/></g></svg>',
-  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc43d" stroke="#8a4b00" stroke-width="1.5"/><path d="M5.8 12.2h5.4M8.5 9.5v5.4" stroke="#5a3000" stroke-width="2.4" stroke-linecap="round"/><path d="M13.9 9.6l2.4-1.7v8.6" fill="none" stroke="#5a3000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  round: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#3fd7a2" stroke="#0d6b4a" stroke-width="1.5"/><path d="M17.3 9.4A6 6 0 1 0 18 12" fill="none" stroke="#06432d" stroke-width="2.1" stroke-linecap="round"/><path d="M18.4 6.2v3.6h-3.6" fill="none" stroke="#06432d" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9.8v4.4M9.8 12h4.4" stroke="#06432d" stroke-width="1.9" stroke-linecap="round"/></svg>',
-  noUndo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4.6 9H14a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 21L20 3" stroke="#ef476f" stroke-width="2.8" stroke-linecap="round"/></svg>',
-  shuffle: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 17h3.4c4.6 0 6.6-10 11.2-10h3M18 3.8L21.2 7 18 10.2" stroke="#1d5f9e" stroke-width="4.4"/><path d="M2.8 17h3.4c4.6 0 6.6-10 11.2-10h3M18 3.8L21.2 7 18 10.2" stroke="#5db8fa" stroke-width="2.2"/><path d="M2.8 7h3.4c4.6 0 6.6 10 11.2 10h3M18 13.8l3.2 3.2-3.2 3.2" stroke="#a3224a" stroke-width="4.4"/><path d="M2.8 7h3.4c4.6 0 6.6 10 11.2 10h3M18 13.8l3.2 3.2-3.2 3.2" stroke="#ff7d9d" stroke-width="2.2"/></g></svg>',
-  chest: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5h18v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5z" fill="#c98b4b" stroke="#8a5a2b" stroke-width="1.4"/><path d="M3 10.5V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v2.5z" fill="#e2a865" stroke="#8a5a2b" stroke-width="1.4"/><rect x="10" y="9" width="4" height="5" rx="1" fill="#f4a72c" stroke="#8a5a2b" stroke-width="1.2"/></svg>',
-  crown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.5l-1-10 5.5 4L12 4.5l4.5 8 5.5-4-1 10z" fill="#f4a72c" stroke="#8a4b00" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="14.5" r="1.7" fill="#fff3c4"/></svg>',
-  flame: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c1 3.6 5.6 5.8 5.6 11a5.6 5.6 0 0 1-11.2 0c0-2.6 1.4-4 2.4-5 .2 1.6 1 2.6 2 3 0-3.6-.2-6.2 1.2-9z" fill="#ff8a4c"/><path d="M12 12c.6 1.6 2.6 2.4 2.6 4.6a2.6 2.6 0 0 1-5.2 0c0-1.6 1.4-2.6 2.6-4.6z" fill="#ffc43d"/></svg>',
+  hammer: '<svg data-ic="hammer" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(-35 12 12)" stroke-width="1.4" stroke-linejoin="round"><rect x="10.3" y="9" width="3.4" height="13.4" rx="1.6" fill="#d99a55" stroke="#8a5a2b"/><rect x="4.4" y="3" width="15.2" height="7.6" rx="2.2" fill="#8fb0cf" stroke="#46607c"/><path d="M6.6 5.2h7" stroke="#fff" stroke-opacity=".7" stroke-width="1.5" stroke-linecap="round"/></g></svg>',
+  plus: '<svg data-ic="plus" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#ffc43d" stroke="#8a4b00" stroke-width="1.5"/><path d="M5.8 12.2h5.4M8.5 9.5v5.4" stroke="#5a3000" stroke-width="2.4" stroke-linecap="round"/><path d="M13.9 9.6l2.4-1.7v8.6" fill="none" stroke="#5a3000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  round: '<svg data-ic="round" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#3fd7a2" stroke="#0d6b4a" stroke-width="1.5"/><path d="M17.3 9.4A6 6 0 1 0 18 12" fill="none" stroke="#06432d" stroke-width="2.1" stroke-linecap="round"/><path d="M18.4 6.2v3.6h-3.6" fill="none" stroke="#06432d" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 9.8v4.4M9.8 12h4.4" stroke="#06432d" stroke-width="1.9" stroke-linecap="round"/></svg>',
+  noUndo: '<svg data-ic="noundo" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4.6 9H14a5 5 0 0 1 0 10h-3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 21L20 3" stroke="#ef476f" stroke-width="2.8" stroke-linecap="round"/></svg>',
+  shuffle: '<svg data-ic="shuffle" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 17h3.4c4.6 0 6.6-10 11.2-10h3M18 3.8L21.2 7 18 10.2" stroke="#1d5f9e" stroke-width="4.4"/><path d="M2.8 17h3.4c4.6 0 6.6-10 11.2-10h3M18 3.8L21.2 7 18 10.2" stroke="#5db8fa" stroke-width="2.2"/><path d="M2.8 7h3.4c4.6 0 6.6 10 11.2 10h3M18 13.8l3.2 3.2-3.2 3.2" stroke="#a3224a" stroke-width="4.4"/><path d="M2.8 7h3.4c4.6 0 6.6 10 11.2 10h3M18 13.8l3.2 3.2-3.2 3.2" stroke="#ff7d9d" stroke-width="2.2"/></g></svg>',
+  chest: '<svg data-ic="chest" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5h18v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5z" fill="#c98b4b" stroke="#8a5a2b" stroke-width="1.4"/><path d="M3 10.5V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v2.5z" fill="#e2a865" stroke="#8a5a2b" stroke-width="1.4"/><rect x="10" y="9" width="4" height="5" rx="1" fill="#f4a72c" stroke="#8a5a2b" stroke-width="1.2"/></svg>',
+  crown: '<svg data-ic="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.5l-1-10 5.5 4L12 4.5l4.5 8 5.5-4-1 10z" fill="#f4a72c" stroke="#8a4b00" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="14.5" r="1.7" fill="#fff3c4"/></svg>',
+  flame: '<svg data-ic="flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c1 3.6 5.6 5.8 5.6 11a5.6 5.6 0 0 1-11.2 0c0-2.6 1.4-4 2.4-5 .2 1.6 1 2.6 2 3 0-3.6-.2-6.2 1.2-9z" fill="#ff8a4c"/><path d="M12 12c.6 1.6 2.6 2.4 2.6 4.6a2.6 2.6 0 0 1-5.2 0c0-1.6 1.4-2.6 2.6-4.6z" fill="#ffc43d"/></svg>',
 };
 
 // ─────────────────────────────────────────── createUI ───────────────────────────────────────────
 // medalje (mestring): on = vunnet; cls 'new' animeres
 const medalSvg = (on, cls = '') => `<svg class="medal ${on ? 'on' : ''} ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path class="m-rib" d="M7 1.5h4l2.2 7.2-3.4 1.6zM17 1.5h-4l-2.2 7.2 3.4 1.6z"/><circle class="m-disc" cx="12" cy="15" r="7.2"/><path class="m-star" d="M12 10.6l1.35 2.75 3.03.44-2.19 2.13.52 3.02L12 17.5l-2.71 1.44.52-3.02-2.19-2.13 3.03-.44z"/></svg>`;
-const ALBUM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18.5" rx="2.6" fill="currentColor" opacity=".25"/><rect x="4" y="3" width="16" height="18.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="3.2" fill="currentColor"/><path d="M7.4 17.6c.8-2.4 2.6-3.6 4.6-3.6s3.8 1.2 4.6 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const FLAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 21.5V3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.5 3.6h12l-2.8 4.2 2.8 4.2h-12z" fill="#ef476f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="11.6" cy="7.8" r="1.6" fill="#fff3c4"/></svg>';
+const ALBUM_SVG = '<svg data-ic="album" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18.5" rx="2.6" fill="currentColor" opacity=".25"/><rect x="4" y="3" width="16" height="18.5" rx="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="3.2" fill="currentColor"/><path d="M7.4 17.6c.8-2.4 2.6-3.6 4.6-3.6s3.8 1.2 4.6 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const FLAG_SVG = '<svg data-ic="flag" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 21.5V3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.5 3.6h12l-2.8 4.2 2.8 4.2h-12z" fill="#ef476f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="11.6" cy="7.8" r="1.6" fill="#fff3c4"/></svg>';
 // snøfnugg (vinterkapittelet på kartet)
 const FLAKE_PATH = 'M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2L3.8 16.8M9.6 3.9L12 6.3l2.4-2.4M9.6 20.1L12 17.7l2.4 2.4M3.2 10.4l3.3.9-.9 3.3M20.8 13.6l-3.3-.9.9-3.3M4.2 15.5l3.2-.9.9 3.3M19.8 8.5l-3.2.9-.9-3.3';
-const FLAKE_SVG = `<svg class="flake" viewBox="0 0 24 24" aria-hidden="true"><path d="${FLAKE_PATH}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const FLAKE_SVG = `<svg data-ic="flake" class="flake" viewBox="0 0 24 24" aria-hidden="true"><path d="${FLAKE_PATH}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const SNOWFLAKES = Array.from({ length: 16 }, (_, i) => {
   const h = (Math.imul(i + 3, 2654435761) >>> 0), x = 8 + (h % 284), y = 6 + ((h >>> 9) % 108), s = .35 + ((h >>> 17) % 5) * .12;
   return `<g transform="translate(${x} ${y}) scale(${s.toFixed(2)}) translate(-12 -12)" style="--i:${i % 7}" class="sf"><path d="${FLAKE_PATH}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></g>`;
@@ -346,6 +355,8 @@ const aOrAn = w => (/^[aeiou]/i.test(String(w)) ? `an ${w}` : `a ${w}`);
 export function createUI(rootEl, deps = {}) {
   const F = deps.figures, S = deps.store, A = deps.audio || {}, LV = deps.levels || {};
   const LEVELS = LV.LEVELS || [], CHAPTERS = LV.CHAPTERS || [];
+  needPack('look');                                                             // pass9 LOOK: the pointing glove (10 KB)
+  setTimeout(() => loadIcons('icons2'), 9000);   // pass9: souvenirs can wait (drawn fallback); the main sheet: main.js, after the figures
   if (!F || !S) throw new Error('createUI: deps.figures and deps.store are required');
   const today = () => (deps.today ? deps.today() : S.todayStr ? S.todayStr() : new Date().toISOString().slice(0, 10));
   const snd = (name, ...a) => { try { A[name]?.(...a); } catch (e) {} };
@@ -418,7 +429,7 @@ export function createUI(rootEl, deps = {}) {
     if (!fnS('tourChoice') || !fnS('tourTwistFor') || tourGate()) return '';
     let two = null, on = null; try { two = S.tourChoice(data, n); on = S.tourTwistFor(data, n); } catch (e) {}
     if (!two || savedRun()?.level?.tour === n) return '';
-    return `<div class="m8-road" role="group" aria-label="Choose your road to stop ${n}"><p>Choose your road</p>${two.map(id => { const t = LV.TOUR_TWISTS?.[id] || { name: id, text: '' }; return `<button type="button" data-road="${esc(id)}" aria-pressed="${id === on}"><b>${esc(t.name)}</b><small>${esc(t.text)}</small></button>`; }).join('')}</div>`;
+    return `<div class="m8-road ${SC.sign3d() ? 'has-sign' : ''}" role="group" aria-label="Choose your road to stop ${n}"><p>${SC.sign3d()}<span>Choose your road</span></p>${two.map(id => { const t = LV.TOUR_TWISTS?.[id] || { name: id, text: '' }; return `<button type="button" data-road="${esc(id)}" aria-pressed="${id === on}"><b>${esc(t.name)}</b><small>${esc(t.text)}</small></button>`; }).join('')}</div>`;
   }
   function wireRoad(scope, n, then) {
     for (const b of $$(scope, '[data-road]')) b.addEventListener('click', () => {
@@ -478,6 +489,9 @@ export function createUI(rootEl, deps = {}) {
   // skjermleser: en høflig aria-live-region (ui.announce) – egen, så toasts og hint ikke krangler om den
   const liveEl = document.createElement('div'); liveEl.className = 'sr'; liveEl.setAttribute('role', 'status'); liveEl.setAttribute('aria-live', 'polite'); liveEl.setAttribute('aria-atomic', 'true');
   rootEl.append(stage, toastEl, liveEl);
+  // pass9 SCENES: one fixed picture behind all screens; each screen says which place it is in
+  const scene = SC.sceneLayer(rootEl);
+  const sceneOf = level => SC.levelScene(level, level?.tour ? regionAt(level.tour)?.id : null, isWinter(level));
   let liveTimer = 0;
   function announce(text) {
     const t = String(text ?? '').trim(); if (!t) return;
@@ -529,6 +543,8 @@ export function createUI(rootEl, deps = {}) {
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
     if (prev) { void el.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('is-entering'))); }
     cur = scope;
+    if (!prev) rootEl.querySelector('.boot')?.remove();   // the loading picture from index.html
+    try { rootEl.classList.toggle('sc-home-on', name === 'home'); if (opts.scene) scene.place(opts.scene, opts.sceneQuiet); else if (name !== 'home') scene.none(); } catch (e) { console.error(e); }
     // fokus: hovedknappen der skjermen har en (intro, resultat), ellers overskriften
     const pf = opts.focus && el.querySelector(opts.focus);
     const h = el.querySelector('h1,h2');
@@ -928,8 +944,8 @@ export function createUI(rootEl, deps = {}) {
       return level ? { level, round: Math.max(1, run.round | 0), rounds: Math.max(0, run.rounds | 0), run } : null;
     } catch (e) { console.error(e); return null; }
   }
-  const GZ_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="#fff6ea" stroke="currentColor" stroke-width="1.8"/><path d="M6 8h12" stroke="currentColor" stroke-width="2.4"/><path d="M6 12h5M6 15h5M6 18h5" stroke="currentColor" stroke-width="1.4"/><rect x="13" y="11" width="5" height="7" rx="1" fill="#ef476f"/></svg>';
-  const BAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7V5.5a3.5 3.5 0 0 1 7 0V7" fill="none" stroke="#8a5a2b" stroke-width="2"/><rect x="4" y="7" width="16" height="14" rx="4" fill="#48b7f8" stroke="#22609a" stroke-width="1.5"/><rect x="7.5" y="12.5" width="9" height="6" rx="2" fill="#8fd0ff" stroke="#22609a" stroke-width="1.3"/><path d="M10 12.5v-1h4v1" stroke="#22609a" stroke-width="1.3" fill="none"/></svg>';
+  const GZ_SVG = '<svg data-ic="gazette" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="#fff6ea" stroke="currentColor" stroke-width="1.8"/><path d="M6 8h12" stroke="currentColor" stroke-width="2.4"/><path d="M6 12h5M6 15h5M6 18h5" stroke="currentColor" stroke-width="1.4"/><rect x="13" y="11" width="5" height="7" rx="1" fill="#ef476f"/></svg>';
+  const BAG_SVG = '<svg data-ic="bag" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7V5.5a3.5 3.5 0 0 1 7 0V7" fill="none" stroke="#8a5a2b" stroke-width="2"/><rect x="4" y="7" width="16" height="14" rx="4" fill="#48b7f8" stroke="#22609a" stroke-width="1.5"/><rect x="7.5" y="12.5" width="9" height="6" rx="2" fill="#8fd0ff" stroke="#22609a" stroke-width="1.3"/><path d="M10 12.5v-1h4v1" stroke="#22609a" stroke-width="1.3" fill="none"/></svg>';
   const GEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.4" fill="none" stroke="currentColor" stroke-width="4.2" stroke-dasharray="3.05 2.76"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>';
   function home(opts = {}) {
     mergeStored();                       // another tab may have saved while a level or a result was open here
@@ -993,12 +1009,12 @@ export function createUI(rootEl, deps = {}) {
           </div>
           <button class="icon-btn gear-btn" data-act="settings" aria-label="Settings" aria-haspopup="dialog">${GEAR}</button>
         </header>
-        <h1 class="logo"><span class="sr">Slide &amp; Match</span>${homeLogo(u)}</h1>
+        <h1 class="logo"><span class="sr">Slide &amp; Match</span>${SC.logo3d() || homeLogo(u)}</h1>
         <p class="tagline">Slide, match – and rescue the figures!</p>
         <svg class="hero-figs" viewBox="0 -14 500 132" aria-hidden="true">
-          <g class="hero-rail">
+          <g class="hero-rail">${SC.stage3d() || `
             <rect x="-14" y="87" width="528" height="27" rx="13.5" class="rail-frame"/>
-            ${[0, 1, 2, 3, 4].map(i => `<rect x="${i * 100 + 7}" y="91.5" width="86" height="14" rx="7" class="rail-well"/>`).join('')}
+            ${[0, 1, 2, 3, 4].map(i => `<rect x="${i * 100 + 7}" y="91.5" width="86" height="14" rx="7" class="rail-well"/>`).join('')}`}
           </g>
           <g class="hero-actors"></g>
         </svg>
@@ -1037,7 +1053,7 @@ export function createUI(rootEl, deps = {}) {
           <span class="tile-sub">${starSvg(true, 'tiny')}${st}/${maxStars}</span>${bar(st / (maxStars || 1))}</button>
         <button class="btn tile-btn" data-act="town"><span class="tile-ico ti-town">${ICON.town}</span><span class="tile-name">Town</span>
           <span class="tile-sub">${tSub}</span>${bar(tProg)}${tReady ? '<i class="tile-badge" aria-label="Ready to build">!</i>' : ''}</button>
-        <button class="btn tile-btn" data-act="wardrobe"><span class="tile-ico ti-hood"><svg viewBox="27 -6 46 46" aria-hidden="true">${hoodFig}</svg></span><span class="tile-name">Wardrobe</span>
+        <button class="btn tile-btn" data-act="wardrobe"><span class="tile-ico ti-hood"><svg data-ic="hoodie" viewBox="27 -6 46 46" aria-hidden="true">${hoodFig}</svg></span><span class="tile-name">Wardrobe</span>
           <span class="tile-sub">${hNext ? `${esc(hNext.name)} at <span class="nw">${starSvg(true, 'tiny')}${hNext.unlockStars}</span>` : 'All hoods!'}</span>${bar(hProg)}</button>
       </nav>
       ${myBirthday() ? `<div class="row-btns"><button class="btn row-btn bday-row" data-act="party"><span class="row-ico ri-party">${PARTY_SVG}</span><span class="row-txt"><b>Happy birthday!</b><small>The town is throwing you a party</small></span><span class="row-chev" aria-hidden="true">›</span></button></div>` : ''}
@@ -1107,7 +1123,17 @@ export function createUI(rootEl, deps = {}) {
       for (const ev of ['pointerdown', 'keydown', 'scroll']) window.addEventListener(ev, wake, { passive: true });
       scope.cleanups.push(() => { clearTimeout(rt); for (const ev of ['pointerdown', 'keydown', 'scroll']) window.removeEventListener(ev, wake); });
     }
+    // pass9 SCENES: the landscape behind the screen; the 3D letters and the stage move in when their pack arrives
+    try { scene.home($(scope, '.hero'), () => rootEl.classList.remove('sc-home-on')); } catch (e) { console.error(e); }
+    if (!SC.logo3d()) SC.loadLogo().then(ok => { if (!ok || cur !== scope) return;
+      const l = $(scope, '.logo-svg'), g = $(scope, '.hero-rail'); if (l) l.outerHTML = SC.logo3d(); if (g) g.innerHTML = SC.stage3d(); });
+    // the next board first (floor, rim, sparks), so that it does not change its look while somebody plays; then the rest, one after the other (LOAD)
+    later(scope, () => { loadLevelPacks(nextL).then(() => { if (nextL) SC.warmScene(sceneOf(nextL)); return SC.loadScenes(); }).then(() => { needPack('wear'); }); }, 300);
+    // pass9 TOWN: the town's pictures are fetched while the home screen rests, so that the town opens at once (not when the player saves data)
+    if (!navigator.connection?.saveData && !(navigator.deviceMemory <= 2)) later(scope, () => { const go = () => { if (cur === scope) { T3.townMode(eveNow()); T3.loadTown().then(ok => { if (ok) prebakeTown(scope); }).catch(() => {}); } }; if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go(); }, 5000);
     heroAnim(scope, $(scope, '.hero-actors'));
+    // the turns and steps the figures will show here, cut out beforehand while nothing happens (LOAD)
+    if (F.figReady(look().hood)) later(scope, async () => { try { for (let k = 1; k < 8; k++) for (let c = 0; c < 5; c++) { if (cur !== scope) return; figTurnTo(c, { face: 'happy' }, [3, 8, 14, 21, 27][c], null, c <= 2 ? 90 : -90, 0, k / 8); if (c === 4) { await cutsDone(); await new Promise(r => setTimeout(r, 60)); } } } catch (e) { console.warn(e); } }, 400);
     if (chests.length) { snd('chest'); later(scope, () => { const ch = [...scope.el.querySelectorAll('.chip-boost-sum,.chip-boost')].find(e => e.offsetWidth > 0); chestToast(chests, 3800, { bottom: true, flyTo: ch?.classList.contains('chip-boost-sum') ? ch : null }); }, 500); }
     return scope;
   }
@@ -1286,23 +1312,30 @@ export function createUI(rootEl, deps = {}) {
       const art = `<svg class="ch-art" viewBox="24 -4 52 54" aria-hidden="true">${F.fig((ch.id - 1) % 6, { face: 'happy', shadow: false }, 30 + ch.id, { hood: typeof hd === 'string' ? hd : 'bear', ...(wint ? { outfit: { neck: 'scarf' } } : {}) })}</svg>`;
       const head = `<span class="ch-num">${wint ? FLAKE_SVG : ch.id}<span class="sr">${ch.id}</span></span>${art}<div><h3>${esc(ch.name)}</h3>${full ? '' : `<p>${esc(ch.intro || '')}</p>`}</div>
           <span class="ch-stars" ${full ? `aria-label="All ${got} stars"` : ''}>${starSvg(true, 'tiny')}${full ? ICON.check : `${got}/${ls.length * 3}`}</span>`;
-      const lv = `<ol class="levels n${ls.length}">${ls.map(l => {
+      // pass9 SCENES: the levels stand along a road that winds through the place
+      const road = SC.roadFor(ls.length), won1 = l => (data.levels[l.id]?.stars | 0) > 0;
+      const stones = road.S.map(q => `<i class="stone ${won1(ls[q.to - 1]) ? 'on sp-s-on' : 'sp-s-off'}" style="left:${f1(q.x)}%;top:${f1(q.y)}px" aria-hidden="true"></i>`).join('');
+      const pic = SC.scenePic(SC.chScene(ch.id, wint));
+      const lv = `<ol class="levels n${ls.length}" style="--lh:${road.h}px;--lw:${road.w}%">${ls.map((l, li) => {
           const rec = data.levels[l.id], s = rec?.stars | 0, un = S.isLevelUnlocked(data, LEVELS, l.id);
           // Rollos rekord: «3★ = runde 4 · din beste: runde 6» (store.parInfo) – bare der 3★ mangler
           let par = null; if (un && s < 3 && fnS('parInfo')) { try { par = S.parInfo(data, l.id, l); } catch (e) { par = null; } }
           const parTxt = par?.par ? `3★ by round ${par.par}${par.best ? ` · best ${par.best}` : ''}` : '';
-          return `<li><button class="lvl ${un ? '' : 'locked'} ${l.id === nextId && un && !s ? 'current' : ''} ${s ? 'done' : ''} ${l.hard ? 'hard' : ''} ${rec?.encore ? 'm8-gold' : ''}" data-id="${l.id}" ${un ? '' : 'disabled'}
+          const cur1 = l.id === nextId && un && !s, H = l.hard ? 'h' : '', q = road.P[li];
+          const pad = rec?.encore ? 'gold' : cur1 ? H + 'cur' : s ? H + 'done' : !un ? H + 'lock' : wint && !H ? 'ice' : H + 'open';
+          return `<li style="--x:${f1(q.x - road.w / 2)}%;--y:${q.y - 30}px"><button class="lvl ${un ? '' : 'locked'} ${l.id === nextId && un && !s ? 'current' : ''} ${s ? 'done' : ''} ${l.hard ? 'hard' : ''} ${rec?.encore ? 'm8-gold' : ''}" data-id="${l.id}" ${un ? '' : 'disabled'}
             aria-label="Level ${l.id}: ${esc(l.name)}${l.hard ? ' (challenge level)' : ''}${un ? `, ${s} of 3 stars` : ', locked'}${rec?.encore ? ', Encore won' : ''}${parTxt ? `. ${parTxt}` : ''}">
-            ${l.hard ? `<span class="lvl-crown" aria-hidden="true">${ICON.crown}</span>` : ''}<span class="lvl-num">${un ? l.id : ICON.lock}</span>
+            ${l.hard ? `<span class="lvl-crown" aria-hidden="true">${ICON.crown}</span>` : ''}<span class="lvl-num sp-n-${pad}">${un ? l.id : ICON.lock}</span>
             <span class="lvl-stars">${[0, 1, 2].map(i => starSvg(i < s, 'tiny')).join('')}</span>${parTxt && s ? `<span class="lvl-par" aria-hidden="true" title="Rollo got 3★ by round ${par.par}${par.best ? ` · your best: round ${par.best}` : ''}">3★ by <span class="nw">round ${par.par}</span></span>` : ''}</button></li>`;
-        }).join('')}</ol>`;
-      const cls = `chapter ${open ? '' : 'locked'} ${wint ? 'winter' : ''} ${full ? 'full' : ''}`, sty = `style="--ch:${chColor(ch)}"`;
+        }).join('')}${stones ? `<li class="stones" role="presentation" aria-hidden="true">${stones}</li>` : ''}</ol>`;
+      const cls = `chapter land ${open ? '' : 'locked'} ${wint ? 'winter' : ''} ${full ? 'full' : ''}`, sty = `style="--ch:${chColor(ch)};--g:${SC.groundOf(SC.chScene(ch.id, wint))}"`;
       const snow = wint ? `<svg class="ch-snow" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SNOWFLAKES}</svg>` : '';
-      if (full) return `<details class="${cls}" ${sty}><summary>${head}<span class="ch-chev" aria-hidden="true">›</span></summary>${lv}</details>`;
-      return `<section class="${cls}" ${sty}>${snow}<header>${head}</header>${lv}</section>`;
+      if (full) return `<details class="${cls}" ${sty}><summary>${pic}${head}<span class="ch-chev" aria-hidden="true">›</span></summary>${lv}</details>`;
+      return `<section class="${cls}" ${sty}>${pic}${snow}<header>${head}</header>${lv}</section>`;
     }).join('');
     let toChest = (S.CHEST_EVERY || 10) - (st % (S.CHEST_EVERY || 10));
     if (fnS('nextChestAt')) { try { const nc = S.nextChestAt(data); if (nc && nc.left > 0) toChest = nc.left; } catch (e) {} }
+    SC.loadScenes();
     const scope = mount('map', `${topbar('Levels', 'home', `<span class="pill">${starSvg(true, 'pill-star')}<b>${st}</b></span>`)}
       <p class="map-legend"><span>${ICON.crown} Challenge level – extra tough</span><span>${ICON.chest} Next chest: ${toChest} more ★</span></p>
       <div class="chapters">${body}</div>
@@ -1333,7 +1366,7 @@ export function createUI(rootEl, deps = {}) {
     const svg = el.firstChild, rm = reduced();
     const color = (data.hood === 'bear' ? 1 : 3) + (id % 2), seed = 11 + id;
     // står foran nedre høyre del av knappen – ikke oppå stjernene (de tomme stjernene til gjeldende bane skjules)
-    const spot = b => ({ x: b.offsetLeft + b.offsetWidth / 2 + 24, y: b.offsetTop + 73 });
+    const spot = b => { const li = b.parentElement; return { x: (li === b.offsetParent ? li.offsetLeft : 0) + b.offsetLeft + b.offsetWidth / 2 + 30, y: (li === b.offsetParent ? li.offsetTop : 0) + b.offsetTop + 70 }; };
     let to = spot(btn), from = prevBtn && !rm ? spot(prevBtn) : to;
     const dist = Math.hypot(to.x - from.x, to.y - from.y), walkDur = dist > 4 ? Math.max(.9, dist / 70) : 0;
     const dir = to.x - from.x < -2 ? -1 : 1, D0 = .55;           // venter til skjermbyttet er ferdig
@@ -1459,7 +1492,7 @@ export function createUI(rootEl, deps = {}) {
   const twistStopHtml = tw => { const nm = String(tw.name || ''), tx = String(tw.text || '');
     if (tx && tx.toLowerCase().startsWith(nm.toLowerCase()) && !/^\s*[:–—-]/.test(tx.slice(nm.length))) return `<b>Twist of the stop:</b> ${esc(tx)}`;
     return `<b>Twist of the stop: ${esc(nm)}</b>${tx ? ` – ${esc(stripLead(tx, nm))}` : ''}`; };
-  const TWIST_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11a4 4 0 0 1 0 8H9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 12l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="17" r="2" fill="currentColor"/></svg>';
+  const TWIST_ICO = '<svg data-ic="twist" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11a4 4 0 0 1 0 8H9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M12 12l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5" cy="17" r="2" fill="currentColor"/></svg>';
   const levelHasPip = level => { try { if (typeof LV.hasPip === 'function') return !!LV.hasPip(level); } catch (e) {}
     return !!level?.pip || level?.teach === 'pip' || (level?.goals || []).some(g => g.type === 'pip') || stopTwist(level)?.id === 'pip'
       || (Array.isArray(level?.layout) && level.layout.some(row => String(row).trim().split(/\s+/).some(t => /^[0-9]?p\**$/.test(t)))); };
@@ -1471,7 +1504,7 @@ export function createUI(rootEl, deps = {}) {
     const seenK = k => !!data.seenIntro?.[`new:${k}`];
     const tw = stopTwist(level)?.id;
     if (levelHasPostman(level) && tw !== 'postman' && level.teach !== 'postman' && !seenK('postman'))
-      out.push(`<p class="new-thing"><svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2" fill="#fff6e0" stroke="#c98b4b" stroke-width="1.6"/><path d="M3.8 7l8.2 6.4L20.2 7" fill="none" stroke="#c98b4b" stroke-width="1.6" stroke-linejoin="round"/><circle cx="18.5" cy="6.5" r="3" fill="#ef476f"/></svg><span><b>New: the Postman!</b> Make a <b>P-shape of 5</b> – a 2×2 square with one more in line. He bikes to the spot your goals need most and clears the 3×3 around it.</span></p>`);
+      out.push(`<p class="new-thing"><svg data-ic="letter" class="gi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2" fill="#fff6e0" stroke="#c98b4b" stroke-width="1.6"/><path d="M3.8 7l8.2 6.4L20.2 7" fill="none" stroke="#c98b4b" stroke-width="1.6" stroke-linejoin="round"/><circle cx="18.5" cy="6.5" r="3" fill="#ef476f"/></svg><span><b>New: the Postman!</b> Make a <b>P-shape of 5</b> – a 2×2 square with one more in line. He bikes to the spot your goals need most and clears the 3×3 around it.</span></p>`);
     if (levelHasPip(level) && tw !== 'pip' && level.teach !== 'pip' && !seenK('pip'))
       out.push(`<p class="new-thing">${goalIcon({ type: 'pip' }, F)}<span><b>Meet Pip the Mischief Kid!</b> After every round he swaps places with a neighbour – the <b>↔</b> shows where. Make two matches right next to him to catch him.</span></p>`);
     return out.join('');
@@ -1487,6 +1520,7 @@ export function createUI(rootEl, deps = {}) {
     return `<svg class="rw-fig rw-pair" viewBox="-6 -16 212 118" aria-hidden="true">${t(a, (i * 2 + 1) % 6, 3)}<g transform="translate(100,0)">${t(b, (i * 2 + 3) % 6, 5)}</g></svg>`; };
   const markNewThingsSeen = level => { if (!data.seenIntro) return; if (levelHasPostman(level)) data.seenIntro['new:postman'] = true; if (levelHasPip(level)) data.seenIntro['new:pip'] = true; };
   function intro(level, opts = {}) {
+    warmLevel(level, look().hood);
     const ch = level.tour ? null : CHAPTERS.find(c => c.id === level.chapter);
     const rec = level.tour ? data.tour?.stops?.[level.tour] : data.levels[level.id];
     const sc = demoScene(level);
@@ -1551,7 +1585,7 @@ export function createUI(rootEl, deps = {}) {
           </div></details>`}
       </article>
       <div class="actionbar ${buddyOK ? 'has-buddy' : ''}">${buddyOK ? buddyBar(level, buddyPay) : ''}<button class="btn go big" data-act="play">${ICON.play}<span><b>Play!</b></span></button></div>
-    `, { ...opts, focus: '[data-act=play]', mood: introMood });
+    `, { ...opts, focus: '[data-act=play]', mood: introMood, scene: sceneOf(level), sceneQuiet: true });
     scope.el.querySelector('.intro-card')?.classList.toggle('winter', isWinter(level));
     if (cbOffer) wireSettings(scope);
     $(scope, '[data-act=encore]')?.addEventListener('click', () => { data.seenIntro[level.id] = true; markNewThingsSeen(level); persist(); playEncore(level); });
@@ -1822,8 +1856,8 @@ export function createUI(rootEl, deps = {}) {
     const T0 = performance.now();
     let last = 0, lastLabel = '';
     const hand = (x, y, press) => `<g transform="translate(${f1(x)},${f1(y)}) scale(${f1((1 - press * .1) * 100) / 100})">
-      <path d="M-6,-2 V-34 a7,7 0 0 1 14,0 V-12 l14,3 a8,8 0 0 1 6,9 l-3,22 a12,12 0 0 1 -12,10 h-14 a12,12 0 0 1 -10,-6 l-12,-20 a6,6 0 0 1 9,-8 z"
-        fill="#fff" stroke="#2a1d2e" stroke-width="4" stroke-linejoin="round"/>
+      ${hasSpr('look.hand') ? spr('look.hand', { x: -22, y: -49 }) : `<path d="M-6,-2 V-34 a7,7 0 0 1 14,0 V-12 l14,3 a8,8 0 0 1 6,9 l-3,22 a12,12 0 0 1 -12,10 h-14 a12,12 0 0 1 -10,-6 l-12,-20 a6,6 0 0 1 9,-8 z"
+        fill="#fff" stroke="#2a1d2e" stroke-width="4" stroke-linejoin="round"/>`}
       ${press > .2 ? `<circle cx="1" cy="-38" r="${f1(10 + 8 * press)}" fill="none" stroke="#fff" stroke-width="3" opacity="${f1(.6 * press)}"/>` : ''}</g>`;
     anim(now => {
       if (now - last < 28) return; last = now;
@@ -2181,6 +2215,7 @@ export function createUI(rootEl, deps = {}) {
     $(scope, '.cm-txt').textContent = String(text);
     el.dataset.mood = mood;
     el.hidden = false;
+    el.classList.remove('two'); el.classList.toggle('two', $(scope, '.cm-txt').offsetHeight > 26);      // pass9 LOOK: two lines leave no room for the name
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     d.cmOn = { t: now, mood };
     // pass 8 (charm 4): byens seks har hver sin stemme
@@ -2251,7 +2286,7 @@ export function createUI(rootEl, deps = {}) {
   }
   // pass 7 (C1): «lucky board» (A: state.lucky = {id, name, by}) – en liten kløver-lapp i HUD-en i stedet for «Level 21»
   const luckyOf = state => (state?.lucky && typeof state.lucky === 'object' && state.lucky.name ? state.lucky : null);
-  const CLOVER = '<svg class="clover" viewBox="0 0 24 24" aria-hidden="true"><g fill="#2bb673"><circle cx="8.4" cy="8.4" r="4.2"/><circle cx="15.6" cy="8.4" r="4.2"/><circle cx="8.4" cy="15.6" r="4.2"/><circle cx="15.6" cy="15.6" r="4.2"/></g><path d="M12 12c1.5 4 3.5 6.5 6.5 9" stroke="#1d8a55" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>';
+  const CLOVER = '<svg data-ic="clover" class="clover" viewBox="0 0 24 24" aria-hidden="true"><g fill="#2bb673"><circle cx="8.4" cy="8.4" r="4.2"/><circle cx="15.6" cy="8.4" r="4.2"/><circle cx="8.4" cy="15.6" r="4.2"/><circle cx="15.6" cy="15.6" r="4.2"/></g><path d="M12 12c1.5 4 3.5 6.5 6.5 9" stroke="#1d8a55" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>';
   // pass 8: bak brettet – åser og tak i kapittelets farge, så vidt synlige (ett stille bilde, ingen animasjon)
   function gameBack(level) {
     const col = level.tour ? REGION_COL[regionAt(level.tour)?.id] || '#ef476f' : level.daily ? '#ffc43d' : chColor(CHAPTERS.find(c => c.id === level.chapter));
@@ -2324,7 +2359,7 @@ export function createUI(rootEl, deps = {}) {
           <div class="g8-scroll" tabindex="0" role="region" aria-label="Rules"></div>
           <button class="btn go" data-r="close">Got it</button>
         </div>
-      </div>`, opts);
+      </div>`, { ...opts, scene: sceneOf(level) });
     gameScope = scope; gameState = state || null;
     if (isWinter(level)) scope.el.classList.add('winter');
     scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal, fxAnims: new Set(), fxTimers: new Set(), fxPausedBy: new Set(),
@@ -2465,8 +2500,8 @@ export function createUI(rootEl, deps = {}) {
   const thingOf = t => { if (!t) return null; for (const f of THING_FLAG) if (t[f]) return f; return t.kind && t.kind !== 'normal' && THING[t.kind] ? t.kind : null; };
   const thingIcon = (k, i = 0) => {
     if (k === 'snow' || k === 'paint') return goalIcon({ type: k }, F);
-    if (k === 'door') return '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="1.6" fill="#c98b4b" stroke="#8a5a2b" stroke-width="1.6"/><rect x="8" y="5.5" width="8" height="5.5" rx="1" fill="#e2a865"/><circle cx="15.8" cy="13.6" r="1.4" fill="#ffc43d"/></svg>';
-    if (k === 'void') return '<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.4 3"/></svg>';
+    if (k === 'door') return '<svg data-ic="door" class="gi" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="1.6" fill="#c98b4b" stroke="#8a5a2b" stroke-width="1.6"/><rect x="8" y="5.5" width="8" height="5.5" rx="1" fill="#e2a865"/><circle cx="15.8" cy="13.6" r="1.4" fill="#ffc43d"/></svg>';
+    if (k === 'void') return '<svg data-ic="void" class="gi" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.4 3"/></svg>';
     const tile = { color: (i * 2 + 1) % 5, id: 11 + i, ...(THING_FLAG.includes(k) ? { [k]: k === 'snowman' ? 2 : true } : { kind: k }) };
     let g; try { g = F.tileSvg(tile, { face: 'happy' }, 0, { look: look() }); } catch (e) { g = F.fig(tile.color, { face: 'happy' }, tile.id, look()); }
     return `<svg viewBox="4 -14 92 114" aria-hidden="true">${g}</svg>`;
@@ -2528,7 +2563,7 @@ export function createUI(rootEl, deps = {}) {
     el.style.top = `${Math.round(up >= 8 ? up : Math.min(innerHeight - h - 8, y + cell * .75))}px`;
     requestAnimationFrame(() => el.classList.add('on'));
     let offBack = null;
-    const off = () => { d.infoOff = null; clearTimeout(timer); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', off, true); offBack?.(); el.classList.remove('on'); setTimeout(() => el.remove(), 180); };
+    const off = e => { if (e?.key === 'Escape') e.preventDefault(); /* Esc closes only the card, not also opens the menu */ d.infoOff = null; clearTimeout(timer); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', off, true); offBack?.(); el.classList.remove('on'); setTimeout(() => el.remove(), 180); };
     const timer = setTimeout(off, 5000);
     document.addEventListener('pointerdown', off, true); document.addEventListener('keydown', off, true);
     scope.cleanups.push(() => { if (d.infoOff === off) off(); });
@@ -2587,14 +2622,14 @@ export function createUI(rootEl, deps = {}) {
     }
     m = /^(.+? left) – (.+)$/.exec(text);
     if (m && /hop/.test(m[2])) return `<span class="hp-hop" aria-hidden="true">⤴</span><span><b>${esc(m[1])}</b> – ${esc(m[2])}</span>`;
-    return esc(text);
+    return (t => { const m = /^(🎂|🍀|🎲) (.+)$/su.exec(t); return m ? `<span class="hp-ic"><svg data-ic="${{ '🎂': 'party', '🍀': 'clover', '🎲': 'twist' }[m[1]]}" viewBox="0 0 24 24" aria-hidden="true"><text x="1" y="19" font-size="18">${m[1]}</text></svg></span><span>${esc(m[2])}</span>` : esc(t); })(text);     // pass9 LOOK: rendered icon instead of an emoji (emoji stays as fallback)
   }
   // Banneret står i båndet over brettet når det er plass (da viker kommentatoren), ellers over toppen av brettet.
   function placeHint(scope, el) {
     const fr = $(scope, '.frame'), gb = $(scope, '.goalbar'), dk = $(scope, '.dock');
     let at = '';
     el.classList.remove('above', 'below', 'tight', 'at-dock', 'side', 'over');
-    el.style.top = el.style.left = el.style.maxWidth = '';
+    el.style.top = el.style.left = el.style.maxWidth = ''; el.onclick = null;
     if (fr && gb && dk) {
       const F = fr.getBoundingClientRect(), G = gb.getBoundingClientRect(), D = dk.getBoundingClientRect();
       const side = D.left >= F.right - 4;
@@ -2615,7 +2650,7 @@ export function createUI(rootEl, deps = {}) {
       if (!at) { el.classList.add('tight'); at = fit(); }
       if (!at) {
         const ctr = $(scope, '.controls')?.getBoundingClientRect(), h = el.offsetHeight;
-        if (ctr && ctr.top - F.bottom >= h * .6 && !/\bboosters?\b/i.test(scope.data.hintText || '')) { /* forklaringen av hjelpemidlene dekker dem ikke */ el.classList.add('at-dock'); el.style.top = `${Math.round(Math.max(F.height + 4, ctr.top - F.top - h - 6))}px`; at = ''; }
+        if (ctr && ctr.top - F.bottom >= h * .6 && !/\bboosters?\b/i.test(scope.data.hintText || '')) { /* forklaringen av hjelpemidlene dekker dem ikke */ el.classList.add('at-dock'); if (!scope.data.hintCancel) el.onclick = () => hint(null);   /* the boosters are hidden behind it: a tap brings them back */ el.style.top = `${Math.round(Math.max(F.height + 4, ctr.top - F.top - h - 6))}px`; at = ''; }
         else {
           // pass 6: over brettets øvre kant – men aldri inn i målraden (2-linjers bobler rørte målene)
           el.classList.add('over');
@@ -2753,7 +2788,7 @@ export function createUI(rootEl, deps = {}) {
       return put(Math.max(8, D.top + (D.height - h) / 2), 'dock');
     }
     const laneBusy = !!scope.el.querySelector('.hint.on.below');          // hint-banneret står allerede i fila
-    if (!laneBusy && D.top - F.bottom >= h + 6) return put(F.bottom + (D.top - F.bottom - h) / 2, 'below');
+    if (!laneBusy && D.top - F.bottom >= h - 8) return put(     /* pass9 LOOK: a few px over the rim beats half a row of figures */ F.bottom + (D.top - F.bottom - h) / 2, 'below');
     if (F.top - G.bottom >= h + pad * 2) return put(G.bottom + (F.top - G.bottom - h) / 2, 'above');
     // pass 6: ellers flyter kortet over brettets nedre kant (ingen fast fil som stjeler brettstørrelse); enhver berøring fjerner det
     put(Math.max(F.top + 4, Math.min(F.bottom - h * .55, D.top - h - 6)), 'over');
@@ -2795,7 +2830,7 @@ export function createUI(rootEl, deps = {}) {
     const d = scope.data;
     const wasBusy = !!d.busy;            // pass 6: siste kall i runden har busy:false – «+N» skal fortsatt være hele runden
     if (opts.busy != null) { if (opts.busy && !d.busy) d.roundBase = d.scoreTarget ?? (state.score | 0); d.busy = !!opts.busy; }
-    $(scope, '[data-h=round]').textContent = `${Math.min(state.round, state.rounds)}/${state.rounds}`;
+    $(scope, '[data-h=round]').textContent = `${Math.min(state.won && state.wonRound || state.round, state.rounds)}/${state.rounds}`;      // won: stay on the winning round
     paintTarget(scope, state);
     // poeng teller opp
     const target = state.score | 0, el = $(scope, '[data-h=score]');
@@ -3360,7 +3395,7 @@ export function createUI(rootEl, deps = {}) {
       <article class="card result-card ${won || level.daily ? 'won' : 'lost'}">
         <div class="rc-a">
         <p class="eyebrow">${enc ? 'Encore · ' : ''}${level.daily ? esc(longDate(level.date || today())) : level.tour ? `The Tour · Stop ${level.tour}${level.festival ? ' · Festival' : ''}` : `Level ${level.id} · ${esc(level.name)}`}</p>
-        <h1 class="result-title ${perfect ? 'g8-perfect' : ''}">${perfect ? `<span class="sr">${title}</span>${letterSvg('Perfect!')}` : title}</h1>
+        <h1 class="result-title ${perfect ? 'g8-perfect' : ''}">${perfect ? `<span class="sr">${title}</span>${SC.perfect3d() || letterSvg('Perfect!')}` : title}</h1>
         ${enc ? `<div class="g8-gold ${won ? 'on' : ''}">${ICON.crown}</div>${won ? '<p class="g8-why">Gold frame earned – look for it on the map.</p>' : ''}` : `<div class="result-stars">${[0, 1, 2].map(i => starSvg(false, 'big')).join('')}</div>`}
         ${why ? `<p class="g8-why">${why}</p>` : ''}
         <div class="result-score ${hasScoreGoal(level) || level.daily ? '' : 'g8-small'}"><b data-r="score">0</b><span>points</span>${stamp ? `<em class="score-stamp" aria-hidden="true">${stamp}</em>` : ''}</div>
@@ -3396,7 +3431,7 @@ export function createUI(rootEl, deps = {}) {
           ${stories.map(c => `<p class="tn-head">${ICON.town}<span>Chapter ${c.id} complete – news from town</span></p>${storyHtml(c, 'anim')}`).join('')}
           <button class="btn go" data-act="town">${ICON.town}<span>Visit the town</span></button>
           <button class="btn" data-act="story-close">Later</button>
-        </div></div>` : ''}`, { ...(info.opts || {}), focus: '.result-actions .btn.go' });
+        </div></div>` : ''}`, { ...(info.opts || {}), focus: '.result-actions .btn.go', scene: sceneOf(level), sceneQuiet: true });
     scope.data.level = level;
     announce(`${title.replace(/\s*…/g, '').replace(/[.!]+$/, '')}. ${fmt(score)} points${won && !level.daily ? `, ${stars} of 3 stars` : ''}.${newBest ? ' New record!' : ''}${!won && !level.daily ? ' ' + failText(level, state) : ''}`);
     // ── handlingene. Kapittelhistorien (om den finnes) kommer når man går videre – så det man trykket på – eller etter
@@ -3571,9 +3606,9 @@ export function createUI(rootEl, deps = {}) {
     const t = (a, inner = txt) => `<text x="160" y="58" font-size="62" text-anchor="middle" ${a}>${inner}</text>`;
     return `<svg class="logo-letters" viewBox="0 0 320 78" aria-hidden="true" focusable="false"><g transform="rotate(-2 160 40)">${t('class="lg-ex" transform="translate(0 6)"')}${t('class="lg-ol"')}${t('class="lg-fill"', [...txt].map((ch, i) => `<tspan fill="${col[i % 6]}">${ch}</tspan>`).join(''))}</g></svg>`; };
   const resultGround = winter => { const house = (x, w, h, roof, wall) => `<g transform="translate(${x} 88)"><rect x="0" y="${-h}" width="${w}" height="${h}" fill="${wall}"/><path d="M-4 ${-h}L${w / 2} ${-h - w * .55}L${w + 4} ${-h}z" fill="${roof}"/><rect x="${w / 2 - 4}" y="-13" width="8" height="13" rx="2" fill="#5a3a2a"/><rect class="g8-win" x="${w * .16}" y="${-h + 6}" width="6" height="7" rx="1"/><rect class="g8-win" x="${w * .84 - 6}" y="${-h + 6}" width="6" height="7" rx="1"/></g>`;
-    return `<svg class="g8-ground ${winter ? 'winter' : ''}" viewBox="0 0 400 124" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect class="gg-sky" y="-200" width="400" height="330"/><path class="gg-hill" d="M0 78Q70 44 150 70T300 60T400 74V130H0z"/>
+    return `<svg class="g8-ground ${winter ? 'winter' : ''} ${SC.plaza3d(winter) ? 'p3' : ''}" viewBox="0 0 400 124" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect class="gg-sky" y="-200" width="400" height="330"/><path class="gg-hill" d="M0 78Q70 44 150 70T300 60T400 74V130H0z"/>
       ${house(14, 34, 30, '#c2496a', '#f6dfc0')}${house(58, 28, 22, '#5d86b8', '#efe6d8')}${house(312, 30, 24, '#d98a3a', '#f3e2c8')}${house(352, 36, 34, '#7d5bb0', '#f6dfc0')}
-      <path class="gg-grass" d="M0 88Q200 78 400 88V130H0z"/><path class="gg-road" d="M26 90Q80 116 200 117T366 90L380 90Q330 126 200 127T18 90z"/><g class="g8-walkers"></g></svg>`; };
+      <path class="gg-grass" d="M0 88Q200 78 400 88V130H0z"/><path class="gg-road" d="M26 90Q80 116 200 117T366 90L380 90Q330 126 200 127T18 90z"/><g class="pz">${SC.plaza3d(winter)}</g><g class="g8-walkers"></g></svg>`; };
   // høyst sju av de reddede (i fargene man reddet) går hver til sin dør. Trykk hopper over; ingen vandring med redusert bevegelse.
   function walkOff(scope, byColor, delay) {
     const g = scope.el.querySelector('.g8-walkers'); if (!g || reduced()) return;
@@ -3868,13 +3903,17 @@ export function createUI(rootEl, deps = {}) {
     return {};
   };
   // en av de seks som frontfigur (pose som F.fig); ukjente navn: sjelden figur med samme navn, ellers hash som før
-  const folkSvg = (name, pose = {}) => {
+  const folkSvg = (name, pose = {}) => (F.live ? F.live(() => folkSvg0(name, pose)) : folkSvg0(name, pose));
+  const folkSvg0 = (name, pose = {}) => {
     const k = folkKey(name);
     if (k) {
       const L = FOLK_LOOK[k], o = { face: 'happy', shadow: false, ...pose };
       if (k === 'lou' && !o.RH) { o.RH = [66, 64]; o.thumb = null; }              // lykta litt opp
-      const a = folkAcc(k, o), base = F.fig(L.color, o, L.seed, { hood: L.hood, outfit: { ...L.outfit } });
+      const a = folkAcc(k, o), base = F.fig(L.color, o, L.seed, { hood: L.hood, plain: true, outfit: { ...L.outfit } });
       const tilt = o.tilt ? ` transform="rotate(${f1(o.tilt)} ${f1(o.hx ?? 50)} ${f1(45 + (o.by || 0))})"` : '';
+      // pass9: rendered costumes (pack 'folk', art/folk/folk.py), in the same places as the drawn ones
+      if (needPack('folk') && hasSpr(`folk.${k}.head`)) { const at = { x: (o.hx ?? 50) - 50, y: o.by || 0 };
+        return base + spr(`folk.${k}.body`, { y: o.by || 0 }) + `<g${tilt}>${spr(`folk.${k}.head`, at)}${k === 'mayor' && gagsDone() ? spr('folk.mayor.cream', { ...at, y: at.y + 2.6 }) : ''}</g>`; }
       return base + (a.body || '') + `<g${tilt}>${a.face || ''}${a.head || ''}</g>`;
     }
     const r = RARES().find(x => x.name === name);
@@ -3916,6 +3955,7 @@ export function createUI(rootEl, deps = {}) {
   const DECOR_PLACE = { statue: 'F', pond: 'F', clock: 'B', fireworks: 'B', treehouse: 'B' };
   // tegning (x = midten, y = bunnlinja)
   function projArt(kind, x, y, p = {}) {
+    if (!p.__drawn && T3.townReady()) { const a = T3.art(kind, x, y, art3(p)); if (a) return a; }
     switch (kind) {
       case 'houses': return houses(x - 94, y, p.__paint);
       case 'bakery': return bakery(x, y);
@@ -3947,6 +3987,8 @@ export function createUI(rootEl, deps = {}) {
     }
   }
   const ROW_GAP = 30, EDGE = 34;
+  const art3 = p => ({ tier: p.__tier | 0, gag: !!p.__gag, paint: !!p.__paint, hood: data.hood || 'bear', souv: p.__souv || [], souvArt: SOUV_ART, mini: !!p.__mini });
+  const eveNow = () => { const h = new Date().getHours(); return h >= 18 || h < 7; };
   // info = townInfo() (+ decor, souvenirs) -> {W, items:[{p, kind, row, x, y, state:'built'|'ghost', decor?}]}
   function townLayout(info, minW = 640) {
     const built = new Set(info.built), avail = new Set(info.available.map(p => p.id));
@@ -3985,11 +4027,13 @@ export function createUI(rootEl, deps = {}) {
     </defs>`;
   // skilt foran en planlagt tomt: navn og pris
   // skilt over en planlagt tomt (navn og pris) og en stiplet tomt på bakken
-  function plotSign(o, part) {        // pass8 C2: part 'plot' = the marked ground, 'box' = the sign's rectangle, else the sign itself
+  function plotSign(o, part, sel) {        // pass8 C2: part 'plot' = the marked ground, 'box' = the sign's rectangle, else the sign itself
     const p = o.p, b = KIND_BOX[o.kind] || KIND_BOX.generic, name = String(p.name || ''), w = Math.max(96, Math.min(190, name.length * 9.6 + 26));
     const top = Math.max(52, o.y + b[1] - 6);
     if (part === 'box') return { x0: o.x - w / 2, x1: o.x + w / 2, y0: top - 44, y1: top };
     if (part === 'plot') return `<ellipse class="plot" cx="${o.x}" cy="${o.y - 2}" rx="${f1(b[2] / 2 - 4)}" ry="9"/>`;
+    { const b3 = T3.townReady() && T3.sign(0, 0, w, sel); if (b3) return `<g class="tsign t3-sign" transform="translate(${o.x},${f1(top)})">${b3}<text class="tsign-n" x="0" y="-25" text-anchor="middle">${esc(name)}</text>
+      <text class="tsign-s" x="0" y="-10" text-anchor="middle">${fmt(p.cost | 0)} helpers</text></g>`; }
     return `<g class="tsign" transform="translate(${o.x},${f1(top)})"><path d="M0,0v8" stroke="#8a6a4a" stroke-width="4" stroke-linecap="round"/>
       <rect x="${f1(-w / 2)}" y="-44" width="${f1(w)}" height="44" rx="9" fill="#fff6ea" stroke="#a86c3c" stroke-width="3"/>
       <text class="tsign-n" x="0" y="-25" text-anchor="middle">${esc(name)}</text>
@@ -4027,6 +4071,7 @@ export function createUI(rootEl, deps = {}) {
   }
   // info = townInfo() + {decor, souvenirs}; L = townLayout(...); opts.just = nettopp bygd (vokser opp), opts.sel = valgt plan
   function townScene(info, L, opts = {}) {
+    if (T3.townReady()) return townScene3(info, L, opts);
     const W = L.W, own = new Set(info.decor || []), paint = own.has('paint');
     let s = `${townDefs}<rect width="${W}" height="${TH}" fill="url(#tsky)"/><circle class="sun" cx="${W - 90}" cy="64" r="30"/><g class="clouds">`;
     for (let i = 0, n = Math.max(2, Math.round(W / 300)); i < n; i++) {
@@ -4072,8 +4117,38 @@ export function createUI(rootEl, deps = {}) {
     s += '<g class="walkers wf"></g>';
     return s;
   }
+  // pass9 TOWN: the same town with rendered sprites: sky and hills, ground, trees in the gaps, back row, street, meadow, front row
+  function townScene3(info, L, opts = {}) {
+    const W = L.W, own = new Set(info.decor || []), paint = own.has('paint'), gag = gagsDone(), box = o => KIND_BOX[o.kind] || KIND_BOX.generic;
+    const cull = (a, b, g) => (g ? `<g class="cull" data-x0="${f1(a)}" data-x1="${f1(b)}">${g}</g>` : ''), span = (r, m) => L.items.filter(o => o.row === r).map(o => [o.x + box(o)[0] - m, o.x + box(o)[0] + box(o)[2] + m]);
+    let signsF = '', s = townDefs.replace('</defs>', T3.defs() + '</defs>') + T3.sky(W, TH, GROUND);
+    if (own.has('bunting')) for (let x = 20; x < W - 40; x += 210) { const e = Math.min(W - 10, x + 190); s += cull(x, e, T3.bunting(x, e, GROUND - 158 + (hash(x, 3) % 20), 22)); }
+    const one = o => {
+      const q = { ...o.p, __paint: paint, __gag: gag && !o.decor && o.state === 'built', __tier: o.state === 'built' && !o.decor ? upTier(o.p.id) : 0 }, art = projArt(o.kind, o.x, o.y, q), b = box(o);
+      if (o.state === 'built') return `<g class="pj cull${o.p.id === opts.just ? ' just' : ''}" data-x0="${f1(o.x + b[0] - 50)}" data-x1="${f1(o.x + b[0] + b[2] + 50)}" data-pid="${esc(o.p.id)}"${o.p.id === opts.just ? ` style="transform-origin:${o.x}px ${o.y}px"` : ''}>${T3.glowFloor(o.kind, o.x, o.y, b[2], q.__tier)}${art}</g>`;
+      if (opts.ghosts === false) return '';
+      const sel = opts.sel === o.p.id;
+      signsF += `<g class="ghost-sign ${sel ? 'sel' : ''}">${plotSign(o, null, sel)}</g>`;
+      return `<g class="ghost ${sel ? 'sel' : ''} cull" data-x0="${f1(o.x + b[0] - 50)}" data-x1="${f1(o.x + b[0] + b[2] + 50)}" data-pid="${esc(o.p.id)}">${T3.item('plot', o.x, o.y - 3, { sx: f1(b[2] / 132 * 100) / 100, s: 1 })}<g class="ghost-sil" aria-hidden="true">${T3.plan(o.kind, o.x, o.y) || art}</g></g>`;
+    };
+    const row = r => L.items.filter(o => o.row === r).map(one).join('');
+    s += T3.ground(W, GROUND) + T3.trees(W, GROUND - 3, span('B', 2), 5) + row('B');
+    if (own.has('lamps')) for (let x = 70; x < W - 30; x += 170) s += cull(x - 60, x + 60, T3.lampPool(x, GROUND + 18) + T3.item('lamp', x, GROUND + 14) + T3.lampHalo(x, GROUND - 70));
+    let benches = '';
+    if (own.has('benches')) {
+      const bk = L.items.filter(o => o.row === 'B').sort((a, b) => a.x - b.x), xs = [];      // at the kerb, between two buildings
+      for (let i = 0; i + 1 < bk.length; i++) xs.push((bk[i].x + box(bk[i])[0] + box(bk[i])[2] + bk[i + 1].x + box(bk[i + 1])[0]) / 2);
+      const ok = xs.filter((x, i) => i > 2 && i % 2); if (!ok.length) ok.push(xs.length ? xs[xs.length - 1] : W * .3);      // (the oven, the slide and the cannon stand in the first gaps)
+      for (const x of ok) { const l = 70 + Math.round((x - 70) / 170) * 170, bx = own.has('lamps') && Math.abs(x - l) < 44 ? l + (x < l ? -44 : 44) : x; benches += cull(bx - 50, bx + 50, T3.item('bench', f1(bx), GROUND + 17)); }
+    }
+    s += benches + '<g class="walkers wb"></g>' + T3.meadow(W, FRONT - 70, span('F', 0));
+    s += row('F') + signsF;
+    if (own.has('flowerbeds')) for (let i = 0, x = 12; x < W; i++, x += 30 + (i % 3) * 6) s += T3.item('fl' + (i * 5) % 6, x, TH - 1 - (i % 2) * 4);
+    return s + '<g class="walkers wf"></g>';
+  }
   // lite bilde av ett prosjekt eller én pynt (til kortene)
   function projMini(p, cls = 'proj-art') {
+    if (T3.townReady()) { const m = T3.mini(kindOf(p), art3({ ...p, __souv: p.__souv }), cls); if (m) return m; }
     const k = kindOf(p), [x0, y0, w, h] = KIND_BOX[k] || KIND_BOX.generic, pad = 6;
     return `<svg class="${cls} tmini" viewBox="${x0 - pad} ${y0 - pad} ${w + pad * 2} ${h + pad * 2}" aria-hidden="true">${k === 'statue' ? townDefs : ''}${projArt(k, 0, 0, { ...p, __mini: true })}</svg>`;
   }
@@ -4113,6 +4188,29 @@ export function createUI(rootEl, deps = {}) {
       const whos = Object.keys(G), w0 = whos[0], tease = w0 ? (pays.find(x => x.who === w0)?.payoffTitle || G[w0].title || '') : '';
       return rows ? `<details class="card town-talk"><summary><span class="tk-faces" aria-hidden="true">${whos.slice(0, 6).map(w => whoFace(w)).join('')}</span><span class="tk-sum"><span class="sub-h">${pays.length ? 'Town talk · all solved!' : 'Town talk'}</span><small>${pays.length ? 'The punchlines are in' : `What the town is buzzing about · chapter ${chNow}`}${tease ? ` · ${esc(String(w0).split(' ').pop())}: ${esc(tease)}` : ''}</small></span><span class="tk-chev" aria-hidden="true">›</span></summary><ul>${rows}</ul></details>` : '';
     } catch (e) { return ''; }
+  }
+
+  // pass9 TOWN: while the home screen rests, the town's pictures are made for the town as it is now, so that it opens at once.
+  // The size of the pane is worked out from the stylesheet; a wrong guess only means that the town makes them itself.
+  let baked = '';
+  async function prebakeTown(scope) {
+    const box = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    try {
+      const inf = { ...townInfo(), decor: decorInfo()?.owned || [], souvenirs: souvenirIds() }; if (inf.souvenirs.length) await T3.loadSouv();
+      needPack('folk'); needPack('pets'); for (const hd of new Set(folkList(14).map(f => f.hood))) F.figReady(hd); if (inf.built.length) { for (const hd of ['bear', 'cat', 'dino', 'frog']) F.figReady(hd); needPack('outfit'); needPack('rare'); }      // the sheets the townsfolk need: arriving later, each one would redraw everybody
+      await T3.townCut(); if (cur !== scope || !T3.townReady()) return;
+      T3.townMode(eveNow());
+      const h = Math.round(clamp(innerHeight * .4, 230, 340)), cw = Math.round(Math.min(innerWidth, 940) - 2 * Math.max(innerWidth * .04, 14) - 2), L = townLayout(inf, Math.ceil(TH * cw / h));
+      const html = townScene(inf, L, { sel: null }) + (myBirthday() ? partyDeco(L) : ''), scale = Math.min(2.4, h / TH * (devicePixelRatio || 1)), key = `${scale}|${html}`;
+      if (baked === key || flatFor(key)) return; baked = key;
+      box.setAttribute('class', 'town t3 t3-warm'); box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none;overflow:hidden';
+      box.innerHTML = `<g class="town-scene">${html}</g>`; document.body.appendChild(box);
+      await flatten(box.firstChild, { W: L.W, H: TH, scale, key, alive: () => box.isConnected && cur === scope });
+      box.remove(); if (cur !== scope) { baked = ''; return; }
+      // drawing them once here is enough: sprites.js then cuts out the pieces they need (LOAD: the sheets themselves do not stay unpacked)
+      for (const f of [() => folkList(14).filter(f => f.name).slice(0, 6).forEach(f => folkFig(f, { face: 'happy', shadow: false })), ...inf.available.map(p => () => projMini(p)), () => whoFace('Mayor Puff')]) {
+        await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 200))); if (cur !== scope) return; try { f(); } catch (e) { console.warn(e); } await cutsDone(); }
+    } catch (e) { console.error(e); } finally { box.remove(); }
   }
 
   function town(opts = {}) {
@@ -4173,16 +4271,23 @@ export function createUI(rootEl, deps = {}) {
     const fullInfo = () => { const inf = townInfo(); const d = decorInfo(); return { ...inf, decor: d ? d.owned : [], souvenirs: souvenirIds() }; };
     // tegn scenen: bredden fra panoramaets høyde (minst én skjermbredde)
     const paintScene = (o = {}) => {
-      const inf = fullInfo();
+      const inf = fullInfo(); T3.townMode(eveNow());
       const h = pan.clientHeight || 300, cw = pan.clientWidth || 360;
       const L = townLayout(inf, Math.ceil(TH * cw / h));
       T.L = L; T.info = inf; T.signs = L.items.filter(i => i.state === 'ghost').map(i => ({ ...plotSign(i, 'box'), band: i.row === 'F' ? 'f' : 'b' }));
-      { const hr = new Date().getHours(); svg.classList.toggle('m8-eve', hr >= 18 || hr < 7); }      // lights follow the clock on the wall
+      svg.classList.toggle('m8-eve', eveNow());      // lights follow the clock on the wall
+      svg.classList.toggle('t3', T3.townReady()); svg.classList.toggle('t3-night', T3.isDark());
       svg.setAttribute('viewBox', `0 0 ${L.W} ${TH}`);
       svg.style.width = `${Math.round(L.W / TH * h)}px`;
-      sceneEl.innerHTML = townScene(inf, L, { just: o.just, sel: T.sel }) + (T.party ? partyDeco(L) : '');
+      const html = townScene(inf, L, { just: o.just, sel: T.sel }) + (T.party ? partyDeco(L) : ''), scale = Math.min(2.4, h / TH * (devicePixelRatio || 1)), key = o.just ? null : `${scale}|${html}`, ready = key && flatFor(key);
+      sceneEl.innerHTML = ready || html;
       T.cullEls = [...sceneEl.querySelectorAll('.cull')].map(el => ({ el, x0: +el.dataset.x0, x1: +el.dataset.x1, off: false }));
       queueMicrotask(() => T.cull?.());
+      // pass9 TOWN: what stands still becomes a few pictures (after the 'just built' animation); a new paint cancels this one
+      const fl = T.flat = {}; clearTimeout(T.flatT);
+      const warm = on => { T.warm = on; svg.classList.toggle('t3-warm', on); }; warm(T3.townReady() && !o.just && !ready); clearTimeout(T.warmT); T.warmT = setTimeout(() => { if (T.flat === fl) warm(false); }, 5000);      // all still until the pictures are made: the work goes faster and nothing stutters
+      if (T3.townReady() && !ready) T.flatT = setTimeout(() => flatten(sceneEl, { W: L.W, H: TH, scale, key, fast: true, alive: () => T.flat === fl && svg.isConnected }).then(ok => {
+        if (T.flat === fl) warm(false); if (ok && T.flat === fl) { T.cullEls = [...sceneEl.querySelectorAll('.cull')].map(el => ({ el, x0: +el.dataset.x0, x1: +el.dataset.x1, off: false })); T.cull?.(); } }), o.just ? 1300 : 60);
       const over = L.W / TH * h > cw + 4;
       for (const b of $$(scope, '.pan-btn')) b.hidden = !over;
       return L;
@@ -4199,7 +4304,23 @@ export function createUI(rootEl, deps = {}) {
     };
     { let q = 0; const onS = () => { if (!q) q = requestAnimationFrame(() => { q = 0; T.cull(); }); };
       pan.addEventListener('scroll', onS, { passive: true }); scope.cleanups.push(() => cancelAnimationFrame(q)); }
+    scope.cleanups.push(() => { T.flat = null; clearTimeout(T.flatT); clearTimeout(T.warmT); });
     paintScene();
+    // pass9 TOWN: the rendered town comes in one or two pictures. Not here yet: a soft sky with a short message covers the pane
+    // (at most 4 s, then the drawn town shows and is swapped when the pictures arrive). A new theme fetches its own pictures.
+    const fetchTown = () => {
+      T3.townMode(eveNow()); const key = T3.townPacks().join(); if (T.key === key) return; T.key = key;
+      const fresh = () => { if (cur !== scope && !svg.isConnected) return; paintScene(); if (T.paintCards) T.paintCards(townInfo()); };
+      if (T3.townReady()) { T3.loadTown().then(ok => { if (ok && T3.townPacks().length > 1 && T.key === key && svg.isConnected && !T.eveIn) { T.eveIn = true; fresh(); } }); return; }
+      const wrap = $(scope, '.town-wrap'), veil = document.createElement('div'); veil.className = 't3-veil'; veil.setAttribute('role', 'status');
+      veil.innerHTML = '<i class="t3-v-sun"></i><i class="t3-v-h1"></i><i class="t3-v-h2"></i><p><b>Waking up the town</b><span aria-hidden="true"><i></i><i></i><i></i></span></p>';
+      wrap.querySelector('.t3-veil')?.remove(); wrap.appendChild(veil);
+      const lift = () => { veil.classList.add('gone'); setTimeout(() => veil.remove(), 420); }, tm = setTimeout(lift, 4000);
+      T3.loadTown().then(() => { clearTimeout(tm); if (T.key !== key || !svg.isConnected) return veil.remove(); T.eveIn = true; if (T3.townReady()) { fresh(); T3.townCut().then(late => { if (late && T.key === key && cur === scope && svg.isConnected) paintScene(); }); } requestAnimationFrame(() => requestAnimationFrame(lift)); });
+    };
+    fetchTown();
+    if (souvenirIds().length && !T3.hasSouv()) T3.loadSouv().then(ok => { if (ok && cur === scope && svg.isConnected) paintScene(); });
+    { const mq = matchMedia('(prefers-color-scheme:dark)'), on = () => { if (cur === scope) { fetchTown(); paintScene(); paintCards(townInfo()); } }; mq.addEventListener?.('change', on); scope.cleanups.push(() => mq.removeEventListener?.('change', on)); }
     // start: midt på det nyeste bygget (ellers midt i byen)
     { const lastId = info0.built[info0.built.length - 1], it = lastId && itemOf(lastId); scrollToX(it ? it.x : (T.L.W / 2), false); }
     for (const b of $$(scope, '.pan-btn')) b.addEventListener('click', () => { try { pan.scrollBy({ left: (b.classList.contains('pan-l') ? -1 : 1) * pan.clientWidth * .7, behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {} });
@@ -4263,7 +4384,7 @@ export function createUI(rootEl, deps = {}) {
       if (upNext.length) {
         const upCard = u => { const pr = inf.projects.find(p => p.id === u.id) || { id: u.id, name: u.name };
           const dots = `<span class="tier-dots" aria-label="Level ${u.tier} of 3">${[1, 2, 3].map(i => `<i class="${i <= u.tier ? 'on' : ''}"></i>`).join('')}</span>`;
-          return card({ ...pr, name: `${u.name} · ${u.next.name}` }, helpers >= (u.next.cost | 0), u.next.cost | 0, 'data-upgrade', 'Upgrade', u.next.desc).replace('<div class="proj-txt">', `<div class="proj-txt">${dots}`); };
+          return card({ ...pr, __tier: u.tier + 1, name: `${u.name} · ${u.next.name}` }, helpers >= (u.next.cost | 0), u.next.cost | 0, 'data-upgrade', 'Upgrade', u.next.desc).replace('<div class="proj-txt">', `<div class="proj-txt">${dots}`); };
         const done = ups.filter(u => !u.next).length;
         html += `<h3 class="sub-h">Upgrade the town <small>${ups.reduce((a, u) => a + u.tier, 0)}/${ups.length * 3}</small></h3>
           <ul class="proj-cards up-cards">${upNext.slice(0, 1).map(upCard).join('')}</ul>
@@ -4280,7 +4401,7 @@ export function createUI(rootEl, deps = {}) {
       for (const b of cardEl.querySelectorAll('[data-build]')) b.addEventListener('click', e => { e.stopPropagation(); doBuild(b.dataset.build, b); });
       for (const b of cardEl.querySelectorAll('[data-decor]')) b.addEventListener('click', e => { e.stopPropagation(); doDecor(b.dataset.decor, b); });
       // pass6 C2: hvert lite bilde får sitt eget utsnitt – tegningens faktiske omriss + 10 % luft (ingen avkuttede tårn)
-      requestAnimationFrame(() => { for (const m of cardEl.querySelectorAll('svg.tmini')) { try { const bb = m.getBBox(); if (bb.width > 4 && bb.height > 4) { const px = bb.width * .1, py = bb.height * .1; m.setAttribute('viewBox', `${f1(bb.x - px)} ${f1(bb.y - py)} ${f1(bb.width + px * 2)} ${f1(bb.height + py * 2)}`); } } catch (e) {} } });
+      requestAnimationFrame(() => { for (const m of cardEl.querySelectorAll('svg.tmini:not(.m3d)')) { try { const bb = m.getBBox(); if (bb.width > 4 && bb.height > 4) { const px = bb.width * .1, py = bb.height * .1; m.setAttribute('viewBox', `${f1(bb.x - px)} ${f1(bb.y - py)} ${f1(bb.width + px * 2)} ${f1(bb.height + py * 2)}`); } } catch (e) {} } });
       for (const b of cardEl.querySelectorAll('[data-upgrade]')) b.addEventListener('click', e => { e.stopPropagation(); doUpgrade(b.dataset.upgrade, b); });
       cardEl.querySelector('[data-act=festival]')?.addEventListener('click', e => doFestival(e.currentTarget));
       // trykk på et plankort: vis tomta i byen
@@ -4456,7 +4577,7 @@ export function createUI(rootEl, deps = {}) {
       banner(title, sub);
       try { $(scope, '.town-wrap').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {}
     };
-    paintCards(info0);
+    T.paintCards = paintCards; paintCards(info0);
     townWalkers(scope, pan, svg);
     if (T.party) townParty(scope, pan);
     { // pass7 C2 (perf): etter 6 s uten berøring står pynten (flagg, lys, røyk, vann) stille – de gående lever videre
@@ -4500,7 +4621,7 @@ export function createUI(rootEl, deps = {}) {
         <article class="gz-lead">${art(h0.quote?.who || 'Mayor Puff', 0)}<div><h4>${esc(h0.head)}</h4><p>${esc(h0.sub || '')}</p>
           ${h0.quote ? `<blockquote>${whoFace(h0.quote.who)}<span>“${esc(h0.quote.text)}”<cite>– ${esc(h0.quote.who)}</cite></span></blockquote>` : ''}</div></article>
         <div class="gz-cols">${rest.map((h, i) => `<article><h4>${esc(h.head)}</h4><p>${esc(h.sub || '')}</p>${h.quote ? `<blockquote>${whoFace(h.quote.who)}<span>“${esc(h.quote.text)}”<cite>– ${esc(h.quote.who)}</cite></span></blockquote>` : ''}</article>`).join('')}</div>
-        <button class="btn go gz-close" type="button">Fold the paper</button>
+        <div class="gz-foot"><button class="btn go gz-close" type="button">Fold the paper</button></div>
       </div>`;
     sc.el.appendChild(sheet);
     const ctl = sheetCtl(sc, sheet, { initial: '.gz-close', onClose: () => { later(sc, () => sheet.remove(), 400); try { o.onClose?.(); } catch (e) {} } });
@@ -4717,6 +4838,7 @@ export function createUI(rootEl, deps = {}) {
     const ph = () => PH;
     const view = () => { const x0 = SL / PH * TH; return [x0, x0 + PW / PH * TH]; };
     const walkers = [];
+    scope.cleanups.push(() => { for (const w of [...extras, ...walkers]) { for (const u of w.wurls || []) URL.revokeObjectURL(u); if (w.iurl) URL.revokeObjectURL(w.iurl); w.wurls = []; w.wcache = null; } });
     // ledig plass: ingen andre står (eller er på vei til å stå) nærmere enn ~46 enheter i samme felt
     // pass8 C2: … and nobody stops where a building sign hangs in front of them
     const bySign = (tx, ty) => (T.signs || []).some(s => tx > s.x0 - 16 && tx < s.x1 + 16 && ty - 74 < s.y1 && ty > s.y0);
@@ -4859,7 +4981,7 @@ export function createUI(rootEl, deps = {}) {
       gB.appendChild(oB); gF.appendChild(oF);
       return true;
     };
-    let onScreen = true;
+    let onScreen = true, bakes = 0, asked = Infinity;
     if (typeof IntersectionObserver === 'function') {
       const io = new IntersectionObserver(es => { for (const e of es) onScreen = e.isIntersecting; });
       io.observe(pan); scope.cleanups.push(() => io.disconnect());
@@ -4896,7 +5018,7 @@ export function createUI(rootEl, deps = {}) {
           else { w.state = 'idle'; w.until = 1.6 + rnd() * 3.6; w.turnT = .18; w.idleT = t; w.look = rnd() < .5 ? -1 : 1; }
         }
       }
-      if (hiddenNow || now - lastDraw < frameMs) return; lastDraw = now;
+      if (hiddenNow || now - lastDraw < (scope.data.town?.warm ? 400 : frameMs)) return; lastDraw = now;
       if (!gB || !gB.isConnected) { if (!attach()) return; }
       // bare de som er innenfor utsnittet tegnes (byen kan være flere skjermer bred)
       const [vv0, vv1] = view(), vx0 = vv0 - 70, vx1 = vv1 + 70;
@@ -4921,22 +5043,40 @@ export function createUI(rootEl, deps = {}) {
         }
       }
       const balls = [];
-      const show = (w, on) => { if (w.shown !== on) { w.shown = on; w.g.style.display = on ? '' : 'none'; if (on) w.bodyKey = ''; } };
+      const show = (w, on) => { if (w.shown !== on) { w.shown = on; w.g.style.display = on ? '' : 'none'; w.ask = 0; if (on) w.bodyKey = ''; } };
       // pass7 C2 (perf): gangfasene (12 per retning) bygges én gang per gående og byttes inn som ferdige noder
       // (ingen ny parsing); andre tegninger parses bare når strengen faktisk er ny.
+      const night = T3.isDark() && T3.townReady(), artV = `${packVersion()}${night ? 'n' + nightVersion() : ''}`, lit = night ? nightArt : s => s, baking = T3.townReady(), bakeK = .75 * Math.min(3, Math.max(1.5, devicePixelRatio || 1));   // pass9 TOWN: moonlight without a filter
+      const head = asked; asked = Infinity; let made = false;
       const setBody = (w, key, make, minMs) => {
         if (key === w.bodyKey) return;
-        if (key[0] !== 'w' && now - w.drawAt < minMs && w.bodyKey) return;
+        const fixed = 'wsb'.includes(key[0]);      // steps, skating and conducting: a few poses, drawn once each
+        if (!fixed && now - w.drawAt < minMs && w.bodyKey) return;
+        // one new drawing per frame, two on the way at most, the one that has waited longest first; the others keep their last step
+        // a moment longer (or come in a moment later)
+        if (baking && !(fixed && w.wver === artV && w.wcache?.has(key))) {
+          if (!w.ask) w.ask = now;
+          if (bakes > 1 || made || w.ask > head) { asked = Math.min(asked, w.ask); return; }
+          made = true; w.ask = 0;
+        }
         w.bodyKey = key; w.drawAt = now;
-        if (key[0] === 'w') {
+        if (fixed) {
+          if (w.wver !== artV) { w.wver = artV; w.wcache = null; for (const u of w.wurls || []) URL.revokeObjectURL(u); w.wurls = []; }   // pass9: new art loaded
           const C = w.wcache || (w.wcache = new Map());
           let node = C.get(key);
-          if (!node) { node = document.createElementNS(NS, 'g'); node.innerHTML = make(); if (C.size < 30) C.set(key, node); }
-          if (w.gb.firstChild !== node || w.gb.childNodes.length !== 1) w.gb.replaceChildren(node);
+          if (!node) {
+            node = document.createElementNS(NS, 'g'); if (C.size < 40) C.set(key, node);
+            const str = make(), plain = () => { node.innerHTML = lit(str); node.ok = true; };
+            if (!baking) plain();
+            else { const n = node, U = w.wurls; bakes++; bakeStr(str, bakeK, night).then(e => { bakes--; if (e) { n.replaceChildren(e); U.push(e.url); n.ok = true; } else if (!n.ok) { n.innerHTML = lit(str); n.ok = true; } if (w.bodyKey === key && w.gb.firstChild !== n) w.gb.replaceChildren(n); }); }
+          }
+          if (node.ok && (w.gb.firstChild !== node || w.gb.childNodes.length !== 1)) w.gb.replaceChildren(node);      // until then the last step stays
           w.bodyStr = null; return;
         }
         const str = make();
-        if (str !== w.bodyStr) { w.bodyStr = str; w.gb.innerHTML = str; }
+        if (str !== w.bodyStr) { w.bodyStr = str;
+          if (!baking) { w.gb.innerHTML = lit(str); return; }
+          bakes++; bakeStr(str, bakeK, night, rnd() < .06).then(e => { bakes--; if (w.bodyStr !== str || w.bodyKey !== key) { if (e) URL.revokeObjectURL(e.url); return; } if (e) w.gb.replaceChildren(e); else w.gb.innerHTML = lit(str); const old = w.iurl; w.iurl = e?.url; if (old) setTimeout(() => URL.revokeObjectURL(old), 1000); }); }
       };
       const place = (w, s) => { const tr = `translate(${f1(w.x - 50 * s)},${f1(w.y - 96 * s)}) scale(${f1(s * 1000) / 1000})`; if (tr !== w.trB) { w.trB = tr; w.gb.setAttribute('transform', tr); } };
       // faste roller
@@ -4954,7 +5094,7 @@ export function createUI(rootEl, deps = {}) {
           setBody(e, `s${e.dir}${k}`, () => figWalk(e.color, 0, e.dir, e.seed, e.lk, { sw: k ? .55 : -.55, by: -1, lean: 7, face: 'happy', NH: [70, 58], FH: [30, 56] }), 0);
         } else {
           const beat = Math.floor(t * 4) % 4;
-          setBody(e, `b${beat}`, () => { const o = idlePose(e.color, e.seed, t); o.RH = [72 + (beat % 2 ? 4 : -2), beat % 2 ? 22 : 34]; o.LH = [30, beat > 1 ? 40 : 46]; o.thumb = null; o.face = beat === 2 ? 'open' : 'happy'; return F.fig(e.color, o, e.seed, e.lk) + '<path d="M78,' + (beat % 2 ? 18 : 30) + 'l10,-10" stroke="#4a2f52" stroke-width="2.4" stroke-linecap="round"/>'; }, 0);
+          setBody(e, `b${beat}`, () => { const o = idlePose(e.color, e.seed, beat / 4 + .3); o.RH = [72 + (beat % 2 ? 4 : -2), beat % 2 ? 22 : 34]; o.LH = [30, beat > 1 ? 40 : 46]; o.thumb = null; o.face = beat === 2 ? 'open' : 'happy'; return F.fig(e.color, o, e.seed, e.lk) + '<path d="M78,' + (beat % 2 ? 18 : 30) + 'l10,-10" stroke="#4a2f52" stroke-width="2.4" stroke-linecap="round"/>'; }, 0);
         }
         place(e, s);
       }
@@ -5027,10 +5167,11 @@ export function createUI(rootEl, deps = {}) {
         place(w, s);
         // kjæledyret går ved siden av (litt bak), sitter når eieren står
         if (w.f.pet && typeof F.pet === 'function' && petPose) {
-          const ps = s * .5, px = w.x - w.dir * 30 * s, py = w.y + 3;
+          const ps = s * .6, px = w.x - w.dir * 33 * s, py = w.y + 3;
           const tr = `translate(${f1(px - 50 * ps)},${f1(py - 96 * ps)}) scale(${f1(ps * 1000) / 1000})`;
           if (tr !== w.trP) { w.trP = tr; w.gp.setAttribute('transform', tr); }
-          if (petKey !== w.petKey) { w.petKey = petKey; try { w.gp.innerHTML = F.pet(w.f.pet.kind, typeof petPose === 'string' ? petPose : { ...petPose }, w.f.id | 0); } catch (er) { w.gp.innerHTML = ''; } }
+          if (night) petKey += artV;
+          if (petKey !== w.petKey) { w.petKey = petKey; try { w.gp.innerHTML = lit(F.pet(w.f.pet.kind, typeof petPose === 'string' ? petPose : { ...petPose }, w.f.id | 0)); } catch (er) { w.gp.innerHTML = ''; } }
         }
       }
       // ballen mellom to som leker (eget lite lag per felt)
@@ -5071,6 +5212,7 @@ export function createUI(rootEl, deps = {}) {
   }
   function partyDeco(L) {
     const W = L.W || 640;
+    if (T3.townReady()) { const a = T3.party(W, FRONT); if (a) return a; }
     let s = '<g class="party-deco" aria-hidden="true">';
     for (let x = 0; x < W; x += 230) s += buntingArc(x, Math.min(W, x + 230), 14 + (x / 230 % 2) * 10, 16);
     // lykter langs promenaden
@@ -5110,7 +5252,7 @@ export function createUI(rootEl, deps = {}) {
   // Byfoto: absolutt alle reddede figurer stiller opp på ett bilde. Tegnes på et lerret (det kan være titusenvis):
   // hver eneste reddet figur får sin plass i flokken (data.totalRescued), de siste byfolkene med navn står foran, og
   // vennene fra Albumet er æresgjester. Flokken stiller seg opp bakfra, «Say cheese!», blits – ferdig bilde.
-  const PHOTO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="13" rx="3" fill="#7ad0ff" stroke="currentColor" stroke-width="1.8"/><path d="M8 7l1.6-2.6h4.8L16 7" fill="#7ad0ff" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.4" r="3.8" fill="#fff" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="9.8" r="1" fill="currentColor"/></svg>';
+  const PHOTO_SVG = '<svg data-ic="camera" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="13" rx="3" fill="#7ad0ff" stroke="currentColor" stroke-width="1.8"/><path d="M8 7l1.6-2.6h4.8L16 7" fill="#7ad0ff" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.4" r="3.8" fill="#fff" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="9.8" r="1" fill="currentColor"/></svg>';
   function townPhoto(scope) {
     const total = data.totalRescued | 0;
     if (!total) return;
@@ -5149,18 +5291,26 @@ export function createUI(rootEl, deps = {}) {
       // rotation / resize: the same picture, laid out again for the new frame
       let rt = 0, vw = innerWidth, vh = innerHeight;
       const onR = () => { clearTimeout(rt); rt = setTimeout(() => { if (cur !== scope || !sc.isOpen || (innerWidth === vw && Math.abs(innerHeight - vh) < 90)) return; vw = innerWidth; vh = innerHeight; shoot(sh, scope, { quick: true }); }, 220); };
-      addEventListener('resize', onR); scope.cleanups.push(() => { clearTimeout(rt); removeEventListener('resize', onR); sh._photo.destroy(); });
+      addEventListener('resize', onR); scope.cleanups.push(() => { clearTimeout(rt); removeEventListener('resize', onR); sh._photo.destroy(); sh._cast = null; setTimeout(() => { if (cur?.name !== 'game') releaseTiles(); }, 600); });
       sh._sync = () => { vw = innerWidth; vh = innerHeight; };
     }
     sh._count = 0; sh._sync(); sh._ctl.open();
     shoot(sh, scope);
   }
   const FIND_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.8"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
-  const svgImg = (markup, vb = '0 -14 100 114', w = 200, h = 228) => new Promise(res => {
+  const svgImg = async (markup, vb = '0 -14 100 114', w = 200, h = 228) => { try { markup = await sprInline(markup); } catch (e) { console.warn(e); } return new Promise(res => {
     const img = new Image();
     img.onload = () => res(img); img.onerror = () => res(null);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${Math.round(w)}" height="${Math.round(h)}">${markup}</svg>`);
-  });
+  }); };
+  // a figure for the photo, painted straight from its drawing (LOAD: as an SVG picture every sprite had to be packed into the text first)
+  async function figImg(str) {
+    try {
+      const l0 = compile(str); if (!l0) return svgImg(str);
+      await openSprites(pictures(l0).filter(o => !cutReady(o)).map(o => o.q), 4000); const l = compile(str); if (!l) return svgImg(str);
+      return { paint(c, x, y, w) { const W = Math.ceil(w), k = document.createElement('canvas'); k.width = W; k.height = Math.ceil(w * 1.14); paint(k.getContext('2d'), l, w / 100, 0, -14); c.drawImage(k, x, y); k.width = k.height = 0; } };
+    } catch (e) { return svgImg(str); }
+  }
   // pass8 C2: layout, drawing and zoom live in photo.js; here only who is in it, the show around it and the photo wall
   async function shoot(sh, scope, o = {}) {
     const run = (sh._run = (sh._run | 0) + 1);
@@ -5192,7 +5342,7 @@ export function createUI(rootEl, deps = {}) {
     again.disabled = false; sh._busy = false; sh.classList.add('ready'); q('[data-act=photo-find]').hidden = !viewer.canFind;
     photoWall(sh, scope, run);
   }
-  const STAGE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v3H3z" fill="#fff6ea"/><path d="M4 7c0 5-.4 8-1 11h4c1.600-3 2-7 2-11zM20 7c0 5 .4 8 1 11h-4c-1.600-3-2-7-2-11z" fill="#fff6ea"/><path d="M2 18.500h20V21H2z" fill="#fff6ea"/><path d="M12 9.500l1 2.100 2.300.3-1.700 1.600.4 2.300-2-1.100-2 1.100.4-2.300-1.700-1.600 2.300-.3z" fill="#ffd35c"/></svg>';
+  const STAGE_SVG = '<svg data-ic="stage" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v3H3z" fill="#fff6ea"/><path d="M4 7c0 5-.4 8-1 11h4c1.600-3 2-7 2-11zM20 7c0 5 .4 8 1 11h-4c-1.600-3-2-7-2-11z" fill="#fff6ea"/><path d="M2 18.500h20V21H2z" fill="#fff6ea"/><path d="M12 9.500l1 2.100 2.300.3-1.700 1.600.4 2.300-2-1.100-2 1.100.4-2.300-1.700-1.600 2.300-.3z" fill="#ffd35c"/></svg>';
   const PHOTO_FORMS =['rainbow', 'heart', 'star'];
   const PHOTO_MARKS = [100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 200000];
   // the free room for the picture inside the sheet, and its size: small groups wide, big crowds tall
@@ -5203,6 +5353,10 @@ export function createUI(rootEl, deps = {}) {
     const H = Math.round(Math.min(maxH, maxW * asp)), W = maxW;
     fr.style.width = `${W}px`; fr.style.height = `${H}px`;
     return [W, H];
+  }
+  // draw once to see which sprite packs are needed, and wait for them (at most 8 s: then the drawn figures step in)
+  async function packsFor(draws) {
+    for (const end = performance.now() + 8000; performance.now() < end;) { const m = packMisses(); for (const d of draws) d(); if (packMisses() === m) return; await new Promise(r => setTimeout(r, 120)); }
   }
   // who is in the picture: the newest named residents and the Album friends in front, the other named residents in the crowd,
   // everyone else by hood colour. Together exactly `count` figures (Album friends were rescued too, so they count as well).
@@ -5224,10 +5378,13 @@ export function createUI(rootEl, deps = {}) {
     const base = VARIANTS * 6;
     if (!sh._cast) {
       const hoods = S.unlockedHoods ? S.unlockedHoods(data) : ['bear'], P = [{}, { RH: [76, 16], thumb: null }, {}, { LH: [24, 16], thumb: null }, { RH: [74, 14], LH: [26, 14], thumb: null, face: 'open' }, {}];
-      const L = [];
-      for (let col = 0; col < 6; col++) for (let v = 0; v < VARIANTS; v++) L.push(svgImg(F.fig(col, { face: 'happy', shadow: false, ...P[v] }, 37 * col + 11 * v + 5, { hood: hoods[(v + col) % hoods.length] || 'bear' })));
-      roster.forEach((f, i) => L.push(svgImg(folkFig(f, i % 3 === 1 ? { face: 'happy', RH: [76, 16], thumb: null } : { face: 'happy' }))));
-      guests.forEach((r, i) => L.push(svgImg(rareFig(r, i % 2 ? { RH: [76, 16], thumb: null } : {}, 7 + i))));
+      const draw = [];                                        // pass9: everyone in the rendered look, each with a soft shadow on the square
+      for (let col = 0; col < 6; col++) for (let v = 0; v < VARIANTS; v++) draw.push(() => F.fig(col, { face: 'happy', shadow: false, ...P[v] }, 37 * col + 11 * v + 5, { hood: hoods[(v + col) % hoods.length] || 'bear' }));
+      roster.forEach((f, i) => draw.push(() => folkFig(f, i % 3 === 1 ? { face: 'happy', shadow: false, RH: [76, 16], thumb: null } : { face: 'happy', shadow: false })));
+      guests.forEach((r, i) => draw.push(() => rareFig(r, i % 2 ? { shadow: false, RH: [76, 16], thumb: null } : { shadow: false }, 7 + i)));
+      await packsFor([...draw, () => needPack('photo')]);
+      const shade = '<ellipse cx="50" cy="96" rx="25" ry="4" fill="#4a2a3e" opacity=".16"/><ellipse cx="50" cy="96" rx="17" ry="2.6" fill="#4a2a3e" opacity=".26"/>';
+      const L = draw.map(d => figImg(shade + d()));
       sh._cast = { images: await Promise.all(L), bg: await photoTown() };
     }
     // residents and friends mixed in the front row; friends spread between the residents
@@ -5241,7 +5398,9 @@ export function createUI(rootEl, deps = {}) {
     const inf = townInfo(), kinds = inf.built.map(id => kindOf(inf.projects.find(p => p.id === id))).filter(k => k !== 'generic');
     const tall = ['ferris', 'circus', 'balloon', 'houses', 'stage', 'carousel', 'bakery', 'bandstand', 'fountain'].filter(k => kinds.includes(k)).slice(0, 7);
     const L = tall.length ? tall : ['cottage', 'cottage', 'cottage'], order = []; L.forEach((k, i) => (i % 2 ? order.push(k) : order.unshift(k)));
-    let x = 0, s = ''; order.forEach((k, i) => { const b = KIND_BOX[k] || KIND_BOX.generic; s += projArt(k, x - b[0], 200, { id: `c${i}` }); x += b[2] + 14; });
+    const day = T3.asDay || (f => f()), draw = () => day(() => { let x = 0, s = ''; order.forEach((k, i) => { const b = KIND_BOX[k] || KIND_BOX.generic; s += projArt(k, x - b[0], 200, { id: `c${i}` }); x += b[2] + 14; }); return [x, s]; });
+    await packsFor([() => needPack('town'), draw]);
+    const [x, s] = draw();
     const css = '.win{fill:#fff6c2}.water{fill:#7fd0ff}.leaf{fill:#3f9a52}.smoke circle{fill:#ffffffcc}.bulb{fill:#fff3c4}.drop{fill:#bfe6ff;opacity:0}.lamp-glow{opacity:0}text{display:none}';
     const w = Math.max(200, x), img = await svgImg(`<style>${css}</style>${townDefs}${s}`, `0 0 ${w} 206`, Math.min(1600, w), Math.min(1600, w) * 206 / w);
     return img ? { img, w, h: 206, k: 1 } : null;
@@ -5268,7 +5427,7 @@ export function createUI(rootEl, deps = {}) {
   const shortWhere = f => String(f.where || '').replace(/^Rescued in /, '').replace(/!$/, '');
   // pass6 C2: hvor mange ganger denne vennen er reddet (A: returningFriend/recordReturn – feltnavn feature-detect)
   const rescuedTimes = f => { if (!f) return 1; const n = f.timesRescued ?? f.rescues ?? f.rescued ?? f.times; if (n != null) return Math.max(1, n | 0); return 1 + Math.max(0, (f.returns ?? f.returned ?? 0) | 0); };
-  const PARTY_SVG = '<svg class="party-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21L11 3l8 16z" fill="#ffc43d" stroke="#b8741a" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.6 12.5l6.2 2M7.2 16.8l9 2.6" stroke="#ef476f" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="3" r="2.2" fill="#ef476f"/></svg>';
+  const PARTY_SVG = '<svg data-ic="party" class="party-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21L11 3l8 16z" fill="#ffc43d" stroke="#b8741a" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.6 12.5l6.2 2M7.2 16.8l9 2.6" stroke="#ef476f" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="3" r="2.2" fill="#ef476f"/></svg>';
   const MINI_BALLOON = '<path d="M0,0 q-2,10 2,20" stroke="#6b5a70" stroke-width="1.2" fill="none"/><ellipse cx="0" cy="-8" rx="7" ry="8.5" fill="#ef476f" stroke="#a42c4e" stroke-width="1.4"/><ellipse cx="-2.4" cy="-11" rx="2" ry="2.6" fill="#fff" opacity=".6"/>';
 
   // ── pass 5 wave 2: ballonghavn, pynt og suvenirboden ──
@@ -5383,7 +5542,7 @@ export function createUI(rootEl, deps = {}) {
     flowercart: '<path d="M3 12h15l-1.6 6H4.6z" fill="#a86c3c" stroke="#6b4226" stroke-width="1"/><circle cx="7" cy="20" r="2" fill="#4a2f52"/><circle cx="14" cy="20" r="2" fill="#4a2f52"/><path d="M18 13l4-3" stroke="#6b4226" stroke-width="1.4"/><circle cx="6" cy="10" r="2.2" fill="#ef476f"/><circle cx="10.5" cy="9" r="2.2" fill="#ffc43d"/><circle cx="15" cy="10" r="2.2" fill="#9a5cf0"/>',
   };
   const SOUV_DEFS = '<defs><pattern id="souvstripe" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="4" fill="#ef476f"/><rect x="2" width="2" height="4" fill="#fff6ea"/></pattern></defs>';
-  const souvSvg = (id, cls = 'souv-ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${SOUV_DEFS}${SOUV_ART[id] || '<circle cx="12" cy="12" r="8" fill="#f4a72c"/>'}</svg>`;
+  const souvSvg = (id, cls = 'souv-ico') => `<svg data-ic="s_${id}" class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${SOUV_DEFS}${SOUV_ART[id] || '<circle cx="12" cy="12" r="8" fill="#f4a72c"/>'}</svg>`;
   const SOUVENIRS = () => (Array.isArray(LV.TOUR_SOUVENIRS) ? LV.TOUR_SOUVENIRS : []);
   function souvenirStall(x, y, ids) {
     const items = ids.slice(0, 12);
@@ -5405,7 +5564,7 @@ export function createUI(rootEl, deps = {}) {
   const comboName = k => deps.engine?.COMBOS?.[k]?.name || k.split('+').map(x => SPECIAL_NAME[x] || x).join(' + ');
   const comboSeen = k => Math.max(0, data.combosSeen?.[k] | 0);
   const combosCount = () => { try { return fnS('combosSeenCount') ? S.combosSeenCount(data) | 0 : COMBO_KEYS().filter(k => comboSeen(k) > 0).length; } catch (e) { return 0; } };
-  const BOOK_SVG = '<svg class="cb-book" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5C4 3.7 4.7 3 5.5 3H18v15H6a2 2 0 0 0-2 2z" fill="#f4a72c" stroke="#8a5a00" stroke-width="1.5" stroke-linejoin="round"/><path d="M4 20a2 2 0 0 1 2-2h12v3H6a2 2 0 0 1-2-1z" fill="#fff6ea" stroke="#8a5a00" stroke-width="1.5" stroke-linejoin="round"/><path d="M11 7.2l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z" fill="#fff6ea"/></svg>';
+  const BOOK_SVG = '<svg data-ic="book" class="cb-book" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5C4 3.7 4.7 3 5.5 3H18v15H6a2 2 0 0 0-2 2z" fill="#f4a72c" stroke="#8a5a00" stroke-width="1.5" stroke-linejoin="round"/><path d="M4 20a2 2 0 0 1 2-2h12v3H6a2 2 0 0 1-2-1z" fill="#fff6ea" stroke="#8a5a00" stroke-width="1.5" stroke-linejoin="round"/><path d="M11 7.2l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2-1.45-1.4 2-.3z" fill="#fff6ea"/></svg>';
   const COMBO_TEXT = {
     'bearer+bearer': 'Clears three whole columns.',
     'acrobat+acrobat': 'Clears three whole rows.',
@@ -5504,6 +5663,7 @@ export function createUI(rootEl, deps = {}) {
   const twistShort = tw => ({ piggy: 'Piggy bank', long: 'Long slides', short: 'Short slides', snow: 'Snow everywhere', windy: 'Windy doors' }[tw] || tw);
   // regionens lille landskap (banner på kort): bakker, sol og et par kjennetegn
   function regionArt(id, w = 320, h = 90) {
+    const pic = REGIONS().some(r => r.id === id) && SC.scenePic(SC.regionScene(id), 'region-art', false); if (pic) return pic;
     const col = REGION_COL[id] || '#48b7f8';
     const SKY = { seaside: ['#bfe8ff', '#20325e'], orchard: ['#d9f2ff', '#24304f'], mountains: ['#c7defa', '#1c2747'], oldtown: ['#ffe6c7', '#3a2645'], frost: ['#e3f1fb', '#1d2a44'], meadows: ['#d4f3ff', '#22314d'] }[id];
     const cloud = (x, y, k, c) => `<g class="ra-cloud ${c}" transform="translate(${x} ${y}) scale(${k})"><g class="ra-cloud-in"><ellipse cx="0" cy="0" rx="18" ry="7"/><ellipse cx="10" cy="-5" rx="11" ry="8"/></g></g>`;
@@ -5526,9 +5686,12 @@ export function createUI(rootEl, deps = {}) {
   const TP = { x0: 22, x1: 298, y: 78 };
   const tourStopX = (R, k) => TP.x0 + (TP.x1 - TP.x0) * (k - R.first) / Math.max(1, R.last - R.first);
   function tourPath(R, n) {
-    let s = `<path d="M${TP.x0 - 30},${TP.y + 2} C110,${TP.y - 6} 210,${TP.y + 6} ${TP.x1 + 30},${TP.y}" class="tj-road"/>`;
+    const rd = (dy, c) => `<path d="M${TP.x0 - 30},${TP.y + 2 + dy} C110,${TP.y - 6 + dy} 210,${TP.y + 6 + dy} ${TP.x1 + 30},${TP.y + dy}" class="tj-road ${c}"/>`;
+    let s = rd(1.5, 'sh') + rd(.9, 'lo') + rd(0, '');       // pass9 LOOK: stepping stones with an edge and a shadow
     for (let k = R.first; k <= R.last; k++) {
       const x = f1(tourStopX(R, k)), won = k <= tourBest(), cur = k === n, fest = k % 5 === 0;
+      const f3 = SC.flag3d(fest ? 'fest' : won ? 'won' : cur ? 'cur' : 'open', +x, TP.y + 3, fest ? .34 : cur ? .32 : .25);
+      if (f3) { s += `<g class="tj-stop ${cur ? 'cur' : ''}" ${fest && !won ? 'opacity=".9"' : ''}>${f3}</g>`; continue; }
       s += `<g class="tj-stop ${won ? 'won' : ''} ${cur ? 'cur' : ''}" transform="translate(${x},${TP.y})"><path d="M0,0v-${fest ? 14 : 10}" stroke="#4a2f52" stroke-width="1.4"/><path d="M0,-${fest ? 14 : 10}l${fest ? 9 : 7},3l-${fest ? 9 : 7},3z" fill="${won ? '#1fc98e' : cur ? 'var(--rg)' : '#fff6ea'}" stroke="#4a2f52" stroke-width=".8"/></g>`;
     }
     return s;
@@ -5606,7 +5769,7 @@ export function createUI(rootEl, deps = {}) {
       ${souv.length ? `<section class="card tj-souvs" id="souvenirs" aria-labelledby="tj-sv-h"><h3 class="sub-h" id="tj-sv-h">Souvenirs <small>${nSouv}/${souv.length}</small></h3>
         <p class="cb-intro">Win a festival stop (every 5th) to bring its souvenir home – it goes on the stall in town.</p>
         <ul class="souv-grid">${souv.map(sv => { const c = have(sv.id), rg = regs.find(r => r.id === sv.region);
-          return `<li class="souv ${c ? 'got' : 'miss'}">${souvSvg(sv.id)}<b>${c ? esc(sv.item) : '???'}</b><small>${esc(sv.festival)}${rg ? ` · ${esc(rg.name)}` : ''}</small>${c > 1 ? `<span class="souv-n">×${c}</span>` : ''}</li>`; }).join('')}</ul></section>` : ''}`, opts);
+          return `<li class="souv ${c ? 'got' : 'miss'}">${souvSvg(sv.id)}<b>${c ? esc(sv.item) : '???'}</b><small>${esc(sv.festival)}${rg ? ` · ${esc(rg.name)}` : ''}</small>${c > 1 ? `<span class="souv-n">×${c}</span>` : ''}</li>`; }).join('')}</ul></section>` : ''}`, { ...opts, ...(R ? { scene: SC.regionScene(R.id), sceneQuiet: true } : {}) });
     wireBack(scope, back);
     $(scope, '[data-act=tour]')?.addEventListener('click', () => { const l = tourLevelAt(tourNext()); if (l) play(l); });
     wireRoad(scope, n, l => {

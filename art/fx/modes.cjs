@@ -1,0 +1,12 @@
+// skip, fast, reduced, tab hidden, no atlas: does playback end, on the right state, with no errors? + stills in themes and sizes
+const L=require('./lib.cjs'),fs=require('fs');const ls0=JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-all48.json'));
+const T=[[3,1,2],[3,2,2],[3,3,2,'circus'],[3,4,2],[1,1,0,'bearer'],[5,5,1,'acrobat'],[2,5,3,'conductor'],[1,3,4,'postman']];
+const cases=[['light390',{w:390,h:740},'light'],['dark360',{w:360,h:640},'dark'],['land740',{w:740,h:390},'light'],['fast',{w:390,h:740},'light',{fast:true}],['skip',{w:390,h:740},'light',{skip:1}],['reduced',{w:390,h:740,reduced:true},'light'],['cream',{w:390,h:740},'light',{cream:1}],['noatlas',{w:390,h:740,block:1},'light']];
+(async()=>{for(const [n,o,theme,m={}] of cases){if(process.argv[2]&&!process.argv[2].split(',').includes(n))continue;try{
+ const t=await L.open({url:L.NEW,ls:ls0,...o});if(o.block)await t.p.route('**/fx.webp*',r=>r.abort());
+ await t.p.evaluate(th=>{document.documentElement.dataset.theme=th},theme);if(o.block){await t.p.reload();await t.p.waitForFunction(()=>window.__skyv)}
+ await L.start(t.p,9);await t.p.evaluate(th=>{document.documentElement.dataset.theme=th},theme);await t.p.waitForTimeout(2500);await L.setup(t.p,{tiles:T});await t.p.waitForTimeout(500);
+ if(m.cream)await t.p.evaluate(()=>{const b=__skyv.session.board.el;const s=document.createElement('style');s.textContent='.sb-board,.sb-floor,.sb-bg{background:#f1e2cb!important}';document.head.append(s);window.__cls=[...b.children].map(x=>x.className)});await L.round(t.p,m);const cnt=[];for(let i=0;i<4;i++){await t.p.waitForTimeout(i?350:250);if(m.skip&&i===1)await t.p.evaluate(()=>__skyv.session.board.skip());cnt.push(await t.p.evaluate(()=>__skyv.session.fx.count));await t.p.screenshot({path:`${__dirname}/s/mode-${n}-${i}.png`})}
+ const d=await L.fin(t.p);await t.p.waitForTimeout(1500);
+ const ok=await t.p.evaluate(()=>{const g=__skyv.session.state.grid,N=g.length;const vis=[...__skyv.session.board.el.querySelectorAll('.sb-sp,.sb-tile,[data-id]')].length;return {full:g.flat().filter(Boolean).length+'/'+N*N,vis,left:__skyv.session.fx.count,busy:__skyv.session.board.el.className}});
+ console.log(n,Math.round(d)+'ms','particles',cnt.join(),JSON.stringify(ok),'errors',JSON.stringify(t.errs.filter(e=>!/404|preload|ERR_FAILED/.test(String(e))).slice(0,3)));await t.b.close()}catch(e){console.log(n,'THREW',String(e).slice(0,200))}}})()

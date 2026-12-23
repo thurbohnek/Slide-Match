@@ -1,0 +1,32 @@
+const { chromium } = require('playwright'); const fs = require('fs');
+const NEW = 'http://localhost:8811/', OLD = 'http://localhost:8796/';
+exports.NEW = NEW; exports.OLD = OLD; exports.dir = __dirname + '/s/';
+exports.open = async (o = {}) => {
+  const b = o.b || await chromium.launch(), c = o.c || await b.newContext({ viewport: { width: o.w || 390, height: o.h || 740 }, reducedMotion: o.reduced ? 'reduce' : 'no-preference', colorScheme: o.dark ? 'dark' : 'light', hasTouch: !!o.touch, isMobile: !!o.touch, deviceScaleFactor: o.dpr || 1 });
+  const errs = [], ext = [];
+  if (o.init) await c.addInitScript(o.init, o.initArg);
+  if (o.ls) await c.addInitScript(ls => { try { if (!sessionStorage.__e) { sessionStorage.__e = 1; for (const k in ls) localStorage.setItem(k, ls[k]); } } catch (e) {} }, o.ls);
+  const p = await c.newPage(); exports.watch(p, errs, ext);
+  await p.goto(o.url || NEW); await p.waitForFunction(() => window.__skyv, null, { timeout: 40000 }); await p.waitForTimeout(o.settle ?? 400);
+  return { b, c, p, errs, ext, shot: (n, el) => p.screenshot({ path: exports.dir + n + '.png' }) };
+};
+exports.watch = (p, errs, ext) => { p.on('pageerror', e => errs.push('PAGEERR ' + e.message + ' ' + (e.stack || '').split('\n').slice(1, 4).join('|')));
+  p.on('console', m => { if (['error', 'warning'].includes(m.type())) errs.push(m.type() + ' ' + m.text().slice(0, 300)); });
+  p.on('request', r => { const u = r.url(); if (!/^(http:\/\/localhost:|data:|blob:)/.test(u)) ext.push(u); }); };
+exports.start = (p, id, opts) => p.evaluate(async ([id, opts]) => { const L = await import('/js/levels.js'), S = await import('/js/store.js'); const lv = typeof id === 'string' ? (S.tourLevelFor ? S.tourLevelFor(__skyv.ui.data, +id.slice(1)) : L.tourLevel(+id.slice(1))) : L.LEVELS.find(l => l.id === id); __skyv.startLevel(lv, opts || {}); }, [id, opts]);
+exports.idle = (p, ms = 60000) => p.waitForFunction(() => { const s = __skyv.session; return !s || document.querySelector('.cont-sheet.on') || __skyv.ui.current === 'result' || (!s.running && !s.board.busy); }, null, { timeout: ms });
+exports.text = (p, sel = '.screen:not(.is-leaving)') => p.evaluate(sel => { const e = document.querySelector(sel); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, sel);
+exports.info = p => p.evaluate(() => { const s = __skyv.session; if (!s) return null; const x = s.state; return { lv: String(s.level.id ?? 't' + s.level.tour), r: x.round, R: x.rounds, m: x.movesLeft, over: x.over, won: x.won, score: x.score, N: x.N, run: s.running, u: x.undoStack.length }; });
+exports.cur = p => p.evaluate(() => __skyv.ui.current);
+exports.hintShift = p => p.evaluate(() => { const s = __skyv.session; const t = s.tutorial && s.tutorial[s.state.undoStack.length]; if (t && s.state.round === 1) return { axis: t.axis, idx: t.idx, steps: t.steps }; const h = __skyv.engine.hint(s.state); return h && (h.shift || h); });
+exports.drag = async (p, sh, o = {}) => { const g = await p.evaluate(sh => { const s = __skyv.session, b = s.board.el.querySelector('.sb-board').getBoundingClientRect(), N = s.state.N, cs = b.width / N; return { x: b.left, y: b.top, cs, N }; }, sh);
+  const row = sh.axis === 'row', st = sh.steps; const len = g.cs * (st + Math.sign(st) * .08); const a = (st > 0 ? .5 : g.N - .5);
+  let x = row ? g.x + g.cs * Math.max(.5, Math.min(g.N - .5, a)) : g.x + (sh.idx + .5) * g.cs, y = row ? g.y + (sh.idx + .5) * g.cs : g.y + g.cs * a;
+  await p.mouse.move(x, y); await p.mouse.down(); for (let i = 1; i <= 6; i++) await p.mouse.move(x + (row ? len * i / 6 : 0), y + (row ? 0 : len * i / 6)); await p.waitForTimeout(o.hold || 30); await p.mouse.up(); await p.waitForTimeout(o.wait ?? 420); };
+// fast play in-page with engine; returns when round is under way
+exports.fastRound = p => p.evaluate(() => { const s = __skyv.session, E = __skyv.engine; if (!s || s.running || s.state.over) return false; for (let k = 0; k < 6 && s.state.movesLeft > 0; k++) { let h = null; try { h = E.hint(s.state); } catch (e) {} const sh = h && (h.shift || h); if (!sh || !sh.axis || !E.applyShift(s.state, sh.axis, sh.idx, sh.steps)) break; } s.board.setState(s.state); __skyv.ui.updateHud(s.state); document.querySelector('.screen-game:not(.is-leaving) [data-act=run]').click(); return true; });
+exports.skip = p => p.evaluate(() => { try { __skyv.session?.board.skip(); } catch (e) {} });
+exports.playOut = async (p, o = {}) => { for (let i = 0; i < 30; i++) { await exports.fastRound(p); await p.waitForTimeout(120); if (o.skip !== false) for (let k = 0; k < 400; k++) { const st = await p.evaluate(() => { const s = __skyv.session; if (!s || __skyv.ui.current === 'result') return 'end'; if (document.querySelector('.cont-sheet.on')) { document.querySelector('.cont-sheet [data-c=no]').click(); return 'w'; } if (s.running) { try { s.board.skip(); } catch (e) {} return 'w'; } return s.state.over ? 'w' : 'go'; }); if (st === 'end') return true; if (st === 'go') break; await p.waitForTimeout(60); } else await exports.idle(p); } return false; };
+exports.ls = p => p.evaluate(() => ({ ...localStorage }));
+exports.ok = (n, c, x) => console.log(c ? 'ok  ' : 'FAIL', n, c ? '' : JSON.stringify(x));
+exports.back = p => p.evaluate(() => history.back());

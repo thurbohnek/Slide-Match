@@ -1,0 +1,8 @@
+const L=require('./lib.cjs');(async()=>{const t=await L.open({w:390,h:740,settle:2500});const p=t.p;let n=0;const shot=async k=>{await t.shot(`n${String(++n).padStart(2,'0')}-${k}`);console.log(n,k,(await L.text(p)||'').slice(0,400))};
+await shot('home');
+const click=async re=>{const h=await p.evaluateHandle(re=>[...document.querySelectorAll('.screen:not(.is-leaving) button,.sheet.on button')].filter(b=>!b.disabled&&b.offsetParent&&new RegExp(re,'i').test(b.innerText||b.getAttribute('aria-label')||''))[0],re);const e=h.asElement();if(!e){console.log('no button',re);return false}await e.click({timeout:4000}).catch(e=>console.log('clickfail',re,e.message.slice(0,200)));return true};
+await click('play|start');await p.waitForTimeout(1500);await shot('after-play');
+await click('^play|start|go');await p.waitForTimeout(2500);await shot('game1');
+for(let lv=1;lv<=3;lv++){for(let r=0;r<6;r++){const i=await L.info(p);if(!i||i.over||await L.cur(p)!=='game')break;for(let k=0;k<4;k++){const ii=await L.info(p);if(!ii||ii.m<=0)break;const h=await L.hintShift(p);if(!h)break;await L.drag(p,h,{wait:500})}if(r<2)await shot(`L${lv}r${r+1}-ready`);await p.evaluate(()=>document.querySelector('.screen-game:not(.is-leaving) [data-act=run]')?.click());await p.waitForTimeout(500);if(r==0)await shot(`L${lv}r${r+1}-play`);await L.idle(p);await p.waitForTimeout(900);if(r<2)await shot(`L${lv}r${r+1}-after`)}
+await p.waitForFunction(()=>__skyv.ui.current==='result',null,{timeout:15000}).catch(()=>console.log('no result'));await p.waitForTimeout(2500);await shot(`L${lv}-result`);await click('next');await p.waitForTimeout(1500);await shot(`L${lv}-next`);await click('^play|start|go');await p.waitForTimeout(2500)}
+console.log(t.errs);await t.b.close()})()

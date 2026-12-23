@@ -1,0 +1,9 @@
+// held drag on the board: drag.cjs OUT WxH theme level idx steps
+const { chromium } = require('playwright'), fs = require('fs'), SP = '/tmp/claude-0/s/784372650524/scratchpad/'; const [,, out, size, cs, lv, idx, st] = process.argv, [w, h] = size.split('x').map(Number);
+(async () => { const b = await chromium.launch(), c = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme: cs }), p = await c.newPage(); let s = JSON.parse(fs.readFileSync(SP + 'improve8/E/save-all48.json')); if (s.localStorage) s = s.localStorage; if (s['skyv-v2'] === undefined) s = { 'skyv-v2': s };
+  await c.addInitScript(s => { for (const k in s) localStorage.setItem(k, typeof s[k] === 'string' ? s[k] : JSON.stringify(s[k])); }, s); p.on('pageerror', e => console.log('ERR', e.message)); await p.goto('http://localhost:8796/'); await p.waitForFunction(() => window.__skyv?.ui);
+  await p.evaluate(async lv => { const L = await import('/js/levels.js'); __skyv.startLevel(L.LEVELS.find(l => l.id === +lv)); }, lv); await p.waitForTimeout(4500);
+  const sh = await p.evaluate(() => { const h = __skyv.engine.hint(__skyv.session.state); return h.shift || h; }); console.log(JSON.stringify([sh.axis, sh.idx, sh.steps]));
+  const g = await p.evaluate(() => { const b = document.querySelector('.sb-board').getBoundingClientRect(); return { x: b.left, y: b.top, cs: b.width / __skyv.session.state.N, N: __skyv.session.state.N }; });
+  const row = sh.axis === 'row', d = g.cs * sh.steps * .96, a = sh.steps > 0 ? .5 : g.N - .5, x = g.x + g.cs * (row ? a : sh.idx + .5), y = g.y + g.cs * (row ? sh.idx + .5 : a);
+  await p.mouse.move(x, y); await p.mouse.down(); for (let i = 1; i <= 10; i++) { await p.mouse.move(x + (row ? d * i / 10 : 0), y + (row ? 0 : d * i / 10)); await p.waitForTimeout(20); } await p.waitForTimeout(500); await p.screenshot({ path: SP + 'look/shots/' + out + '.png' }); await p.mouse.up(); await b.close(); })();

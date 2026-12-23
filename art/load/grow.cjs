@@ -1,0 +1,6 @@
+// growth: 30 screen changes, then 10 levels in a row. node grow.cjs port
+const M=require('./ml.cjs'),L=M.E;(async()=>{const t=await L.open({ls:M.save('all48'),url:`http://localhost:${process.argv[2]}/`,dpr:3}),p=t.p,cd=await t.c.newCDPSession(p);const o=[];
+const rep=async n=>{const raw=M.procs().pss;await cd.send('HeapProfiler.collectGarbage');await cd.send('Memory.simulatePressureNotification',{level:'critical'});await p.waitForTimeout(1500);const h=(await cd.send('Runtime.getHeapUsage')).usedSize/1e6;const c=await cd.send('Memory.getDOMCounters');o.push(`${n} ${raw}/${M.procs().pss} heap ${h.toFixed(0)} nodes ${c.nodes} listeners ${c.jsEventListeners}`)};
+await p.waitForTimeout(12000);await rep('start');const S=['map','town','wardrobe','album','home'];for(let i=1;i<=30;i++){await p.evaluate(s=>__skyv.ui[s](),S[i%5]);await p.waitForTimeout(2500);if(i%5===0||i===30)await rep('change '+i)}
+const lv=[3,9,12,16,20,24,28,33,38,42];for(let i=0;i<10;i++){await L.start(p,lv[i]);await p.waitForTimeout(1500);await L.playOut(p);await p.waitForTimeout(1500);await rep('level no '+(i+1))}
+await p.evaluate(()=>__skyv.ui.home());await p.waitForTimeout(12000);await rep('home');console.log(process.argv[2]+'\n  '+o.join('\n  '),t.errs.slice(0,3));await t.b.close()})()

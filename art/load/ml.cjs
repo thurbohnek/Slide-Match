@@ -1,0 +1,8 @@
+// memory helpers: rss/pss of the biggest renderer + memory-infra breakdown
+const cp=require('child_process'),fs=require('fs');
+exports.E=require('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/lib.cjs');
+exports.save=n=>JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-'+n+'.json'));
+exports.procs=()=>{const o=cp.execSync('ps -eo pid,ppid,rss,args').toString().split('\n').map(l=>l.trim().split(/\s+/));const kids=id=>o.filter(x=>x[1]===id).flatMap(x=>[x,...kids(x[0])]);const K=kids(String(process.pid));const pick=re=>K.filter(x=>re.test(x.slice(3).join(' '))).sort((a,b)=>b[2]-a[2])[0];const m=x=>{if(!x)return 0;try{const s=fs.readFileSync('/proc/'+x[0]+'/smaps_rollup','utf8');return Math.round(+/\nPss:\s+(\d+)/.exec(s)[1]/1024)}catch(e){return 0}};const r=pick(/type=renderer/),g=pick(/type=gpu/);return {rss:r?Math.round(r[2]/1024):0,pss:m(r),gpu:m(g),pid:r&&+r[0]}};
+exports.dump=async b=>{const s=await b.newBrowserCDPSession(),ev=[];s.on('Tracing.dataCollected',e=>ev.push(...e.value));await s.send('Tracing.start',{transferMode:'ReportEvents',traceConfig:{includedCategories:['disabled-by-default-memory-infra'],excludedCategories:['*'],memoryDumpConfig:{triggers:[]}}});
+ await s.send('Tracing.requestMemoryDump',{deterministic:true,levelOfDetail:'detailed'});const done=new Promise(r=>s.once('Tracing.tracingComplete',r));await s.send('Tracing.end');await done;await s.detach();
+ const by={};for(const e of ev)if(e.ph==='v'&&e.args.dumps?.allocators){const A=e.args.dumps.allocators;by[e.pid]??={};for(const k in A){const a=A[k].attrs||{},z=a.size||a.effective_size;if(z)by[e.pid][k]=(by[e.pid][k]||0)+parseInt(z.value,16)/1048576}}return by};

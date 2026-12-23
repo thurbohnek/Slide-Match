@@ -90,7 +90,7 @@ export const BOOSTERS = {
   // pass 8: eget hjelpemiddel for «én runde til» etter et tap (før: betalt med +1 Slide). Kan ikke brukes midt i spillet.
   round: { name: '+1 Round', desc: 'One more round when you run out' },
 };
-const has = (o, k) => !!o && Object.hasOwn(o, k);
+const has = (o, k) => !!o && (typeof k === 'string' || typeof k === 'number') && Object.hasOwn(o, k);
 export const BOOSTER_KINDS = Object.keys(BOOSTERS);
 export const PLAY_BOOSTERS = BOOSTER_KINDS.filter(k => k !== 'round');   // knappene på brettet (+1 Round brukes bare etter et tap)
 export const CHEST_EVERY = 15;          // pass 6: én kiste per 15 stjerner (før 10 – kister som alt er åpnet, beholdes)
@@ -120,7 +120,7 @@ export function defaults() {
 }
 
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
-const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+const num = (v, d = 0) => (v !== null && typeof v === 'object' ? d : Number.isFinite(+v) ? +v : d);     // pass 9: objekter ({toString: 1}) kastet før
 // ikke-negativt heltall med tak (|0 ville gjort tall over 2^31 til 0 eller negative)
 const BIG = 2e9;
 const nat = (v, max = BIG) => Math.max(0, Math.min(max, Math.floor(num(v))));
@@ -244,14 +244,17 @@ const cleanMastery = m => (Array.isArray(m) ? [...new Set(m.filter(x => typeof x
 // pass 8: teksten vi selv skrev/leste sist, så save() slipper å tolke lagringen når ingen annen fane har rørt den
 let lastRaw = null, lastRev = 0, lastEpoch = 0;
 export const CORRUPT_KEY = 'skyv-v2-corrupt';
+const keepCorrupt = txt => { try { globalThis.localStorage.setItem(CORRUPT_KEY, txt); } catch (e) { /* full/blokkert */ } };
 export function load() {
   let raw = null, txt = null;
   try { txt = globalThis.localStorage?.getItem(KEY) ?? null; } catch (e) { txt = null; }
   try { raw = JSON.parse(txt || 'null'); } catch (e) {
     // uleselig lagring: ta vare på teksten før neste lagring skriver over den
-    raw = null; try { globalThis.localStorage.setItem(CORRUPT_KEY, txt); } catch (e2) { /* full/blokkert */ }
+    raw = null; keepCorrupt(txt);
   }
-  const d = sanitize(raw);
+  // pass 9: lesbar JSON som ikke er en lagring (liste, tekst, tall) tas også vare på, og en feil i vaskingen stopper aldri spillet
+  if (raw !== null && !isObj(raw)) keepCorrupt(txt);
+  let d; try { d = sanitize(raw); } catch (e) { keepCorrupt(txt); d = defaults(); }
   // en hette som ikke (lenger) er låst opp, faller tilbake til bjørn
   if (!unlockedHoods(d).includes(d.hood)) d.hood = 'bear';
   return d;
