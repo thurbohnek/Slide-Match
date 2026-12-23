@@ -228,7 +228,9 @@ export function scratch(w, h) {
 export const padBitmap = (w, h, draw) => { const g = scratch(w, h); draw(g); return g.canvas.transferToImageBitmap(); };
 // the area a layer needs: B = [x0, y0, x1, y1] in SVG units, never smaller than before; edges on whole CSS px when the density is a whole
 // number (that is also a device px), otherwise on whole device px, so the picture is never resampled
-export function area(B, b, k, dpr) {
+// tidy: on a quiet board a layer that has become much bigger than its drawing shrinks again (see-through pixels cost the compositor too)
+export function area(B, b, k, dpr, tidy) {
+  if (tidy && (B[2] - B[0]) * (B[3] - B[1]) > 1.3 * (b[2] - b[0] + 4) * (b[3] - b[1] + 4)) B = [1e3, 1e3, -1e3, -1e3];
   if (b[0] < B[0] || b[1] < B[1] || b[2] > B[2] || b[3] > B[3]) B = [Math.min(B[0], Math.floor(b[0] / 4) * 4), Math.min(B[1], Math.floor(b[1] / 4) * 4), Math.max(B[2], Math.ceil(b[2] / 4) * 4), Math.max(B[3], Math.ceil(b[3] / 4) * 4)];
   const u = dpr % 1 ? 1 : dpr, lo = v => Math.floor(v * k / u) * u, hi = v => Math.ceil(v * k / u) * u, x = lo(B[0]), y = lo(B[1]);
   return { B, x, y, w: fit(hi(B[2]) - x, 8 * u), h: fit(hi(B[3]) - y, 8 * u) };

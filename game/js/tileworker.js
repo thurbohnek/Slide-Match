@@ -1,5 +1,5 @@
 // tileworker.js – the painter's own thread: figure drawings are painted here, so a chain never makes the page wait for them.
-// in:  {b: [[id, str, base, k, dpr, shut], …]}  or {free: 1}      out: {b: [[id, 0, bitmap|null, B, x, y, w, h] or [id, 1]], mem}
+// in:  {b: [[id, str, base, k, dpr, shut, tidy], …]}  or {free: 1}      out: {b: [[id, 0, bitmap|null, B, x, y, w, h] or [id, 1]], mem}
 // 1 = cannot paint this here (picture not loaded, or something unknown): the page paints it itself.
 import { PACKS } from './sprites.data.js';
 import { setup, makeStore, padBitmap, scratch, area, releasePaint, paintMemory, onRestored } from './tilepaint.js';
@@ -20,12 +20,12 @@ onRestored(() => { free(); postMessage({ lost: 1 }); });
 onmessage = m => {
   if (m.data.free) return free();
   const out = [], move = [];
-  for (const [id, str, base, k, dpr, shut] of m.data.b) {
+  for (const [id, str, base, k, dpr, shut, tidy] of m.data.b) {
     missing = false; let l = null; try { l = store.compile(str); } catch (e) {}
     if (!l) { if (missing) store.forget(str); out.push([id, 1]); continue; }
     if (!l.box) { out.push([id, 0, null]); continue; }
     try {
-      const A = area(base, l.box, k, dpr), g = scratch(A.w, A.h); store.put(g, l, k, A.x, A.y, shut);
+      const A = area(base, l.box, k, dpr, tidy), g = scratch(A.w, A.h); store.put(g, l, k, A.x, A.y, shut);
       const b = g.canvas.transferToImageBitmap(); move.push(b); out.push([id, 0, b, A.B, A.x, A.y, A.w, A.h]);
     } catch (e) { out.push([id, 1]); }
   }

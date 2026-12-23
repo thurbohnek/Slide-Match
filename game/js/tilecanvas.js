@@ -42,7 +42,7 @@ function startWorker() {
 function send() {
   sending = false; if (flying || !waiting.size || !wk) return;
   const b = []; flying = new Map();
-  for (const [id, L] of waiting) { L.sent = L.seq; flying.set(id, L); b.push([id, L.str, L.base, L.k, L.dpr, L.shut]); } waiting.clear(); wstat.sent += b.length;
+  for (const [id, L] of waiting) { L.sent = L.seq; flying.set(id, L); b.push([id, L.str, L.base, L.k, L.dpr, L.shut, L.tidy]); } waiting.clear(); wstat.sent += b.length;
   wk.postMessage({ b });
 }
 // between boards: everything that can be made again
@@ -51,7 +51,7 @@ export const memory = () => ({ ...store.memory(), ...paintMemory(), worker: wkOk
 
 // ── one layer of a figure: <canvas> placed on whole device pixels in the tile, just big enough for what it has shown ──
 // base = [x0, y0, x1, y1] in SVG units (the tile is 0..100); it grows when a drawing needs more room
-export function makeLayer(cv, base) { startWorker(); return { id: ++lastId, cv, base, k: 0, dpr: 1, x: 0, y: 0, w: 0, h: 0, ctx: null, svg: null, str: null, shut: false, full: false, seq: 0, sent: 0, done: 0 }; }
+export function makeLayer(cv, base) { startWorker(); return { id: ++lastId, cv, base, k: 0, dpr: 1, x: 0, y: 0, w: 0, h: 0, ctx: null, svg: null, str: null, shut: false, full: false, tidy: false, seq: 0, sent: 0, done: 0 }; }
 function place(L, x, y, w, h) {
   if (L.ctx && L.pk === L.k && L.x === x && L.y === y && L.w === w && L.h === h) return;
   L.pk = L.k; L.x = x; L.y = y; L.w = w; L.h = h; if (!BR) { L.cv.width = w; L.cv.height = h; }
@@ -68,7 +68,7 @@ function paintNow(L, once) {
     L.svg.innerHTML = sprExpand(str); L.cv.style.display = 'none'; return 2;
   }
   dropSvg(L); if (!l || !l.box) { blank(L); return 1; }
-  const A = area(L.base, l.box, k, L.dpr); L.base = A.B; place(L, A.x, A.y, A.w, A.h);
+  const A = area(L.base, l.box, k, L.dpr, L.tidy); L.base = A.B; place(L, A.x, A.y, A.w, A.h);
   let g = L.ctx; if (BR) g = scratch(L.w, L.h); else { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, L.w, L.h); }
   const cost = store.put(g, l, k, L.x, L.y, shut, once); L.full = true;
   if (BR) L.ctx.transferFromImageBitmap(g.canvas.transferToImageBitmap());
@@ -79,7 +79,7 @@ function paintNow(L, once) {
 export function show(L, str, size, dpr, shut, once, soon) {
   const k = size * dpr / 100, v = packVersion(); shut = !!shut;
   if (str === L.str && k === L.k && shut === L.shut && v === L.ver) return 0;
-  const resized = L.k && k !== L.k; L.str = str; L.k = k; L.dpr = dpr; L.shut = shut; L.ver = v; L.seq++;
+  const resized = L.k && k !== L.k; L.str = str; L.k = k; L.dpr = dpr; L.shut = shut; L.ver = v; L.tidy = !soon && !once; L.seq++;
   if (wkOk && str && !once && !resized && (L.full || soon)) {
     waiting.set(L.id, L); if (!sending && !flying) { sending = true; queueMicrotask(send); }
     return 2;

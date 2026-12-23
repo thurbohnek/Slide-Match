@@ -191,7 +191,7 @@ const CSS = `
 .sb-marks.sb-play .sb-spark{animation:sb-spin .6s ease-out both}
 @keyframes sb-pop{from{transform:translate(-50%,-50%) scale(.2)}to{transform:translate(-50%,-50%) scale(1.12)}}
 @keyframes sb-spin{from{transform:translate(-50%,-50%) scale(.3) rotate(-60deg)}to{transform:translate(-50%,-50%) scale(1.15) rotate(0)}}
-.sb-tile{position:absolute;left:0;top:0;pointer-events:none;will-change:transform;backface-visibility:hidden}
+.sb-tile{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
 /* pass 7: en figurs poseskifte skal ikke ugyldiggjøre layout/stil utenfor ruta (ingen paint-containment: hatter,
    ballonger og navneskilt stikker utenfor ruta). Brettet klipper uansett (overflow:hidden) – paint-containment er trygt */
 .sb-tile{contain:layout style}
