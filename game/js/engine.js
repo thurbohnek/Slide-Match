@@ -1,5 +1,8 @@
 // Skyv og match – motor. REN logikk, ingen DOM. Deterministisk: samme seed + samme skyv = samme resultat.
 // Algoritmene for treff, kvadrater, kjeder og påfyll (nærmeste kant, ett steg om gangen) er hentet fra prototypen.
+// Pass 3: sjeldne figurer (egen RNG-strøm `rareRng`), mestringsstatistikk, masteryDone, startSpecial (egen RNG-strøm).
+// Hovedstrømmen (`rng`, `rngIncoming`) er urørt, så bane 1–42 spilles nøyaktig som før.
+import { RARES, masteryFor } from './levels.js';
 
 export const SPECIAL_NAMES = { bearer: 'Lifter', conductor: 'Conductor', acrobat: 'Acrobat', circus: 'Circus' };
 const SPECIAL_PTS = 15;          // per brikke fjernet av en spesialeffekt (× kaskade)
@@ -57,6 +60,42 @@ const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 function newTile(state, color) { return { id: state.nextId++, color, kind: 'normal' }; }
 
+// ---------------------------------------------------------------- sjeldne figurer (album)
+// Hvilke sjeldne figurer kan dukke opp på denne banen: aldri på opplæringsbaner; ellers de uten krav, de som hører
+// til banens kapittel, og de som hører til en måltype banen har. Tour-stopp og dagens brett: alle uten kapittelkrav
+// + de som passer målet (Tour: alle).
+export const RARE_CHANCE = 0.008;      // per ny brikke i påfyllet (level.rareChance overstyrer)
+export const RARE_MAX = 1;             // høyst så mange sjeldne per spill (level.rareMax overstyrer)
+export function rarePoolFor(level) {
+  if (!level || level.tutorial || level.noRares) return [];
+  const goals = new Set((level.goals ?? []).map(g => g.type));
+  return RARES.filter(r => {
+    if (level.tour) return true;
+    const chOk = Array.isArray(r.chapters) && r.chapters.includes(level.chapter);
+    const goalOk = r.goal && goals.has(r.goal);
+    if (!r.chapters?.length && !r.goal) return true;
+    return chOk || goalOk;
+  }).map(r => r.id);
+}
+const RARE_BY_ID = Object.fromEntries(RARES.map(r => [r.id, r]));
+// Etter et påfyll: hver ny brikke (i rekkefølgen de kom inn) får en liten sjanse for å bli en sjelden figur. Trekker
+// bare fra state.rareRng og endrer bare `tile.rare` – farge, plass og alt annet er som før.
+function rollRares(state, spawned) {
+  const pool = state.rarePool;
+  if (!pool?.length || !state.rareRng || (state.rareSpawned | 0) >= state.rareMax) return;
+  for (const row of state.grid) for (const t of row) if (t?.rare) return;         // høyst én på brettet
+  for (const { t, sp } of spawned) {
+    if (unmatchable(t) || t.umbrella || t.stubborn || t.kind !== 'normal') continue;
+    if (state.rareRng.next() >= state.rareChance) continue;
+    const same = pool.filter(id => RARE_BY_ID[id]?.color === t.color);
+    const list = same.length ? same : pool;
+    const id = list[state.rareRng.int(list.length)];
+    t.rare = id; if (sp?.tile) sp.tile.rare = id;
+    state.rareSpawned = (state.rareSpawned | 0) + 1;
+    return;
+  }
+}
+
 // Brikker som aldri er med i treff: sovende, kasser, vakter (guard) og reisende (home)
 const unmatchable = t => !!(t.sleep || t.crate || t.guard || t.home);
 // Fargegrid for treff: tomme, void, sovende, kasser, vakter og reisende er «hull» (kan ikke være med i treff)
@@ -97,6 +136,11 @@ function hasHole(state) {
 // fjern-hendelse + maling av cellene (paint-målet) rett etter
 function pushRemove(state, events, cells, tileIds, reason) {
   events.push({ type: 'remove', cells: cells.map(x => x.slice()), tileIds, reason });
+  // sjeldne figurer som reddes: {type:'rare'} rett etter remove (de havner i albumet)
+  for (const [r, c] of cells) {
+    const t = state.grid[r]?.[c];
+    if (t?.rare) { (state.stats.rares ||= []).push(t.rare); events.push({ type: 'rare', tileId: t.id, rare: t.rare }); }
+  }
   paintCells(state, events, cells);
 }
 function paintCells(state, events, cells) {
@@ -268,7 +312,10 @@ export function newGame(level, opts = {}) {
     round: 1, rounds: level.rounds ?? 10, moves: level.moves ?? 3, movesLeft: level.moves ?? 3, maxLen: level.maxLen ?? 2,
     score: 0, undoStack: [],
     stats: { removedByColor: Array(C).fill(0), chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0,
-      painted: 0, home: 0, guards: 0, umbrellas: 0 },
+      painted: 0, home: 0, guards: 0, umbrellas: 0,
+      // pass 3 (mestring/album): angre, hjelpemidler, perfekte runder, lengste kjede, beste runde, sjeldne reddet
+      rares: [], undos: 0, boostersUsed: 0, perfectRounds: 0, maxChain: 0, bestRoundRescue: 0, maxSquaresRound: 0,
+      made: { bearer: 0, acrobat: 0, conductor: 0, circus: 0 } },
     doors: { rows: new Set(level.doors?.rows ?? []), cols: new Set(level.doors?.cols ?? []) },
     goals: resolveGoals(level),
     void: Array.from({ length: N }, () => Array(N).fill(false)), hasVoid: false,
@@ -311,8 +358,26 @@ export function newGame(level, opts = {}) {
     state.travellers = { max: Math.max(1, level.travellers.max | 0), left: Math.max(0, (level.travellers.total | 0) - onBoard) };
   }
   state.movesLeft = state.moves;
+  // sjeldne figurer: egen RNG-strøm (hovedstrømmen er urørt)
+  state.rarePool = rarePoolFor(level);
+  state.rareChance = level.rareChance ?? RARE_CHANCE;
+  state.rareMax = level.rareMax ?? RARE_MAX;
+  state.rareSpawned = 0;
+  state.rareRng = createRng(seedToInt(`${base}:rare`));
+  // forhånds-spesial (vinnerrekke): én vanlig brikke blir en spesial, valgt med egen RNG-strøm
+  const sk = opts.startSpecial;
+  if (sk && START_SPECIALS.includes(sk) && !level.noSpecials && !level.daily && !level.tutorial) {
+    const cands = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t && t.kind === 'normal' && !unmatchable(t) && !t.stubborn && !t.umbrella) cands.push([r, c]); }
+    if (cands.length) {
+      const [r, c] = cands[createRng(seedToInt(`${base}:start`)).int(cands.length)];
+      g[r][c].kind = sk;
+      state.startSpecial = { kind: sk, tileId: g[r][c].id, r, c };
+    }
+  }
   return state;
 }
+export const START_SPECIALS = ['bearer', 'acrobat', 'conductor'];
 
 export function cloneState(state) {
   return {
@@ -320,8 +385,10 @@ export function cloneState(state) {
     grid: copyGrid(state.grid),
     rng: rngFromState(state.rng.s),
     rngIncoming: rngFromState(state.rngIncoming.s),
+    rareRng: state.rareRng ? rngFromState(state.rareRng.s) : state.rareRng,
     undoStack: state.undoStack.map(u => ({ ...u, grid: copyGrid(u.grid) })),
-    stats: { ...state.stats, removedByColor: state.stats.removedByColor.slice() },
+    stats: { ...state.stats, removedByColor: state.stats.removedByColor.slice(), rares: (state.stats.rares ?? []).slice(),
+      made: { ...(state.stats.made ?? {}) } },
     doors: { rows: new Set(state.doors.rows), cols: new Set(state.doors.cols) },
     goals: state.goals.map(g => ({ ...g })),
     log: state.log.map(l => ({ ...l })),
@@ -400,11 +467,13 @@ export function applyShift(state, axis, idx, steps) {
   return true;
 }
 
-export function undo(state) {
+// opts.count === false: intern angring (ikke spillerens) – teller ikke mot «Win without Undo».
+export function undo(state, opts) {
   if (state.over) return false;
   const u = state.undoStack.pop();
   if (!u) return false;
   state.grid = u.grid; state.movesLeft = u.movesLeft; state.rngIncoming.s = u.rngIncoming; state.nextId = u.nextId;
+  if (opts?.count !== false) state.stats.undos = (state.stats.undos | 0) + 1;
   return true;
 }
 
@@ -424,7 +493,7 @@ function fillBoard(state, events, calm = false) {
   // Rolig påfyll: fargene til nye brikker velges når hele påfyllet er planlagt, ut fra der brikken HAVNER (ikke der den
   // kommer inn) – så nye brikker lager ikke treff selv om de dyttes videre inn av senere påfyllsteg. Ett RNG-trekk per
   // brikke i samme rekkefølge som de kommer inn, så alt er like deterministisk.
-  const pending = [];
+  const pending = [], spawned = [];
   const draw = () => (calm ? -1 : state.rng.int(state.C));
   // Sti fra tomrommet mot kanten i retning (dr,dc): [tomrom, ikke-void celler …, kant, «utenfor»]. «Utenfor» er cellen
   // like bortenfor den ytterste ikke-void cellen (utenfor brettet, eller en void-celle når brettet har en form).
@@ -469,6 +538,7 @@ function fillBoard(state, events, calm = false) {
       g[re][ce] = t;
       const sp = { tile: { ...t }, from: cells[d + 1], to: [re, ce] };
       spawns.push(sp);
+      spawned.push({ t, sp });
       if (calm) pending.push({ t, sp });
       for (let k = 0; k <= d; k++) { const [r, c] = cells[k]; touched.add(r * N + c); }
     }
@@ -481,7 +551,11 @@ function fillBoard(state, events, calm = false) {
     if (!st.spawns.length) break;
     events.push({ type: 'fillStep', moves: st.moves, spawns: st.spawns });
   }
-  if (!pending.length) return;
+  if (pending.length) calmColors(state, pending);
+  if (spawned.length) rollRares(state, spawned);
+}
+function calmColors(state, pending) {
+  const N = state.N, g = state.grid;
   const where = new Map();
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) where.set(g[r][c].id, [r, c]);
   const cg = matchColors(g);
@@ -680,6 +754,7 @@ function settle(state, ctx, created = []) {
   }
   for (const sp of created) {
     g[sp.r][sp.c].kind = sp.kind; state.stats.specials++;
+    if (state.stats.made) state.stats.made[sp.kind] = (state.stats.made[sp.kind] | 0) + 1;
     events.push({ type: 'specialCreated', tileId: sp.tileId, kind: sp.kind, r: sp.r, c: sp.c });
   }
   for (const [r, c] of removedAll) { if (!g[r][c]) continue; state.stats.removedByColor[g[r][c].color]++; g[r][c] = null; }
@@ -704,6 +779,7 @@ function runCascades(state, events, casc = 0) {
     if (casc === 1) firstGroups = groups.length;
     events.push({ type: 'cascade', level: casc });
     state.stats.chains += chains.length;
+    for (const gr of groups) if (gr.chain > (state.stats.maxChain | 0)) state.stats.maxChain = gr.chain;
 
     let stepPts = 0;
     const ctx = newCtx(events, cascMult(casc));
@@ -770,6 +846,8 @@ export function resolveRound(state) {
   const N = state.N, g = state.grid, idx = (r, c) => r * N + c;
   const extra = state.extraMoves | 0;
   const movesUsed = state.moves + (state.bankStart | 0) + extra - state.movesLeft;
+  const sumRemoved = () => state.stats.removedByColor.reduce((a, b) => a + b, 0);
+  const rescued0 = sumRemoved(), squares0 = state.stats.squares;
   const { casc, points, firstGroups, groupsN, tilesN, combosN } = runCascades(state, events);
 
   // Ubrukte skyv: +50 hver – eller, med skyv-banken (level.bank = maks), spares de (opp til maks) til neste runde.
@@ -780,6 +858,10 @@ export function resolveRound(state) {
   const unusedBonus = (unused - banked) * UNUSED_PTS;
   const perfect = state.moves > 0 && state.movesLeft === 0 && casc > 0 && firstGroups >= movesUsed;
   const roundBonus = unusedBonus + (perfect ? PERFECT_PTS : 0);
+  const st = state.stats;
+  if (perfect) st.perfectRounds = (st.perfectRounds | 0) + 1;
+  st.bestRoundRescue = Math.max(st.bestRoundRescue | 0, sumRemoved() - rescued0);
+  st.maxSquaresRound = Math.max(st.maxSquaresRound | 0, st.squares - squares0);
   state.score += roundBonus;
   if (roundBonus) events.push({ type: 'score', points: roundBonus, total: state.score });
   const roundPoints = points + roundBonus;
@@ -863,6 +945,7 @@ export function canUseBooster(state, kind) {
 export function addMove(state) {
   if (!canUseBooster(state, 'plus')) return false;
   state.movesLeft++; state.extraMoves = (state.extraMoves | 0) + 1;
+  noteBooster(state, 'plus');
   return true;
 }
 // Hammer: vanlig figur fjernes (reddet, ingen poeng); spesial går av; sovende vekkes, kasse knuses, sta mister sta-heten,
@@ -886,6 +969,7 @@ export function useHammer(state, r, c) {
   const cz = runCascades(state, events);       // treff som oppstår av påfyllet tas med en gang
   pts += cz.points;
   state.undoStack = [];
+  noteBooster(state, 'hammer');
   return { events, points: pts };
 }
 // Stokk om: figurene (ikke kasser) bytter plass tilfeldig, uten at det blir treff.
@@ -914,6 +998,7 @@ export function shuffleBoard(state) {
   for (const [r, c] of pos) { const t = best[r][c]; const f = from.get(t.id); if (f[0] !== r || f[1] !== c) moves.push({ tileId: t.id, from: f, to: [r, c] }); }
   state.grid = best;
   state.undoStack = [];
+  noteBooster(state, 'shuffle');
   return { events: [{ type: 'shuffle', moves }] };
 }
 // Ærlig «fortsett»: etter et tap kan et +1-hjelpemiddel byttes i én ekstra runde (UI bestemmer hvor mange ganger).
@@ -921,7 +1006,45 @@ export function extraRound(state) {
   if (!state.over || state.won) return false;
   state.rounds++; state.over = false; state.bankStart = state.bank | 0; state.movesLeft = state.moves + state.bankStart; state.extraMoves = 0; state.undoStack = [];
   state.extraRounds = (state.extraRounds | 0) + 1;
+  noteBooster(state, 'plus');
   return true;
+}
+// Hjelpemiddel brukt (addMove, useHammer, shuffleBoard og extraRound kaller den selv). -> antall brukt i spillet
+export function noteBooster(state, kind) {
+  if (!state?.stats) return 0;
+  state.stats.boostersUsed = (state.stats.boostersUsed | 0) + 1;
+  if (kind) (state.stats.boosterKinds ||= {})[kind] = (state.stats.boosterKinds[kind] | 0) + 1;
+  return state.stats.boostersUsed;
+}
+
+// ---------------------------------------------------------------- mestring (tre valgfrie oppgaver per bane)
+// Er oppgaven `task` ({id, n?}) klart i spillet? Bare et vunnet spill teller.
+export function masteryCheck(state, task) {
+  if (!state?.won || !task) return false;
+  const st = state.stats ?? {}, lv = state.level ?? {};
+  switch (task.id) {
+    case 'noUndo': return !(st.undos | 0);
+    case 'noBoosters': return !(st.boostersUsed | 0);
+    case 'superCombo': return (st.combos | 0) >= (task.n ?? 1);
+    case 'perfectRound': return (st.perfectRounds | 0) >= (task.n ?? 1);
+    case 'chain3': return (st.chains | 0) >= (task.n ?? 3);
+    case 'bigRound': return (st.bestRoundRescue | 0) >= (task.n ?? 20);
+    case 'squares3': return (st.maxSquaresRound | 0) >= (task.n ?? 3);
+    case 'fastWin': {
+      if (state.extraRounds) return false;
+      const wr = state.wonRound ?? (state.round - 1);
+      return wr <= (lv.rounds ?? state.rounds) - (task.n ?? 2);
+    }
+    case 'conductor': return (st.made?.conductor | 0) >= (task.n ?? 1);
+    case 'specials': return (st.specials | 0) >= (task.n ?? 5);
+  }
+  return false;
+}
+// -> ids (i rekkefølgen fra masteryFor) for oppgavene som er klart; [] når spillet ikke er vunnet
+export function masteryDone(state, tasks) {
+  if (!state?.won) return [];
+  const list = tasks ?? masteryFor(state.level);
+  return (list ?? []).filter(t => masteryCheck(state, t)).map(t => t.id);
 }
 
 // ---------------------------------------------------------------- mål og stjerner
@@ -1005,9 +1128,9 @@ function goalGainer(open, baseState) {
   };
 }
 // Alle enkelt-skyv fra `from` (lovlige, uten dubletter: et skyv som er det samme som et kortere andre veien hoppes over),
-// hver kjørt gjennom resten av runden. Returnerer det beste etter mål-hjelp, så poeng.
-function bestSingleShift(from, goalGain) {
-  let best = null;
+// hver kjørt gjennom resten av runden. -> [{f, gg, shift}]
+function singleShifts(from, goalGain) {
+  const out = [];
   const lite = { ...from, undoStack: [] };          // raskere kloner (angre-stabelen trengs ikke)
   for (const axis of ['row', 'col']) for (let i = 0; i < from.N; i++) {
     if (!canShift(from, axis, i)) continue;
@@ -1018,13 +1141,18 @@ function bestSingleShift(from, goalGain) {
       if (!door && st % L === 0) continue;
       const t = cloneState(lite);
       if (!applyShift(t, axis, i, st)) continue;
+      t.undoStack = [];
       const f = roundFeatures(resolveRound(t));
-      const gg = goalGain(t);
-      // først: mest hjelp til mål som manglet; så: flest poeng
-      if (!best || gg.score > best.gg.score + 1e-9 || (Math.abs(gg.score - best.gg.score) <= 1e-9 && f.points > best.f.points))
-        best = { f, gg, shift: { axis, idx: i, steps: st } };
+      out.push({ f, gg: goalGain(t), shift: { axis, idx: i, steps: st } });
     }
   }
+  return out;
+}
+// først: mest hjelp til mål som manglet; så: flest poeng (stabil rekkefølge ved likhet)
+const better = (a, b) => !b || a.gg.score > b.gg.score + 1e-9 || (Math.abs(a.gg.score - b.gg.score) <= 1e-9 && a.f.points > b.f.points);
+function bestSingleShift(from, goalGain) {
+  let best = null;
+  for (const c of singleShifts(from, goalGain)) if (better(c, best)) best = c;
   return best;
 }
 
@@ -1064,19 +1192,66 @@ export function nearMiss(stateBeforeResolve) {
 }
 
 // ---------------------------------------------------------------- hint
-// Beste enkelt-skyv fra nåværende tilstand (oppå skyvene som alt er gjort i runden): mest hjelp til mål som mangler,
-// så flest poeng. Ser hele runden (også påfyll/kaskader), som nearMiss. null når ingen skyv er igjen eller ingenting
-// blir bedre enn å trykke «Done» nå. -> {axis, idx, steps, gains:[{type,color,n}], points, delta, goalScore}
+// Beste skyv fra nåværende tilstand (oppå skyvene som alt er gjort i runden): mest hjelp til mål som mangler, så flest
+// poeng. Ser hele runden (også påfyll/kaskader), som nearMiss. Med minst to skyv igjen ser hinten to skyv frem: de
+// HINT_TOP beste første skyvene (etter enkelt-skyv-vurderingen) prøves med alle andre skyv, og første skyv rangeres etter
+// det beste som kan nås med to (mål først, så poeng). Trengs det andre skyvet for gevinsten, er det `followUp`.
+// null når ingen skyv er igjen eller ingenting blir bedre enn å trykke «Done» nå.
+// -> {axis, idx, steps, gains:[{type,color,n}], points, delta, goalScore, reason, followUp:{axis,idx,steps}|null}
+export const HINT_TOP = 6;
+const COLOR_PL = ['reds', 'yellows', 'greens', 'blues', 'purples', 'oranges'];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function hintReason(gains, f, delta, setup) {
+  const g = gains[0];
+  let what = null;
+  if (g) {
+    switch (g.type) {
+      case 'square': what = g.n > 1 ? `${g.n} squares` : f.sq >= 3 ? `a ${f.sq}×${f.sq} square` : 'a 2×2 square'; break;
+      case 'rescue': what = `${g.n} ${g.color == null ? (g.n === 1 ? 'figure' : 'figures') : COLOR_PL[g.color] ?? 'figures'}`;
+        return setup ? `Two slides rescue ${what}` : `Rescues ${what}`;
+      case 'chain': what = g.n > 1 ? `${g.n} chains` : 'a chain'; break;
+      case 'special': { const k = f.specials[0]; what = g.n > 1 ? `${g.n} special figures` : k ? (/^[AEIOU]/.test(SPECIAL_NAMES[k]) ? 'an ' : 'a ') + SPECIAL_NAMES[k] : 'a special figure'; break; }
+      case 'wake': return setup ? 'Sets up a wake-up call for your next slide' : `Wakes ${plural(g.n, 'sleeper', 'sleepers')}`;
+      case 'crate': return setup ? 'Sets up a crate smash for your next slide' : `Smashes ${plural(g.n, 'crate', 'crates')}`;
+      case 'guard': return setup ? 'Sets up a guard change for your next slide' : `Sends ${plural(g.n, 'guard', 'guards')} off duty`;
+      case 'umbrella': return setup ? 'Sets up an umbrella pop for your next slide' : `Pops ${plural(g.n, 'umbrella', 'umbrellas')}`;
+      case 'paint': return setup ? `Two slides chalk ${g.n} tiles` : `Chalks ${plural(g.n, 'tile', 'tiles')}`;
+      case 'home': return setup ? 'Brings a traveller closer to home' : g.n > 1 ? `Brings ${g.n} travellers home` : 'Brings a traveller home';
+      case 'score': what = null; break;
+    }
+    if (what) return setup ? `Sets up ${what} for your next slide` : `Makes ${what}`;
+  }
+  if (f.chain >= 2) return `Chain ×${f.chain} – lots of points`;
+  if (f.specials.length) { const k = f.specials[0]; return `${setup ? 'Sets up' : 'Makes'} ${/^[AEIOU]/.test(SPECIAL_NAMES[k]) ? 'an' : 'a'} ${SPECIAL_NAMES[k]}`; }
+  if (f.casc >= 2) return `Starts a combo ×${f.casc}`;
+  return setup ? `Two slides: +${fmt(delta)} points` : `+${fmt(delta)} points`;
+}
 export function hint(state) {
   if (!state || state.over || state.movesLeft <= 0) return null;
   const baseState = cloneState({ ...state, undoStack: [] });
   const base = roundFeatures(resolveRound(baseState));
   const open = goalProgress(state).filter(g => !g.done);
-  const best = bestSingleShift(state, goalGainer(open, baseState));
-  if (!best) return null;
-  const delta = best.f.points - base.points;
-  if (!(best.gg.score > 0) && delta <= 0) return null;
-  return { ...best.shift, gains: best.gg.gains, points: best.f.points, delta, goalScore: best.gg.score };
+  const gain = goalGainer(open, baseState);
+  const firsts = singleShifts(state, gain);
+  if (!firsts.length) return null;
+  let best = null;           // {first, plan:{f, gg}, follow}
+  const ranked = firsts.map((c, i) => ({ c, i })).sort((a, b) => (better(a.c, b.c) ? -1 : better(b.c, a.c) ? 1 : a.i - b.i));
+  for (const [k, { c }] of ranked.entries()) {
+    let plan = c, follow = null;
+    if (state.movesLeft >= 2 && k < HINT_TOP) {
+      const pre = cloneState({ ...state, undoStack: [] });
+      applyShift(pre, c.shift.axis, c.shift.idx, c.shift.steps);
+      const second = bestSingleShift(pre, gain);
+      if (second && better(second, c) && second.gg.score > c.gg.score + 1e-9) { plan = second; follow = second.shift; }
+      else if (second && !(c.gg.score > 0) && second.gg.score <= 1e-9 && second.f.points > c.f.points + 40) { plan = second; follow = second.shift; }
+    }
+    if (!best || better(plan, best.plan)) best = { first: c, plan, follow };
+  }
+  const { first, plan, follow } = best;
+  const delta = plan.f.points - base.points;
+  if (!(plan.gg.score > 0) && delta <= 0) return null;
+  return { ...first.shift, gains: plan.gg.gains, points: plan.f.points, delta, goalScore: plan.gg.score,
+    reason: hintReason(plan.gg.gains, plan.f, delta, !!follow), followUp: follow };
 }
 
 // ---------------------------------------------------------------- rundeoppsummering

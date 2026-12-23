@@ -401,6 +401,67 @@ const ACTS = {
     if (th > .4) { o.thumb = 'L'; o.face = 'happy'; } else o.thumb = null;
   } },
   // gjør honnør: kjapt opp, rank, alvorlig – og et blunk
+  // ── sjeldne figurer (tile.rare) har egne små handlinger ──
+  // bestefar lener seg på stokken, nikker langsomt og smiler fornøyd
+  cane: { dur: 2800, fn(o, u) {
+    const e = env(u, .25), by = o.by || 0;
+    hand(o, 'RH', [65, 70 + by], e); o.thumb = null;
+    o.by = by + 1.2 * e; o.tilt = (o.tilt || 0) + 4 * e + 2.5 * pulse(u, .35, .65);
+    if (e > .5) face(o, 'content', 1);
+    return { lean: 3.2 * e };
+  } },
+  // DJ: holder den ene klokka på øret og nikker i takt, noter stiger
+  djbob: { dur: 3200, fn(o, u, loc) {
+    const e = env(u, .14), by = o.by || 0, hx = o.hx ?? 50;
+    hand(o, 'RH', [hx + 17, 30 + by], e, 4); if (e > .4) o.fr = 'R';
+    o.straight = false; o.thumb = null;
+    const beat = loc / 1000 * TAU * 2.1, b = Math.abs(Math.sin(beat)) * e;
+    o.by = by + 1.6 * b; o.tilt = (o.tilt || 0) + 4 * Math.sin(beat) * e;
+    if (e > .4) { o.face = 'content'; o.wink = 0; }
+    const fy = FY(o), props = [];
+    for (let i = 0; i < 4; i++) {
+      const k = (u - (.1 + i * .18)) / .3; if (k <= 0 || k >= 1) continue;
+      props.push({ k: 'n', x: hx - 14 - k * 8, y: fy - 4 - k * 24, s: 1.1, r: -12 + Math.sin(k * 6) * 10, op: Math.min(1, k / .15) * (1 - smooth((k - .6) / .4)), c: i % 2 ? '#3ef0d0' : '#fff6c8' });
+    }
+    return { qy: 1 - .012 * b, props };
+  } },
+  // kokken smaker på sleiva: «Mmm!»
+  taste: { dur: 2600, fn(o, u) {
+    const e = env(u, .2, .22), hx = o.hx ?? 50, fy = FY(o);
+    hand(o, 'RH', [hx + 9, fy + 9], e, 3); o.thumb = null; o.straight = false;
+    o.tilt = (o.tilt || 0) - 3 * e;
+    if (e > .5) face(o, u > .45 ? 'content' : 'oh', 1);
+    const props = u > .45 && u < .95 ? [rise('Mmm!', hx - 12, fy - 10, (u - .45) / .5, { up: 10 })] : [];
+    return { props };
+  } },
+  // rulleskøyter: ruller litt fram og tilbake med armene ut for balansen
+  skate: { dur: 2600, fn(o, u, loc) {
+    const e = env(u, .15), by = o.by || 0, ph = Math.sin(u * TAU * 1.5) * e;
+    hand(o, 'LH', [28, 58 + by], e, 3); hand(o, 'RH', [72, 58 + by], e, 3); o.thumb = null; o.straight = e > .6;
+    o.LF = [44, 95]; o.RF = [56, 95];
+    if (e > .4) face(o, 'happy', 1);
+    o.lx = lerp(o.lx || 0, ph * 1.6, e);
+    return { dx: .09 * ph, lean: -5 * Math.cos(u * TAU * 1.5) * e };
+  } },
+  // vugger babyen i bæreselen
+  babyrock: { dur: 3000, fn(o, u, loc) {
+    const e = env(u, .2), by = o.by || 0, sw = Math.sin(loc / 1000 * TAU * .9) * e;
+    hand(o, 'LH', [43, 66 + by], e); hand(o, 'RH', [57, 66 + by], e); o.thumb = null; o.straight = false;
+    o.tilt = (o.tilt || 0) + 5 * e; o.ly = lerp(o.ly || 0, 1.6, e);
+    if (e > .5) face(o, 'content', 1);
+    const props = u > .4 && u < .9 ? [{ k: 'h', x: 50 + 6 * Math.sin(u * 9), y: 48 + by - 16 * (u - .4) / .5, s: .9, op: Math.min(1, (u - .4) / .1) * (1 - smooth((u - .7) / .2)) }] : [];
+    return { lean: 2.4 * sw, props };
+  } },
+  // letter på hatten (Sir Hops, kaptein, Nana Rose …) og bukker lett
+  tiphat: { dur: 2200, fn(o, u) {
+    const hx = o.hx ?? 50, by = o.by || 0, e = env(u, .22, .25);
+    hand(o, 'RH', [hx + 20, 15 + by], e, 6);
+    o.straight = false; o.thumb = null;
+    const b = pulse(u, .3, .75);
+    o.by = by + 2.4 * b; o.tilt = (o.tilt || 0) + 6 * b;
+    if (e > .4) { o.face = 'smile'; o.wink = b > .5 ? 1 : 0; }
+    return { qy: 1 - .02 * b };
+  } },
   salute: { dur: 2000, fn(o, u) {
     const hx = o.hx ?? 50, fy = FY(o), pre = pulse(u, 0, .14);
     const e = seg(u, .12, .2) * (1 - seg(u, .72, .84));
@@ -767,6 +828,10 @@ const SPECIAL = { conductor: [['conduct', 1.2], ['bow', .8], ['shush', .6]], bea
   acrobat: [['flip', 1], ['stand', 1]], circus: [['tada', .8], ['juggle', 1.3]] };
 // figurer med pynt i hendene (stokk, ringer): ingen hender på ryggen / i lomma
 const PROPHANDS = { conductor: 1, acrobat: 1 };
+// sjeldne figurer: egne handlinger (resten av tiden som alle andre)
+const RARE_MENU = { grandpa: [['cane', 1.6], ['look', .4]], dj: [['djbob', 1.8]], chef: [['taste', 1.6]], skates: [['skate', 1.6]], baby: [['babyrock', 1.5]],
+  monocle: [['tiphat', 1.4]], captain: [['tiphat', 1], ['salute', 1]], flowerhat: [['tiphat', 1]], professor: [['tiphat', .8], ['count', .8]],
+  helmet: [['tiphat', .7], ['flex', .7]], doctor: [['hello', 1]], twins: [['hello', 1]] };
 // handlinger naboene gjerne ser på
 const SHOW = { dance: 1, jacks: 1, juggle: 1, hiccup: 1, sneeze: 1, gum: 1, flip: 1, stand: 1, pebble: 1, hop: 1, tada: 1, press: 1, flex: 1, conduct: 1 };
 export const IDLE_NAMES = Object.keys(ACTS);
@@ -1175,6 +1240,7 @@ export function createLife(opts = {}) {
       else if (c.guard) { name = pickFrom(GUARD, c, {}); if (name === 'whistle') { const nb = near(1, false); if (nb.length) { const f = nb[Math.floor(rnd() * nb.length)], dx = f.c - c.c, dy = f.r - c.r, d = Math.hypot(dx, dy) || 1; data = { nx: dx / d, ny: dy / d }; } } }
       else if (c.home && rnd() < .65) name = pickFrom(TRAV, c, {});
       else if (c.umb && rnd() < .45) name = 'twirl';
+      else if (c.rare && RARE_MENU[c.rare] && rnd() < .6) { name = pickFrom(RARE_MENU[c.rare], c, {}); if (name === 'look') { const any = near(1, false); if (any.length) { const f = any[Math.floor(rnd() * any.length)], dx = f.c - c.c, dy = f.r - c.r, d = Math.hypot(dx, dy) || 1; data = { nx: dx / d, ny: dy / d }; } else name = 'cane'; } }
       else if (c.kind && SPECIAL[c.kind] && rnd() < .5) { name = pickFrom(SPECIAL[c.kind], c, {}); if (name === 'flip') data.s = rnd() < .5 ? -1 : 1; }
       else {
         const friends = near(2, true), any = near(1, false);

@@ -397,3 +397,100 @@ Chapter 9 "Out and About": 31 Chalk the Square (paint), 32 Balloon Day (home), 3
 The verify bots understand the new pieces: umbrellas count as "not removed" (but as umbrella progress), guards like
 crates, paint = unpainted cells covered by visible matches (the last cells weigh more), travellers = already at the
 bottom (large value) plus a small value for being 1–2 slides from home (down, or up and around the ring).
+
+
+## Pass 3 (English): town projects, album, mastery & outfits, win streak, the Tour, settings, 2-slide hint
+
+Levels 1–42 play **exactly** as before: everything new that is random uses its own RNG stream (`state.rareRng`, and a
+one-off stream for `startSpecial`); the main streams (`rng`, `rngIncoming`) are untouched. Checked by fingerprinting
+all events/scores/final boards of levels 1–42 + daily (human & good bot, 5 seeds each, hammer use included) before and
+after the change: identical (rare data stripped).
+
+### Rare figures (album "Folk in town") – levels.js `RARES`, engine
+- `RARES = [{id, name, title, color, chapters?, goal?, look, hint}]`, 12 entries (ids `gus bo twins pip bea spark wim
+  max lulu rose hops owl`; looks `grandpa baby twins chef doctor helmet captain dj skates flowerhat monocle professor`).
+- `engine.rarePoolFor(level)` → ids that may appear: none on `tutorial` levels (or `level.noRares`); a rare is
+  eligible if the level's chapter is in `chapters` OR the level has a goal of type `goal`; Tour stops: all 12.
+- Refill: after a `fillBoard` (round, finale, hammer) each new tile, in spawn order, gets a chance
+  `level.rareChance ?? RARE_CHANCE (0.008)` drawn from `state.rareRng` (seeded `"<seed>:rare"`) to become a rare
+  (`tile.rare = id`, also set on the `fillStep` spawn copy). Only plain normal tiles; never more than one rare on the
+  board; at most `level.rareMax ?? RARE_MAX (1)` per game (`state.rareSpawned`). The rare is picked among eligible
+  rares of the tile's colour if any, else any eligible (the tile keeps its colour – colour is never changed).
+  ≈ 40 % of games show a rare.
+- A rare matches like a normal figure. When it is removed (match, special, combo, hammer, finale) the engine pushes
+  `{type:'rare', tileId, rare}` directly after that `remove` (before `paint`) and appends the id to `stats.rares`
+  (duplicates possible across a game). Rares leaving through a door are simply gone.
+
+### Mastery (3 optional tasks per level) – levels.js `masteryFor`, engine `masteryDone`
+- `masteryFor(level)` → exactly 3 `{id, text, n?}` (deterministic from `level.id`; `[]` for the daily puzzle): one
+  "style" task (`noUndo` "Win without Undo", `noBoosters` "Win with no boosters", `fastWin` "Win with N rounds to
+  spare" – only when that is not harder than 3★) and two "feats" that fit the level: `superCombo`, `conductor`
+  ("Make a Conductor"), `specials` ("Make N special figures", not on special-goal levels), `perfectRound` (moves ≥ 2),
+  `chain3` ("Make 3 chains", not on chain-goal levels, N ≥ 6), `bigRound` ("Rescue N in one round", N ≈ half the
+  playable cells), `squares3` ("Make N squares in one round", N = 2 on 6×6, 3 on 7×7+). No special-related task on
+  `noSpecials` levels. `MASTERY_IDS`, `masteryText(task)` exported.
+- New `state.stats`: `rares:[]`, `undos`, `boostersUsed` (+ `boosterKinds`), `perfectRounds`, `maxChain`,
+  `bestRoundRescue` (figures rescued in one `resolveRound`), `maxSquaresRound`, `made:{bearer,acrobat,conductor,circus}`.
+- `undo(state, opts)` counts `stats.undos` unless `opts.count === false` (internal undos, e.g. board.js cancelling a
+  duplicate applyShift, should pass `{count:false}`). `addMove`, `useHammer`, `shuffleBoard`, `extraRound` count
+  boosters themselves; `noteBooster(state, kind)` is exported for anything else.
+- `masteryDone(state, tasks = masteryFor(state.level))` → ids achieved; `[]` unless `state.won`. `masteryCheck(state,
+  task)` for one task. `fastWin` fails after an extra (continue) round.
+
+### Pre-booster from the win streak
+`newGame(level, {startSpecial: 'bearer'|'acrobat'|'conductor'})` turns one plain normal tile (picked with its own RNG
+`"<seed>:start"`) into that special; colour and everything else unchanged; `state.startSpecial = {kind, tileId, r, c}`.
+Ignored on `noSpecials`, `tutorial` and daily levels. `START_SPECIALS` exported.
+
+### Hint looks two slides ahead
+`hint(state)` → `null | {axis, idx, steps, gains, points, delta, goalScore, reason, followUp}`. With ≥ 2 slides left the
+`HINT_TOP = 6` best first slides (single-slide ranking: goal help, then points) are each tried with every second slide;
+first slides are ranked by the best goal help (then points) reachable within two slides. `followUp` = `{axis, idx,
+steps}` when the benefit needs the second slide (else `null`); `gains/points/delta/goalScore` describe the whole plan.
+`reason` is a short English banner text, e.g. "Makes a 2×2 square", "Sets up a square for your next slide",
+"Rescues 4 reds", "Wakes 2 sleepers", "Chain ×2 – lots of points", "Brings a traveller closer to home", "+120 points".
+Deterministic; ≤ ~35 ms on 7×7, ~45 ms on 8×8 (maxLen 3) once warm, measured under load (first call ~80 ms, JIT).
+
+### The Tour – levels.js `tourLevel(n)`
+- Deterministic level object `{id:'tour-'+n, tour:n, chapter:'tour', festival, hard, name, intro, N, C, moves, maxLen,
+  rounds, seed:'tour-'+n, goals, starRounds, layout?, doors?, travellers?}`; every 5th stop `festival: true` (8×8,
+  ≥ 2 goals, `hard`; first win gives a chest via `store.recordTour`).
+- Main goal rotates through `TOUR_GOALS` (rescue, paint, wake, score, crate, home, square, guard, special, chain; offset
+  by 3 per block of 5); obstacle goals (wake/crate/guard/home) come with a volume partner goal (rescue or paint).
+  Void shapes (`TOUR_SHAPES`), stubborn/umbrella decoration from block 1/2, doors on some stops.
+- Difficulty = ramp over the first 40 stops (then flat) + sawtooth inside each block of 5 (stop 1 easy → stop 4
+  hardest → festival). Goal sizes come from measured per-round progress of the human bot (`TOUR_RATES`, 20th percentile),
+  scaled by board size, colours, slides and obstacles; star rounds from the good bot's typical win round.
+  `TOUR_TUNE[n] = [goalFactor, starShift]` fine-tunes stops 1–40 (bot-calibrated); later stops use the model alone.
+- `levels.verify.mjs --tour[=40]` (also part of the full run) plays stops 1..N: ordinary stops human 62–95 % (target
+  70–90 %), festival stops 40–78 % (target 50–70 %), good bot ≥ 85/70 %, stars as for levels.
+
+### Chapter stories
+`CHAPTERS[i].story = [{who, text}]` (2–3 lines), townsfolk in `TOWNSFOLK` (Mayor Puff, Granny Knit, Baker Bun, Tilly
+the Builder, Ringmaster Rollo, Lamplighter Lou). Completing chapter k unlocks the project with `chapter: k`; its story
+mentions it.
+
+### store.js additions
+```js
+PROJECTS = [{id, name, cost, chapter, desc, by}]   // 12: houses bakery square garden circus fountain carousel
+                                                   // bandstand ferris bridge balloons stage; costs 50…650 (sum 4250)
+townState(data) -> {helpers, spent, built:[ids], available:[≤3 projects], locked:[…], next, canBuild:[ids], done}
+build(data, id) -> bool        chapterDone(data, chapterId)    pendingStories(data) -> [chapterIds]   markStorySeen(data, id)
+addRares(data, ids) -> ids new to the album        albumCount(data)
+recordMastery(data, levelId, ids) -> newly earned  // 'tour-N' ids go to data.tour.stops[N].mastery
+medalsTotal(data)   OUTFITS = [{id, name, slot, medals}]   unlockedOutfits(data)   equipOutfit(data, id, on=true)
+recordWinStreak(data, won) -> streak   startSpecialFor(streak) -> 'bearer' (3+) | 'acrobat' (5+) | 'conductor' (8+) | null
+recordTour(data, n, score, stars) -> {prevStars, prevBest, newBest, gainedStars, first, chest:[kinds]|null}
+tourUnlocked(data)   tourNext(data)   isTourStopUnlocked(data, n)
+```
+- `data` gains `town:{built, spent}`, `album:{id:count}`, `outfit:{slot:id}`, `winStreak`, `bestWinStreak`,
+  `tour:{best, stops:{[n]:{stars, best, mastery?, chest?}}}`, `settings:{colorblind, fast}`, `storySeen:{[ch]:true}`,
+  `levels[id].mastery?`. `helpers = totalRescued − town.spent`. Available projects: unlocked (chapter done, 0 = from
+  start) and not built, first 3 in list order.
+- Outfits (slot → medals): scarf (neck, 3), sunglasses (eyes, 9), badge (chest, 18), partyhat (head, 30), cape (back,
+  45), sneakers (feet, 64). Several slots can be worn at once.
+- Migration: saves without `town` get the old places (TOWN_STEPS: houses, square, circus, fountain, carousel) unlocked
+  by the old thresholds/`townMin` as built projects; their cost is counted as spent but never more than `totalRescued`
+  (helpers ≥ 0). `townStage(data)` = number of TOWN_STEPS ids built; `nextTownStep(data)` = first unbuilt old place
+  with `at = spent + cost`. All other new fields default safely; invalid outfits/settings are dropped.
+- Tour stars do not count in `starsTotal` (hoods/chests unchanged); festival stops give a chest (`chestItems(n/5)`) once.

@@ -1,6 +1,6 @@
 // audio.js – all lyd syntetisert med WebAudio, ingen lydfiler.
 //
-// export function createAudio() -> { unlock(), hei(step), clasp(), snap(), whoosh(), cheer(size), star(i), pop(),
+// export function createAudio() -> { unlock(), hei(step), clasp(), snap(), whoosh(), cheer(size), star(i), friend(n), pop(),
 //   stomp(), door(), thud(), ui(), win(), lose(), setMuted(b), muted,
 //   charge(sec), boom(power), hammer(), chest(), parade(on) }
 // charge: glød som bygger seg opp (superkombo), boom: smellet. parade(true/false): Festparadens marsj (løkke) av/på.
@@ -370,6 +370,25 @@ export function createAudio(opts = {}) {
     }
   }
 
+  // friend(n): «New friend!» – en kort, glad klokke-melodi (n = 2: ny venn i albumet, litt lengre; n = 1: kjent ansikt)
+  function friend(n = 2) {
+    const t = begin('friend', 1, 0.4); if (t < 0) return;
+    const out = gainNode(0.26); out.connect(nodes.bus);
+    const notes = n >= 2 ? [[0, 784], [0.1, 988], [0.2, 1175], [0.32, 1568], [0.32, 1175]] : [[0, 988], [0.11, 1318.5]];
+    for (const [dt, f] of notes) {
+      const tt = t + dt, last = dt === notes[notes.length - 1][0], d = last ? 0.55 : 0.22;
+      for (const [r, a] of [[1, 1], [2, 0.3], [3.01, 0.12]]) {
+        const o = osc(r === 1 ? 'triangle' : 'sine', f * r, tt, tt + d + 0.1);
+        const g = gainNode(0); env(g.gain, tt, a * (last ? 0.9 : 0.75), 0.004, d);
+        o.connect(g); g.connect(out);
+      }
+    }
+    if (n >= 2) for (let j = 0; j < 4; j++) {          // lite glitter til slutt
+      const tj = t + 0.42 + j * 0.05, o = osc('sine', 2637 * Math.pow(2, [0, 3, 7, 12][j] / 12), tj, tj + 0.16);
+      const g = gainNode(0); env(g.gain, tj, 0.06, 0.002, 0.12); o.connect(g); g.connect(out);
+    }
+  }
+
   // pop: liten boble-plopp
   function pop() {
     const t = begin('pop', 3, 0.04); if (t < 0) return;
@@ -725,13 +744,13 @@ export function createAudio(opts = {}) {
   }
 
   const api = {
-    unlock, hei, clasp, snap, whoosh, cheer, star, pop, stomp, door, thud, ui, win, lose, setMuted,
+    unlock, hei, clasp, snap, whoosh, cheer, star, friend, pop, stomp, door, thud, ui, win, lose, setMuted,
     charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank,
     get muted() { return muted; },
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank']) {
+  for (const k of ['hei', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

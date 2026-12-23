@@ -27,12 +27,22 @@
 //    forvirrer). Bane 1–3 har faste brett (ingen «.»).
 //  - Bane 1 kan ikke vinnes i første runde (ikke «vunnet ved et uhell» med ett skyv).
 //  - `noSpecials` på alle baner før kapittel 3 (spesialfigurer introduseres der).
+//
+// Pass 3:
+//  - masteryFor(level) gir nøyaktig 3 gyldige, ulike oppgaver ({id, text}) for alle baner og Tour-stopp 1–40;
+//    tabellen viser hvor ofte botene klarer hver oppgave (FEIL hvis en «bragd» aldri klares av noen bot-seier).
+//  - Tour (`--tour` eller `--tour=40`, også med i full kjøring): tourLevel(1..N) er deterministisk og gyldig, og
+//    botene spiller hvert stopp: vanlige stopp Menneske 62–95 % (mål 70–90 %), festivalstopp 40–78 % (mål 50–70 %),
+//    God spiller ≥ 85 % / ≥ 70 %, stjerner som for banene.
+//  - RARES: 12 med unike id-er, gyldige farger/looks, og hver kan dukke opp på minst én bane (rarePoolFor).
+//
+// Kjør bare Tour:  node game/js/levels.verify.mjs --tour=40     (antall frø: --seeds=)
 
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import * as E from './engine.js';
-import { LEVELS, dailyLevel, CHAPTERS, DAILY } from './levels.js';
+import { LEVELS, dailyLevel, CHAPTERS, DAILY, RARES, masteryFor, MASTERY_IDS, tourLevel } from './levels.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const ARGS = process.argv.slice(2);
@@ -209,7 +219,7 @@ export function play(level, seed, kind, rseed = 1) {
       if (!cont) finalePts = E.finale(s).points;
     }
   }
-  return { won: s.won, winRound, score: s.score, stars: E.starsFor(s), rounds, finalePts };
+  return { won: s.won, winRound, score: s.score, stars: E.starsFor(s), rounds, finalePts, mastery: E.masteryDone(s), rares: s.stats.rares.length };
 }
 
 // ------------------------------------------------------------------ opplæring
@@ -297,14 +307,18 @@ function verifyDaily(date) {
 const IS_CLI = isMainThread && process.argv[1] && fileURLToPath(new URL('file://' + (await import('node:path')).resolve(process.argv[1]))) === SELF;
 if (!isMainThread && workerData === 'levels.verify') {
   parentPort.on('message', job => {
-    const res = job.type === 'level' ? verifyLevel(LEVELS.find(l => l.id === job.id), job.k) : verifyDaily(job.date);
+    const res = job.type === 'level' ? verifyLevel(LEVELS.find(l => l.id === job.id), job.k)
+      : job.type === 'tour' ? verifyLevel(tourLevel(job.n), job.k) : verifyDaily(job.date);
     parentPort.postMessage({ type: job.type, res });
   });
 } else if (IS_CLI) {
   const dailyArg = ARGS.find(a => a.startsWith('--daily'));
   const dailyN = +(dailyArg?.split('=')[1] ?? 30);
   const ids = ARGS.filter(a => /^\d+$/.test(a)).map(Number);
-  const levels = ids.length ? LEVELS.filter(l => ids.includes(l.id)) : (dailyArg && ARGS.length === 1 ? [] : LEVELS);
+  const tourArg = ARGS.find(a => a.startsWith('--tour'));
+  const tourN = tourArg ? +(tourArg.split('=')[1] ?? 40) : (ids.length || dailyArg ? 0 : 40);
+  const onlyTour = !!tourArg && !ids.length && !dailyArg;
+  const levels = onlyTour ? [] : ids.length ? LEVELS.filter(l => ids.includes(l.id)) : (dailyArg && ARGS.length === 1 ? [] : LEVELS);
 
   // ---- datasjekker
   const dataErr = [];
@@ -349,8 +363,43 @@ if (!isMainThread && workerData === 'levels.verify') {
   if (dailyLevel('2026-12-09').seed === dailyLevel('2026-12-10').seed) dataErr.push('dailyLevel: samme frø for ulike datoer');
   { const d = dailyLevel('2026-12-09'); if (d.N !== 7 || d.C !== 5 || d.moves !== 3 || d.maxLen !== 2 || d.rounds !== 5) dataErr.push('dailyLevel følger ikke SPEC (7×7, 5 farger, 3 skyv, maks 2, 5 runder)'); }
 
+  // ---- pass 3: mestring, sjeldne figurer, Tour-data
+  const tours = Array.from({ length: tourN }, (_, i) => tourLevel(i + 1));
+  for (const l of [...LEVELS, ...Array.from({ length: 40 }, (_, i) => tourLevel(i + 1))]) {
+    const m = masteryFor(l), m2 = masteryFor(l);
+    if (!Array.isArray(m) || m.length !== 3) { dataErr.push(`bane ${l.id}: masteryFor gir ${m?.length} oppgaver`); continue; }
+    if (JSON.stringify(m) !== JSON.stringify(m2)) dataErr.push(`bane ${l.id}: masteryFor er ikke deterministisk`);
+    if (new Set(m.map(t => t.id)).size !== 3) dataErr.push(`bane ${l.id}: masteryFor har like oppgaver`);
+    for (const t of m) {
+      if (!MASTERY_IDS.includes(t.id) || typeof t.text !== 'string' || !t.text || t.text.length > 34) dataErr.push(`bane ${l.id}: ugyldig oppgave ${JSON.stringify(t)}`);
+      if (l.noSpecials && ['superCombo', 'conductor', 'specials'].includes(t.id)) dataErr.push(`bane ${l.id}: ${t.id} uten spesialfigurer`);
+    }
+  }
+  if (RARES.length !== 12 || new Set(RARES.map(r => r.id)).size !== 12) dataErr.push('RARES: forventet 12 med unike id-er');
+  const LOOKS = ['grandpa', 'baby', 'twins', 'chef', 'monocle', 'skates', 'doctor', 'dj', 'captain', 'flowerhat', 'professor', 'helmet'];
+  for (const r of RARES) {
+    if (!LOOKS.includes(r.look) || !(r.color >= 0 && r.color <= 5) || !r.name || !r.hint) dataErr.push(`RARES ${r.id}: ugyldig`);
+    if (!LEVELS.some(l => E.rarePoolFor(l).includes(r.id))) dataErr.push(`RARES ${r.id}: dukker ikke opp på noen bane`);
+  }
+  if (new Set(RARES.map(r => r.look)).size !== 12) dataErr.push('RARES: looks er ikke unike');
+  for (const l of tours) {
+    const n = l.tour;
+    try {
+      if (JSON.stringify(tourLevel(n)) !== JSON.stringify(l)) dataErr.push(`tour ${n}: ikke deterministisk`);
+      if (l.id !== `tour-${n}` || l.chapter !== 'tour' || !!l.festival !== (n % 5 === 0)) dataErr.push(`tour ${n}: id/chapter/festival`);
+      for (const k of ['name', 'intro', 'N', 'C', 'moves', 'maxLen', 'rounds', 'seed', 'goals', 'starRounds']) if (l[k] == null) dataErr.push(`tour ${n}: mangler ${k}`);
+      if (l.goals.some(g => g.type === 'home') && l.doors) dataErr.push(`tour ${n}: reisende og dører`);
+      const s = E.newGame(l);
+      if (E.analyze(s.grid).groups.length) dataErr.push(`tour ${n}: startbrettet har treff`);
+      const free = ['row', 'col'].reduce((a, ax) => a + [...Array(l.N).keys()].filter(i => E.canShift(s, ax, i)).length, 0);
+      if (free < 4) dataErr.push(`tour ${n}: bare ${free} linjer kan skyves`);
+      for (const g of E.resolveGoals(l)) if (!(g.n > 0)) dataErr.push(`tour ${n}: mål ${JSON.stringify(g)}`);
+    } catch (e) { dataErr.push(`tour ${n}: ${e.message}`); }
+  }
+
   const jobs = levels.map(l => ({ type: 'level', id: l.id, k: K_SEEDS }));
-  if (dailyArg || !ids.length) for (const date of dailyDates(dailyN)) jobs.push({ type: 'daily', date });
+  for (const l of tours) jobs.push({ type: 'tour', n: l.tour, k: Math.max(24, Math.round(K_SEEDS / 2)) });
+  if (dailyArg || (!ids.length && !onlyTour)) for (const date of dailyDates(dailyN)) jobs.push({ type: 'daily', date });
 
   const res = { level: new Map(), daily: [] };
   const t0 = Date.now();
@@ -360,7 +409,7 @@ if (!isMainThread && workerData === 'levels.verify') {
       const wk = new Worker(SELF, { workerData: 'levels.verify' }); workers.push(wk);
       const feed = () => { if (next < jobs.length) wk.postMessage(jobs[next++]); };
       wk.on('message', m => {
-        if (m.type === 'daily') res.daily.push(m.res); else res.level.set(m.res.id, m.res);
+        if (m.type === 'daily') res.daily.push(m.res); else res.level.set(m.res.id, m.res);   // tour: id 'tour-n'
         process.stderr.write('.');
         if (++completed === jobs.length) { workers.forEach(x => x.terminate()); done(); } else feed();
       });
@@ -405,6 +454,44 @@ if (!isMainThread && workerData === 'levels.verify') {
       console.log(`\nRundelengde (alle baner): kaskader i runder med treff median ${cm}, p90 ${c9}, maks ${Math.max(...allC)}; avspilling median ${tm.toFixed(1)} s, p90 ${t9.toFixed(1)} s, maks ${Math.max(...allT).toFixed(1)} s  ${tempoErr ? 'FEIL (mål: median ≤ 3, p90 ≤ 5, tid median ≤ 8 s)' : 'OK'}`);
       if (tempoErr) bad++;
     }
+  }
+  // ---- mestring: hvor ofte klarer bot-seirene hver oppgave (bragder som aldri klares = FEIL)
+  if (levels.length || tours.length) {
+    const lines = [], merr = [];
+    for (const l of [...levels, ...tours]) {
+      const r = res.level.get(l.id); if (!r) continue;
+      const wins = [...r.human, ...r.good].filter(x => x.won);
+      const tasks = masteryFor(l);
+      const rates = tasks.map(t => [t.id, wins.length ? wins.filter(x => x.mastery.includes(t.id)).length / wins.length : 0]);
+      lines.push(`${pad(l.id, 8)}` + rates.map(([id, p]) => pad(`${id} ${Math.round(p * 100)}%`, 19)).join(''));
+      for (const [id, p] of rates) if (wins.length >= 8 && p === 0 && !['noUndo', 'noBoosters'].includes(id)) merr.push(`${l.id}: «${id}» klares aldri av botene (${wins.length} seire)`);
+    }
+    console.log('\nMestring (andel av bot-seire som klarer oppgaven; botene bruker aldri angre/hjelpemidler):');
+    for (let i = 0; i < lines.length; i += 2) console.log('  ' + pad(lines[i], 66) + (lines[i + 1] ?? ''));
+    const rareGames = [...res.level.values()].flatMap(x => x.human), rr = rareGames.filter(x => x.rares > 0).length;
+    console.log(`  Sjeldne figurer reddet i ${Math.round(100 * rr / Math.max(1, rareGames.length))} % av Menneske-spillene.`);
+    if (merr.length) { console.log('MESTRING-FEIL:\n  ' + merr.join('\n  ')); bad += merr.length; }
+  }
+  // ---- Tour
+  if (tours.length) {
+    console.log(`\nTour-stopp 1–${tours.length} (Menneske ${Math.max(24, Math.round(K_SEEDS / 2))} frø):`);
+    console.log(pad('n', 4) + pad('navn', 20) + pad('N/C/s/L/r', 12) + pad('mål', 34) + pad('Menneske', 14) + pad('God', 12) + pad('★ God 1/2/3', 13) + 'status');
+    const ord = [], fest = [];
+    for (const l of tours) {
+      const r = res.level.get(l.id), j = judge({ ...l, chapter: 99 }, r);
+      const errs = j.errs.filter(e => !/^Menneske|^for lett/.test(e));
+      const [lo, hi] = l.festival ? [0.4, 0.78] : [0.62, 0.95];
+      if (j.hr < lo) errs.push(`Menneske vinner ${Math.round(j.hr * 100)} % (krav ≥ ${Math.round(lo * 100)} %)`);
+      if (j.hr > hi) errs.push(`for lett: Menneske vinner ${Math.round(j.hr * 100)} % (maks ${Math.round(hi * 100)} %)`);
+      (l.festival ? fest : ord).push(j.hr);
+      const sd = j.gw.length ? [1, 2, 3].map(k => Math.round(100 * j.gw.filter(x => x.stars === k).length / j.gw.length)).join('/') : '-';
+      const gs = l.goals.map(g => g.type + (g.color != null ? g.color : '') + ':' + g.n).join(' ');
+      errs.length ? bad++ : ok++;
+      console.log(pad(l.tour + (l.festival ? '★' : ''), 4) + pad(l.name, 20) + pad(`${l.N}/${l.C}/${l.moves}/${l.maxLen}/${l.rounds}`, 12) + pad(gs, 34)
+        + pad(`${Math.round(j.hr * 100)}% r~${pct(j.hw.map(x => x.winRound), 0.5)}`, 14) + pad(`${Math.round(j.gr * 100)}%`, 12) + pad(sd, 13) + (errs.length ? 'FEIL: ' + errs.join('; ') : 'OK'));
+    }
+    const avg = a => a.length ? Math.round(100 * a.reduce((x, y) => x + y, 0) / a.length) : 0;
+    console.log(`  Snitt Menneske: vanlige stopp ${avg(ord)} %, festivalstopp ${avg(fest)} %.`);
   }
   if (res.daily.length) {
     const d = res.daily.sort((a, b) => a.date.localeCompare(b.date)), sc = d.map(x => x.score);

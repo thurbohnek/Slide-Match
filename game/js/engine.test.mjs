@@ -72,7 +72,9 @@ test('state har feltene fra SPEC', () => {
     assert.ok(k in s, k);
   assert.equal(s.round, 1); assert.equal(s.movesLeft, 3); assert.equal(s.score, 0);
   assert.ok(s.doors.rows instanceof Set && s.doors.rows.has(1) && s.doors.cols.has(3));
-  assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0, painted: 0, home: 0, guards: 0, umbrellas: 0 });
+  assert.deepEqual(s.stats, { removedByColor: [0, 0, 0, 0, 0], chains: 0, squares: 0, specials: 0, woken: 0, crates: 0, combos: 0, painted: 0, home: 0, guards: 0, umbrellas: 0,
+    rares: [], undos: 0, boostersUsed: 0, perfectRounds: 0, maxChain: 0, bestRoundRescue: 0, maxSquaresRound: 0,
+    made: { bearer: 0, acrobat: 0, conductor: 0, circus: 0 } });
 });
 test('samme seed gir samme brett, annen seed annet brett; opts.seed overstyrer', () => {
   assert.deepEqual(colorsOf(E.newGame(lvl())), colorsOf(E.newGame(lvl())));
@@ -1184,5 +1186,295 @@ test('stokk om, finale og hammer med void, vakter og reisende', () => {
   const fixedIds = new Set(E.newGame(L).grid.flat().filter(t => t.guard || t.home || t.umbrella).map(t => t.id));
   assert.ok(f.specials.every(p => !fixedIds.has(p.tileId)));
 });
+
+// ================================================================ pass 3
+console.log('pass 3: sjeldne figurer, mestring, startSpecial, hint');
+{
+const L = await import('./levels.js');
+const S = await import('./store.js');
+const strip = (k, v) => (k === 'rare' ? undefined : v);
+const V = await import('./levels.verify.mjs');
+// spill banen med «Menneske»-boten (fast støy-frø) og returner alle hendelser + sluttilstand
+function playFixed(level, opts = {}) {
+  let a = 12345;
+  const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  let s = E.newGame(level, opts);
+  const evs = [];
+  while (!s.over) { s = E.cloneState(V.humanRound(s, rnd)); evs.push(...E.resolveRound(s).events); }
+  if (s.won && !s.finaleDone) evs.push(...E.finale(s).events);
+  return { s, evs };
+}
+test('RARES: 12 med unike id/look, gyldige farger og hint', () => {
+  assert.equal(L.RARES.length, 12);
+  assert.equal(new Set(L.RARES.map(r => r.id)).size, 12);
+  assert.equal(new Set(L.RARES.map(r => r.look)).size, 12);
+  for (const r of L.RARES) { assert.ok(r.name && r.title && r.hint); assert.ok(r.color >= 0 && r.color <= 5); }
+});
+test('rarePoolFor: aldri på opplæringsbaner; kapittel/mål styrer; Tour har alle', () => {
+  for (const l of L.LEVELS.filter(l => l.tutorial)) assert.deepEqual(E.rarePoolFor(l), []);
+  assert.ok(E.rarePoolFor(L.LEVELS.find(l => l.id === 4)).includes('gus'));
+  assert.ok(!E.rarePoolFor(L.LEVELS.find(l => l.id === 4)).includes('wim'));
+  assert.ok(E.rarePoolFor(L.LEVELS.find(l => l.id === 14)).includes('bo'));     // vekke-mål
+  assert.equal(E.rarePoolFor(L.tourLevel(3)).length, 12);
+  // hver sjeldne figur kan dukke opp et sted i hovedløpet
+  for (const r of L.RARES) assert.ok(L.LEVELS.some(l => E.rarePoolFor(l).includes(r.id)), r.id);
+});
+test('sjeldne figurer endrer ikke spillet: samme brett/hendelser med og uten (rareChance 0 vs 1)', () => {
+  let anyRare = 0;
+  for (const id of [8, 16, 24, 31, 38]) {
+    const lv = L.LEVELS.find(l => l.id === id);
+    const a = playFixed({ ...lv, rareChance: 0 }), b = playFixed({ ...lv, rareChance: 1, rareMax: 99 });
+    assert.equal(JSON.stringify(a.evs, strip), JSON.stringify(b.evs.filter(e => e.type !== 'rare'), strip));
+    assert.equal(a.s.score, b.s.score);
+    assert.deepEqual(a.s.stats.removedByColor, b.s.stats.removedByColor);
+    assert.ok(b.evs.some(e => e.type === 'fillStep' && e.spawns.some(x => x.tile.rare)), 'rareChance 1 gir sjeldne figurer');
+    anyRare += b.evs.filter(e => e.type === 'rare').length;
+    assert.equal(a.s.stats.rares.length, 0);
+  }
+  assert.ok(anyRare > 0);
+});
+test('sjelden: høyst én på brettet, rare-hendelse rett etter remove, stats.rares, farge passer', () => {
+  const lv = { ...L.LEVELS.find(l => l.id === 27), rareChance: 1, rareMax: 99 };
+  let s = E.newGame(lv);
+  let seen = 0, a = 7;
+  const rnd = () => ((a = (a * 16807) % 2147483647) / 2147483647);
+  while (!s.over) {
+    s = E.cloneState(V.humanRound(s, rnd));
+    const evs = E.resolveRound(s).events;
+    evs.forEach((e, i) => {
+      if (e.type !== 'rare') return;
+      seen++;
+      let j = i - 1; while (evs[j].type === 'rare') j--;
+      assert.equal(evs[j].type, 'remove'); assert.ok(evs[j].tileIds.includes(e.tileId));
+      assert.ok(L.RARES.some(r => r.id === e.rare));
+    });
+    assert.ok(s.grid.flat().filter(t => t?.rare).length <= 1);
+    for (const t of s.grid.flat()) if (t?.rare) { const r = L.RARES.find(x => x.id === t.rare); const pool = E.rarePoolFor(lv).filter(id => L.RARES.find(x => x.id === id).color === t.color); if (pool.length) assert.equal(r.color, t.color); }
+  }
+  assert.ok(seen > 0); assert.equal(s.stats.rares.length, seen);
+});
+test('sjelden: standard sjanse gir noen, men ikke i hvert spill; aldri på opplæringsbane; deterministisk', () => {
+  let games = 0, withRare = 0;
+  for (const lv of L.LEVELS.filter(l => l.id >= 10 && l.id <= 30)) for (let k = 0; k < 3; k++) {
+    const { s, evs } = playFixed(lv, { seed: `${lv.seed}~${k}` });
+    games++; if (evs.some(e => e.type === 'fillStep' && e.spawns.some(x => x.tile.rare))) withRare++;
+    assert.ok(s.rareSpawned <= E.RARE_MAX);
+  }
+  assert.ok(withRare > 0 && withRare < games, `${withRare}/${games}`);
+  const tut = playFixed({ ...L.LEVELS[0], rareChance: 1 });
+  assert.ok(!tut.evs.some(e => e.type === 'rare' || (e.type === 'fillStep' && e.spawns.some(x => x.tile.rare))));
+  const lv = { ...L.LEVELS.find(l => l.id === 12), rareChance: 0.2 };
+  assert.equal(JSON.stringify(playFixed(lv).evs), JSON.stringify(playFixed(lv).evs));
+});
+test('cloneState kopierer rareRng og nye stats', () => {
+  const s = E.newGame(L.LEVELS[10]);
+  const c = E.cloneState(s);
+  c.rareRng.next(); c.stats.rares.push('x'); c.stats.made.bearer++;
+  assert.notEqual(c.rareRng.s, s.rareRng.s); assert.deepEqual(s.stats.rares, []); assert.equal(s.stats.made.bearer, 0);
+});
+test('mestringsstatistikk: angre, hjelpemidler, perfekte runder, kjede, beste runde, kvadrater per runde, laget', () => {
+  const s = board(6, ov([[1, 0, '0'], [1, 1, '0'], [1, 2, '0'], [1, 3, '1'], [1, 4, '1'], [1, 5, '1'], [3, 0, '2'], [3, 1, '2'], [4, 0, '2'], [4, 1, '2']]));
+  E.applyShift(s, 'row', 5, 1); assert.ok(E.undo(s)); assert.equal(s.stats.undos, 1);
+  E.applyShift(s, 'row', 5, 1); assert.ok(E.undo(s, { count: false })); assert.equal(s.stats.undos, 1);
+  const res = E.resolveRound(s);
+  assert.equal(s.stats.maxChain, 2);
+  assert.equal(s.stats.bestRoundRescue, s.stats.removedByColor.reduce((a, b) => a + b, 0));
+  assert.ok(s.stats.maxSquaresRound >= 1);
+  assert.ok(s.stats.made.acrobat >= 1);
+  assert.equal(s.stats.perfectRounds, res.perfect ? 1 : 0);
+  assert.equal(s.stats.boostersUsed, 0);
+  assert.ok(E.addMove(s)); assert.equal(s.stats.boostersUsed, 1);
+  assert.ok(E.shuffleBoard(s)); assert.equal(s.stats.boostersUsed, 2);
+  assert.ok(E.useHammer(s, 2, 2)); assert.equal(s.stats.boostersUsed, 3);
+  assert.equal(E.noteBooster(s, 'plus'), 4); assert.equal(s.stats.boosterKinds.plus, 2);
+  assert.equal(E.useHammer(s, 99, 0), null); assert.equal(s.stats.boostersUsed, 4);   // mislykket teller ikke
+});
+test('perfekt runde telles i stats.perfectRounds', () => {
+  // rad 1: 0 0 x 0 …, og en 0 rett under x: ett skyv (kolonne 2 opp) gir ett treff = perfekt runde
+  const s2 = board(6, ov([[1, 0, '0'], [1, 1, '0'], [1, 3, '0']]), { moves: 1 });
+  s2.grid[2][2].color = 0; assert.ok(E.applyShift(s2, 'col', 2, -1));
+  const r = E.resolveRound(s2); assert.ok(r.perfect); assert.equal(s2.stats.perfectRounds, 1);
+});
+test('masteryFor: 3 gyldige, ulike, deterministiske oppgaver for alle baner og Tour 1–40; ingen for dagens', () => {
+  for (const l of [...L.LEVELS, ...Array.from({ length: 40 }, (_, i) => L.tourLevel(i + 1))]) {
+    const m = L.masteryFor(l);
+    assert.equal(m.length, 3, String(l.id));
+    assert.equal(new Set(m.map(t => t.id)).size, 3);
+    for (const t of m) { assert.ok(L.MASTERY_IDS.includes(t.id)); assert.ok(t.text && t.text.length <= 34); }
+    assert.deepEqual(m, L.masteryFor(l));
+    if (l.noSpecials) assert.ok(!m.some(t => ['superCombo', 'conductor', 'specials'].includes(t.id)));
+  }
+  assert.deepEqual(L.masteryFor(L.dailyLevel('2026-12-09')), []);
+  const ids = new Set(L.LEVELS.flatMap(l => L.masteryFor(l).map(t => t.id)));
+  assert.ok(ids.size >= 8, [...ids].join());
+});
+test('masteryDone: bare vunnet spill; oppgavene sjekkes mot stats', () => {
+  const lv = L.LEVELS.find(l => l.id === 10);
+  const s = E.newGame(lv);
+  assert.deepEqual(E.masteryDone(s), []);
+  s.won = true; s.wonRound = 2; s.round = 3;
+  const T = [{ id: 'noUndo' }, { id: 'noBoosters' }, { id: 'superCombo' }, { id: 'perfectRound' }, { id: 'chain3', n: 3 },
+    { id: 'bigRound', n: 20 }, { id: 'squares3', n: 3 }, { id: 'fastWin', n: 2 }, { id: 'conductor' }, { id: 'specials', n: 5 }];
+  assert.deepEqual(E.masteryDone(s, T), ['noUndo', 'noBoosters', 'fastWin']);
+  Object.assign(s.stats, { undos: 1, boostersUsed: 2, combos: 1, perfectRounds: 1, chains: 3, bestRoundRescue: 20, maxSquaresRound: 3, specials: 5 });
+  s.stats.made.conductor = 1; s.wonRound = 4;
+  assert.deepEqual(E.masteryDone(s, T), ['superCombo', 'perfectRound', 'chain3', 'bigRound', 'squares3', 'conductor', 'specials']);
+  s.extraRounds = 1; s.wonRound = 1; assert.ok(!E.masteryDone(s, T).includes('fastWin'));
+  // standard: masteryFor(level)
+  assert.deepEqual(E.masteryDone(s), E.masteryDone(s, L.masteryFor(lv)));
+});
+test('startSpecial: én spesial på en vanlig brikke, ellers samme brett; egen RNG; ikke på noSpecials/dagens', () => {
+  for (const id of [10, 20, 33, 42]) {
+    const lv = L.LEVELS.find(l => l.id === id);
+    for (const kind of ['bearer', 'acrobat', 'conductor']) {
+      const a = E.newGame(lv), b = E.newGame(lv, { startSpecial: kind });
+      const diff = [];
+      a.grid.forEach((row, r) => row.forEach((t, c) => { if (JSON.stringify(t) !== JSON.stringify(b.grid[r][c])) diff.push([r, c]); }));
+      assert.equal(diff.length, 1);
+      const [r, c] = diff[0];
+      assert.equal(b.grid[r][c].kind, kind); assert.equal(a.grid[r][c].kind, 'normal'); assert.equal(b.grid[r][c].color, a.grid[r][c].color);
+      assert.deepEqual(b.startSpecial, { kind, tileId: b.grid[r][c].id, r, c });
+      assert.equal(a.rng.s, b.rng.s);
+      assert.deepEqual(E.newGame(lv, { startSpecial: kind }).startSpecial, b.startSpecial);
+    }
+  }
+  assert.equal(E.newGame(L.LEVELS[4], { startSpecial: 'bearer' }).startSpecial, undefined);
+  assert.equal(E.newGame(L.dailyLevel('2026-12-09'), { startSpecial: 'bearer' }).startSpecial, undefined);
+  assert.equal(E.newGame(L.LEVELS[12], { startSpecial: 'circus' }).startSpecial, undefined);
+});
+test('hint ser to skyv frem: bane 6 etter rad 2 −1 når 2 kvadrater med to skyv', () => {
+  const s = E.newGame(L.LEVELS.find(l => l.id === 6));
+  assert.ok(E.applyShift(s, 'row', 2, -1));
+  const h = E.hint(s);
+  assert.ok(h && h.followUp, JSON.stringify(h));
+  assert.equal(typeof h.reason, 'string'); assert.ok(/square/i.test(h.reason), h.reason);
+  const c = E.cloneState(s);
+  assert.ok(E.applyShift(c, h.axis, h.idx, h.steps)); assert.ok(E.applyShift(c, h.followUp.axis, h.followUp.idx, h.followUp.steps));
+  E.resolveRound(c);
+  assert.ok(c.stats.squares >= 2, `squares ${c.stats.squares}`);
+  assert.deepEqual(E.hint(s), h);                                    // deterministisk
+  // ett skyv igjen: ingen followUp
+  const one = E.cloneState(s); E.applyShift(one, h.axis, h.idx, h.steps);
+  const h1 = E.hint(one); assert.ok(!h1 || h1.followUp === null);
+});
+test('hint: reason-tekster for redning og poeng', () => {
+  const s = board(6, ov([[2, 0, '0'], [2, 1, '0'], [3, 2, '0']]), { goals: [{ type: 'rescue', color: 0, n: 30 }] });
+  const h = E.hint(s);
+  assert.ok(h && /^Rescues \d+ reds$/.test(h.reason), h?.reason);
+  assert.equal(h.followUp, null);
+});
+test('levels: kapittelhistorier (2–3 linjer, navngitte folk) og tourLevel', () => {
+  for (const c of L.CHAPTERS) {
+    assert.ok(c.story.length >= 2 && c.story.length <= 3, String(c.id));
+    for (const line of c.story) { assert.ok(L.TOWNSFOLK.includes(line.who), line.who); assert.ok(line.text.length < 90); }
+  }
+  for (let n = 1; n <= 60; n++) {
+    const l = L.tourLevel(n);
+    assert.equal(l.id, `tour-${n}`); assert.equal(l.tour, n); assert.equal(l.chapter, 'tour'); assert.equal(!!l.festival, n % 5 === 0);
+    assert.deepEqual(L.tourLevel(n), l);
+    const s = E.newGame(l); assert.ok(noMatches(s));
+    assert.ok(l.starRounds[1] < l.starRounds[0] && l.starRounds[0] <= l.rounds);
+    if (l.festival) assert.ok(l.N === 8 && l.goals.length >= 2);
+  }
+  const types = new Set(Array.from({ length: 20 }, (_, i) => L.tourLevel(i + 1).goals[0].type));
+  assert.ok(types.size >= 8, [...types].join());
+});
+
+console.log('pass 3: store');
+const mem = new Map();
+globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+const winAll = (d, upTo) => { for (const l of L.LEVELS) if (l.chapter <= upTo) d.levels[l.id] = { stars: 1, best: 100 }; };
+test('store: defaults har pass 3-feltene; lagring rundtur beholder alt', () => {
+  const d = S.defaults();
+  for (const k of ['town', 'album', 'outfit', 'winStreak', 'tour', 'settings', 'storySeen']) assert.ok(k in d, k);
+  assert.deepEqual(d.settings, { colorblind: false, fast: false });
+  winAll(d, 10); d.totalRescued = 5000; d.people = [1000, 1000, 1000, 1000, 1000, 0];
+  for (let i = 0; i < 30; i++) S.recordMastery(d, L.LEVELS[i].id, ['noUndo']);
+  d.album = { gus: 2 }; d.winStreak = 4; d.settings.fast = true; S.markStorySeen(d, 1);
+  assert.ok(S.build(d, 'houses')); assert.ok(S.equipOutfit(d, 'scarf'));
+  S.recordTour(d, 5, 900, 2); S.recordMastery(d, 'tour-5', ['perfectRound']);
+  S.save(d);
+  const e = S.load();
+  assert.deepEqual(e.town, d.town); assert.deepEqual(e.album, d.album); assert.equal(e.winStreak, 4);
+  assert.deepEqual(e.tour, d.tour); assert.deepEqual(e.settings, { colorblind: false, fast: true }); assert.deepEqual(e.outfit, { neck: 'scarf' });
+  assert.deepEqual(e.levels[1].mastery, ['noUndo']); assert.equal(e.storySeen[1], true);
+  assert.equal(S.medalsTotal(e), 31);
+});
+test('store: migrering av gammel lagring (by fra terskler, ingen progresjon tapt)', () => {
+  mem.set(S.KEY, JSON.stringify({ levels: { 1: { stars: 3, best: 900 } }, totalRescued: 1200, people: [300, 300, 300, 300, 0, 0], boosters: { hammer: 2, plus: 0, shuffle: 1 }, townMin: 0, hood: 'bear' }));
+  let d = S.load();
+  assert.deepEqual(d.town.built, ['houses', 'square', 'circus']);          // 100/400/1000 ≤ 1200
+  assert.equal(d.town.spent, 50 + 150 + 250);
+  assert.equal(S.townStage(d), 3); assert.equal(S.nextTownStep(d).id, 'fountain');
+  assert.equal(S.townState(d).helpers, 1200 - 450);
+  assert.deepEqual(d.levels[1], { stars: 3, best: 900 }); assert.equal(d.boosters.hammer, 2);
+  assert.equal(d.winStreak, 0); assert.deepEqual(d.tour, { best: 0, stops: {} });
+  // eldre lagring (uten boosters) med townMin fra gamle terskler; spent aldri over reddede
+  mem.set(S.KEY, JSON.stringify({ totalRescued: 160, people: [160, 0, 0, 0, 0, 0] }));
+  d = S.load();
+  assert.equal(d.town.built.length, 3); assert.equal(d.town.spent, 160); assert.equal(S.townState(d).helpers, 0);
+  // ødelagt town/outfit/settings faller tilbake trygt
+  mem.set(S.KEY, JSON.stringify({ town: { built: ['houses', 'nope'], spent: 'x' }, outfit: { neck: 'scarf', eyes: 'zzz' }, settings: 5, tour: { stops: { 3: { stars: 9, best: 5 }, x: {} } } }));
+  d = S.load();
+  assert.deepEqual(d.town, { built: ['houses'], spent: 0 }); assert.deepEqual(d.outfit, {});
+  assert.deepEqual(d.settings, { colorblind: false, fast: false }); assert.deepEqual(d.tour, { best: 3, stops: { 3: { stars: 3, best: 5 } } });
+  mem.set(S.KEY, '{broken'); assert.deepEqual(S.load(), S.defaults());
+});
+test('store: byen – tilgjengelige prosjekter (2–3), kapitler låser opp, build bruker hjelpere', () => {
+  assert.equal(S.PROJECTS.length, 12);
+  for (const p of S.PROJECTS) assert.ok(p.id && p.name && p.cost > 0 && p.desc && p.chapter >= 0 && p.chapter <= 10);
+  const d = S.defaults();
+  let st = S.townState(d);
+  assert.deepEqual(st.available.map(p => p.id), ['houses', 'bakery']); assert.equal(st.helpers, 0);
+  assert.equal(S.build(d, 'houses'), false);
+  d.totalRescued = 400;
+  assert.equal(S.build(d, 'square'), false);                    // ikke låst opp ennå
+  assert.ok(S.build(d, 'bakery')); st = S.townState(d);
+  assert.deepEqual(st.built, ['bakery']); assert.equal(st.helpers, 300); assert.equal(S.build(d, 'bakery'), false);
+  winAll(d, 2); st = S.townState(d);
+  assert.deepEqual(st.available.map(p => p.id), ['houses', 'square', 'garden']);
+  assert.ok(st.available.length <= 3 && st.canBuild.includes('houses'));
+  assert.ok(S.chapterDone(d, 2) && !S.chapterDone(d, 3));
+  // historier: kapittel 1–2 venter til de er vist
+  assert.deepEqual(S.pendingStories(d), [1, 2]); S.markStorySeen(d, 1); assert.deepEqual(S.pendingStories(d), [2]);
+  // alle prosjekter i et fullført spill
+  winAll(d, 10); d.totalRescued = 99999;
+  for (let i = 0; i < 20; i++) { const a = S.townState(d).available[0]; if (a) S.build(d, a.id); }
+  assert.ok(S.townState(d).done); assert.equal(S.townStage(d), 5); assert.equal(S.nextTownStep(d), null);
+  // kostnadene følger omtrent hva man redder gjennom spillet
+  const total = S.PROJECTS.reduce((a, p) => a + p.cost, 0); assert.ok(total >= 3000 && total <= 6000, String(total));
+});
+test('store: album, medaljer/antrekk, vinnerrekke og startSpecialFor', () => {
+  const d = S.defaults();
+  assert.deepEqual(S.addRares(d, ['gus', 'bo', 'gus']), ['gus', 'bo']); assert.deepEqual(S.addRares(d, ['gus']), []);
+  assert.equal(d.album.gus, 3); assert.equal(S.albumCount(d), 2);
+  d.levels[5] = { stars: 2, best: 10 };
+  assert.deepEqual(S.recordMastery(d, 5, ['noUndo', 'bigRound']), ['noUndo', 'bigRound']);
+  assert.deepEqual(S.recordMastery(d, 5, ['bigRound', 'chain3']), ['chain3']);
+  assert.deepEqual(d.levels[5], { stars: 2, best: 10, mastery: ['noUndo', 'bigRound', 'chain3'] });
+  assert.equal(S.medalsTotal(d), 3);
+  assert.deepEqual(S.unlockedOutfits(d).map(o => o.id), ['scarf']);
+  assert.equal(S.equipOutfit(d, 'cape'), false); assert.ok(S.equipOutfit(d, 'scarf')); assert.ok(S.equipOutfit(d, 'scarf', false));
+  assert.equal(S.OUTFITS.length, 6); assert.equal(new Set(S.OUTFITS.map(o => o.slot)).size, 6);
+  assert.equal(S.recordWinStreak(d, true), 1); S.recordWinStreak(d, true); assert.equal(S.recordWinStreak(d, true), 3);
+  assert.equal(S.recordWinStreak(d, false), 0); assert.equal(d.bestWinStreak, 3);
+  assert.deepEqual([0, 2, 3, 4, 5, 7, 8, 20].map(S.startSpecialFor), [null, null, 'bearer', 'bearer', 'acrobat', 'acrobat', 'conductor', 'conductor']);
+});
+test('store: Tour – låses opp av bane 42, rekorder per stopp, kiste på festivalstopp første gang', () => {
+  const d = S.defaults();
+  assert.equal(S.tourUnlocked(d), false);
+  d.levels[42] = { stars: 1, best: 1 }; assert.ok(S.tourUnlocked(d)); assert.equal(S.tourNext(d), 1);
+  assert.ok(S.isTourStopUnlocked(d, 1) && !S.isTourStopUnlocked(d, 2));
+  let r = S.recordTour(d, 1, 800, 2); assert.ok(r.first && r.newBest); assert.equal(r.chest, null);
+  assert.equal(d.tour.best, 1); assert.equal(S.tourNext(d), 2);
+  r = S.recordTour(d, 1, 500, 0); assert.ok(!r.newBest); assert.deepEqual(d.tour.stops[1], { stars: 2, best: 800 });
+  const h0 = d.boosters.hammer + d.boosters.plus + d.boosters.shuffle;
+  r = S.recordTour(d, 5, 900, 1); assert.ok(Array.isArray(r.chest) && r.chest.length >= 2);
+  assert.equal(d.boosters.hammer + d.boosters.plus + d.boosters.shuffle, h0 + r.chest.length);
+  assert.equal(S.recordTour(d, 5, 950, 3).chest, null);
+  assert.equal(S.starsTotal(d), 1);                                  // Tour-stjerner teller ikke i bane-stjernene
+  assert.deepEqual(S.recordMastery(d, 'tour-5', ['noUndo']), ['noUndo']); assert.deepEqual(d.tour.stops[5].mastery, ['noUndo']);
+});
+}
 console.log(`\n${passed} ok, ${failed} feil`);
 process.exit(failed ? 1 : 0);

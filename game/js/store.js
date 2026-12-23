@@ -32,6 +32,22 @@
 // allerede har, kan åpnes (claimChests) neste gang. Byens terskler ble hevet (100/400/1000/2000/3200); eldre lagring
 // får townMin = antall steder de hadde med de gamle tersklene (25/75/150/300/500), så ingen mister noe.
 // Funksjonene record*/addRescued muterer data men lagrer ikke; kall save(data) etterpå.
+//
+// Pass 3 (English summary, see SPEC.md "Pass 3"):
+//  Town:     PROJECTS, townState(data) -> {helpers, spent, built, available, locked, next, canBuild}, build(data, id),
+//            chapterDone(data, chapterId). data.town = {built:[ids], spent}. helpers = totalRescued - spent.
+//            townStage/TOWN_STEPS/nextTownStep still work (derived from built). Old saves: the places unlocked by
+//            the old thresholds become built projects (their cost is counted as spent, never more than rescued).
+//  Album:    data.album = {[rareId]: count}; addRares(data, ids) -> ids new to the album; albumCount(data).
+//  Mastery:  data.levels[id].mastery = [ids] (tour: data.tour.stops[n].mastery); recordMastery(data, levelId, ids)
+//            -> newly earned ids; medalsTotal(data); OUTFITS, unlockedOutfits(data), equipOutfit(data, id, on).
+//            data.outfit = {[slot]: id}.
+//  Streak:   data.winStreak, data.bestWinStreak; recordWinStreak(data, won) -> streak; startSpecialFor(streak).
+//  Tour:     data.tour = {best, stops:{[n]:{stars, best, mastery?}}}; recordTour(data, n, score, stars) ->
+//            {prevStars, prevBest, newBest, gainedStars, first, chest:[kinds]|null}; tourUnlocked(data); tourNext(data).
+//  Settings: data.settings = {colorblind:false, fast:false}.
+//  Story:    data.storySeen = {[chapterId]: true}; markStorySeen(data, id); pendingStories(data) -> chapter ids.
+import { LEVELS, CHAPTERS } from './levels.js';
 
 export const KEY = 'skyv-v2';
 export const HOOD_STARS = { bear: 0, bunny: 6, cat: 15, frog: 30, dino: 45, unicorn: 70 };
@@ -59,6 +75,9 @@ export function defaults() {
     levels: {}, daily: {}, streak: { count: 0, last: null }, people: [0, 0, 0, 0, 0, 0],
     totalRescued: 0, hood: 'bear', muted: false, seenIntro: {},
     boosters: { hammer: 1, plus: 1, shuffle: 1 }, chests: 0, streakReward: null, townMin: 0,
+    // pass 3
+    town: { built: [], spent: 0 }, album: {}, outfit: {}, winStreak: 0, bestWinStreak: 0,
+    tour: { best: 0, stops: {} }, settings: { colorblind: false, fast: false }, storySeen: {},
   };
 }
 
@@ -69,7 +88,10 @@ function sanitize(raw) {
   const d = defaults();
   if (!isObj(raw)) return d;
   if (isObj(raw.levels)) for (const [k, v] of Object.entries(raw.levels)) {
-    if (isObj(v)) d.levels[k] = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
+    if (isObj(v)) {
+      d.levels[k] = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
+      const m = cleanMastery(v.mastery); if (m.length) d.levels[k].mastery = m;
+    }
   }
   if (isObj(raw.daily)) for (const [k, v] of Object.entries(raw.daily)) {
     if (isObj(v)) d.daily[k] = { score: Math.max(0, num(v.score)), stars: Math.max(0, Math.min(3, num(v.stars) | 0)), plays: Math.max(1, num(v.plays, 1) | 0), ...(Array.isArray(v.rounds) ? { rounds: v.rounds.slice(0, 20).map(x => num(x)) } : {}) };
@@ -86,8 +108,39 @@ function sanitize(raw) {
   d.townMin = Math.max(0, Math.min(TOWN_STEPS.length, num(raw.townMin) | 0));
   // eldre lagring (uten hjelpemidler): steder som var låst opp med de gamle tersklene, forsvinner ikke
   if (!isObj(raw.boosters)) d.townMin = Math.max(d.townMin, OLD_TOWN_AT.filter(a => d.totalRescued >= a).length);
+  // ---- pass 3
+  if (isObj(raw.town) && Array.isArray(raw.town.built)) {
+    const built = raw.town.built.filter(id => PROJECT_BY_ID[id]);
+    d.town = { built: [...new Set(built)], spent: Math.max(0, num(raw.town.spent) | 0) };
+  } else {
+    // migrering: stedene fra den gamle byen (terskler på reddede + townMin) blir bygde prosjekter
+    const stage = Math.max(d.townMin, OLD_STEPS_AT.filter(a => d.totalRescued >= a).length);
+    const built = TOWN_STEPS.slice(0, stage).map(s => s.id);
+    d.town = { built, spent: Math.min(d.totalRescued, built.reduce((a, id) => a + PROJECT_BY_ID[id].cost, 0)) };
+  }
+  if (isObj(raw.album)) for (const [k, v] of Object.entries(raw.album)) { const n = Math.max(0, num(v) | 0); if (n) d.album[k] = n; }
+  if (isObj(raw.outfit)) for (const o of OUTFITS) if (raw.outfit[o.slot] === o.id) d.outfit[o.slot] = o.id;
+  d.winStreak = Math.max(0, num(raw.winStreak) | 0);
+  d.bestWinStreak = Math.max(d.winStreak, num(raw.bestWinStreak) | 0);
+  if (isObj(raw.tour)) {
+    d.tour.best = Math.max(0, num(raw.tour.best) | 0);
+    if (isObj(raw.tour.stops)) for (const [k, v] of Object.entries(raw.tour.stops)) {
+      if (!/^\d+$/.test(k) || !isObj(v)) continue;
+      const st = { stars: Math.max(0, Math.min(3, num(v.stars) | 0)), best: Math.max(0, num(v.best)) };
+      const m = cleanMastery(v.mastery); if (m.length) st.mastery = m;
+      if (v.chest) st.chest = true;
+      d.tour.stops[k] = st;
+      if (st.stars > 0) d.tour.best = Math.max(d.tour.best, +k);
+    }
+  }
+  if (isObj(raw.settings)) d.settings = { colorblind: !!raw.settings.colorblind, fast: !!raw.settings.fast };
+  if (isObj(raw.storySeen)) for (const k of Object.keys(raw.storySeen)) if (raw.storySeen[k]) d.storySeen[k] = true;
+  // utstyr som ikke (lenger) er låst opp, tas av
+  const okOut = new Set(unlockedOutfits(d).map(o => o.id));
+  for (const [slot, id] of Object.entries(d.outfit)) if (!okOut.has(id)) delete d.outfit[slot];
   return d;
 }
+const cleanMastery = m => (Array.isArray(m) ? [...new Set(m.filter(x => typeof x === 'string' && x.length < 32))] : []);
 
 export function load() {
   let raw = null;
@@ -113,13 +166,174 @@ export function unlockedHoods(data) {
   return Object.entries(HOOD_STARS).filter(([, n]) => s >= n).map(([id]) => id);
 }
 
+// Gamle kallere: antall av de fem gamle stedene (TOWN_STEPS) som er bygd. Data uten `town` (svært gamle objekter
+// som ikke har gått gjennom load) bruker tersklene som før.
 export function townStage(data) {
-  const n = data?.totalRescued | 0;
-  return Math.max(data?.townMin | 0, TOWN_STEPS.filter(s => n >= s.at).length);
+  const built = data?.town?.built;
+  if (!Array.isArray(built)) {
+    const n = data?.totalRescued | 0;
+    return Math.max(data?.townMin | 0, TOWN_STEPS.filter(s => n >= s.at).length);
+  }
+  return TOWN_STEPS.filter(s => built.includes(s.id)).length;
 }
 
+// Neste av de gamle stedene som ikke er bygd: {at, id, name} der `at` = reddede som trengs (brukt + pris).
 export function nextTownStep(data) {
-  return TOWN_STEPS[townStage(data)] || null;
+  const built = data?.town?.built;
+  if (!Array.isArray(built)) return TOWN_STEPS[townStage(data)] || null;
+  const s = TOWN_STEPS.find(x => !built.includes(x.id));
+  return s ? { ...s, at: (data.town.spent | 0) + PROJECT_BY_ID[s.id].cost } : null;
+}
+
+// ---- pass 3: byen med prosjekter (spilleren velger hva som bygges)
+// chapter = kapitlet som må være fullført før prosjektet kan bygges (0 = fra start). Kostnad i hjelpere (reddede).
+export const PROJECTS = [
+  { id: 'houses', name: 'Cosy Houses', cost: 50, chapter: 0, desc: 'Somewhere warm for everyone you rescue.', by: 'Tilly the Builder' },
+  { id: 'bakery', name: 'Bakery', cost: 100, chapter: 0, desc: 'Baker Bun’s oven, and the smell of cinnamon.', by: 'Baker Bun' },
+  { id: 'square', name: 'Party Square', cost: 150, chapter: 1, desc: 'Bunting by Granny Knit. Dancing by everyone.', by: 'Granny Knit' },
+  { id: 'garden', name: 'Flower Garden', cost: 200, chapter: 2, desc: 'Flowers for every festival hat in town.', by: 'Granny Knit' },
+  { id: 'circus', name: 'Circus Tent', cost: 250, chapter: 3, desc: 'Ringmaster Rollo’s big top. Mind the cannons.', by: 'Ringmaster Rollo' },
+  { id: 'fountain', name: 'Fountain', cost: 300, chapter: 4, desc: 'Splashes away the last sleepy yawns.', by: 'Tilly the Builder' },
+  { id: 'carousel', name: 'Carousel', cost: 350, chapter: 5, desc: 'Round and round – even the stubborn ones love it.', by: 'Ringmaster Rollo' },
+  { id: 'bandstand', name: 'Bandstand', cost: 400, chapter: 6, desc: 'Built from smashed crates. Comes with trumpets.', by: 'Baker Bun' },
+  { id: 'ferris', name: 'Ferris Wheel', cost: 450, chapter: 7, desc: 'The best view in town, as Mayor Puff says.', by: 'Mayor Puff' },
+  { id: 'bridge', name: 'Lantern Bridge', cost: 500, chapter: 8, desc: 'Lamplighter Lou lights it every evening.', by: 'Lamplighter Lou' },
+  { id: 'balloons', name: 'Balloon Port', cost: 550, chapter: 9, desc: 'Hot-air balloons for the travellers.', by: 'Tilly the Builder' },
+  { id: 'stage', name: 'Festival Stage', cost: 650, chapter: 10, desc: 'Where the big festival happens – and the Tour begins.', by: 'Mayor Puff' },
+];
+const PROJECT_BY_ID = Object.fromEntries(PROJECTS.map(p => [p.id, p]));
+// gamle terskler for TOWN_STEPS (brukes bare til migrering av lagring uten `town`)
+const OLD_STEPS_AT = TOWN_STEPS.map(s => s.at);
+const AVAILABLE_MAX = 3;
+
+export function chapterDone(data, chapterId) {
+  const ls = LEVELS.filter(l => l.chapter === chapterId);
+  return ls.length > 0 && ls.every(l => (data?.levels?.[l.id]?.stars | 0) > 0);
+}
+const projectUnlocked = (data, p) => !p.chapter || chapterDone(data, p.chapter);
+
+export function townState(data) {
+  const town = data?.town && Array.isArray(data.town.built) ? data.town : { built: [], spent: 0 };
+  const spent = town.spent | 0, helpers = Math.max(0, (data?.totalRescued | 0) - spent);
+  const built = PROJECTS.filter(p => town.built.includes(p.id)).map(p => p.id);
+  const open = PROJECTS.filter(p => !built.includes(p.id) && projectUnlocked(data, p));
+  const available = open.slice(0, AVAILABLE_MAX).map(p => ({ ...p }));
+  const locked = PROJECTS.filter(p => !built.includes(p.id) && !projectUnlocked(data, p)).map(p => ({ ...p, locked: true }));
+  // next: det billigste man kan velge nå (ellers det neste som låses opp av et kapittel)
+  const next = available.length ? available.reduce((a, p) => (p.cost < a.cost ? p : a)) : locked[0] || null;
+  return { helpers, spent, built, available, locked, next, canBuild: available.filter(p => helpers >= p.cost).map(p => p.id), done: built.length === PROJECTS.length };
+}
+
+// Bygg et prosjekt som er tilgjengelig og som man har hjelpere nok til. -> true/false
+export function build(data, id) {
+  const st = townState(data);
+  const p = st.available.find(x => x.id === id);
+  if (!p || st.helpers < p.cost) return false;
+  if (!data.town || !Array.isArray(data.town.built)) data.town = { built: st.built.slice(), spent: st.spent };
+  data.town.built.push(id);
+  data.town.spent = (data.town.spent | 0) + p.cost;
+  return true;
+}
+
+// Historier: kapitler som er fullført, men der historien ikke er vist ennå
+export function pendingStories(data) {
+  return CHAPTERS.filter(c => c.story?.length && chapterDone(data, c.id) && !data?.storySeen?.[c.id]).map(c => c.id);
+}
+export function markStorySeen(data, chapterId) { (data.storySeen ||= {})[chapterId] = true; }
+
+// ---- album (sjeldne figurer)
+export function addRares(data, ids) {
+  const fresh = [];
+  if (!Array.isArray(ids)) return fresh;
+  const A = data.album && typeof data.album === 'object' ? data.album : (data.album = {});
+  for (const id of ids) {
+    if (typeof id !== 'string') continue;
+    if (!(A[id] | 0) && !fresh.includes(id)) fresh.push(id);
+    A[id] = (A[id] | 0) + 1;
+  }
+  return fresh;
+}
+export function albumCount(data) { return Object.values(data?.album || {}).filter(n => (n | 0) > 0).length; }
+
+// ---- mestring, medaljer og antrekk
+// Antrekk (utover hettene) låses opp av medaljer; ett per `slot`, flere slots kan brukes samtidig (data.outfit).
+export const OUTFITS = [
+  { id: 'scarf', name: 'Cosy Scarf', slot: 'neck', medals: 3 },
+  { id: 'sunglasses', name: 'Sunglasses', slot: 'eyes', medals: 9 },
+  { id: 'badge', name: 'Star Badge', slot: 'chest', medals: 18 },
+  { id: 'partyhat', name: 'Party Hat', slot: 'head', medals: 30 },
+  { id: 'cape', name: 'Hero Cape', slot: 'back', medals: 45 },
+  { id: 'sneakers', name: 'Gold Sneakers', slot: 'feet', medals: 64 },
+];
+const tourStopOf = levelId => { const m = /^tour-(\d+)$/.exec(String(levelId)); return m ? +m[1] : 0; };
+export function recordMastery(data, levelId, ids) {
+  if (!Array.isArray(ids) || !ids.length) return [];
+  const n = tourStopOf(levelId);
+  let rec;
+  if (n) { const T = data.tour || (data.tour = { best: 0, stops: {} }); T.stops ||= {}; rec = T.stops[n] || (T.stops[n] = { stars: 0, best: 0 }); }
+  else rec = data.levels[levelId] || (data.levels[levelId] = { stars: 0, best: 0 });
+  const had = Array.isArray(rec.mastery) ? rec.mastery : [];
+  const fresh = [...new Set(ids.filter(id => typeof id === 'string' && !had.includes(id)))];
+  if (fresh.length) rec.mastery = [...had, ...fresh];
+  return fresh;
+}
+export function medalsTotal(data) {
+  let n = 0;
+  for (const v of Object.values(data?.levels || {})) n += Array.isArray(v?.mastery) ? v.mastery.length : 0;
+  for (const v of Object.values(data?.tour?.stops || {})) n += Array.isArray(v?.mastery) ? v.mastery.length : 0;
+  return n;
+}
+export function unlockedOutfits(data) {
+  const m = medalsTotal(data);
+  return OUTFITS.filter(o => m >= o.medals);
+}
+// Ta på (on=true) eller av et antrekk. -> true hvis endret
+export function equipOutfit(data, id, on = true) {
+  const o = OUTFITS.find(x => x.id === id);
+  if (!o) return false;
+  const of = data.outfit && typeof data.outfit === 'object' ? data.outfit : (data.outfit = {});
+  if (!on) { if (of[o.slot] !== id) return false; delete of[o.slot]; return true; }
+  if (!unlockedOutfits(data).some(x => x.id === id) || of[o.slot] === id) return false;
+  of[o.slot] = id;
+  return true;
+}
+
+// ---- vinnerrekke (baner og Tour; dagens brett teller ikke – kalleren hopper over det)
+export const STREAK_SPECIALS = [[8, 'conductor'], [5, 'acrobat'], [3, 'bearer']];
+export function recordWinStreak(data, won) {
+  data.winStreak = won ? (data.winStreak | 0) + 1 : 0;
+  data.bestWinStreak = Math.max(data.bestWinStreak | 0, data.winStreak);
+  return data.winStreak;
+}
+export function startSpecialFor(streak) {
+  const s = streak | 0;
+  for (const [n, kind] of STREAK_SPECIALS) if (s >= n) return kind;
+  return null;
+}
+
+// ---- The Tour
+export function tourUnlocked(data) {
+  const last = LEVELS[LEVELS.length - 1];
+  return (data?.levels?.[last.id]?.stars | 0) > 0 || (data?.tour?.best | 0) > 0;
+}
+export function tourNext(data) { return (data?.tour?.best | 0) + 1; }
+export function isTourStopUnlocked(data, n) { return tourUnlocked(data) && n >= 1 && n <= tourNext(data); }
+export function recordTour(data, n, score, stars) {
+  n = n | 0;
+  const T = data.tour && typeof data.tour === 'object' ? data.tour : (data.tour = { best: 0, stops: {} });
+  T.stops ||= {};
+  const cur = T.stops[n] || { stars: 0, best: 0 };
+  const won = (stars | 0) > 0;
+  const res = { prevStars: cur.stars | 0, prevBest: cur.best | 0, newBest: won && score > (cur.best | 0), gainedStars: Math.max(0, (stars | 0) - (cur.stars | 0)), first: won && !(cur.stars > 0), chest: null };
+  T.stops[n] = { ...cur, stars: Math.max(cur.stars | 0, stars | 0), best: won ? Math.max(cur.best | 0, score) : cur.best | 0 };
+  if (won) T.best = Math.max(T.best | 0, n);
+  // festivalstopp (hvert 5.): en kiste første gang det vinnes
+  if (won && n % 5 === 0 && !cur.chest) {
+    T.stops[n].chest = true;
+    res.chest = chestItems(n / 5);
+    for (const k of res.chest) addBooster(data, k, 1);
+  }
+  return res;
 }
 
 export function isLevelUnlocked(data, levels, id) {

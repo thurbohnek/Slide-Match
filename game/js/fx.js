@@ -28,6 +28,11 @@ const CSS = `
   padding:.38em .7em .42em;border-radius:1em;white-space:nowrap;box-shadow:0 3px 0 #0000002e,0 6px 14px -6px #0008}
 .fx-bubble>div::after{content:"";position:absolute;left:var(--tail,50%);bottom:-.42em;width:.9em;height:.9em;background:#fffaf3;
   transform:translateX(-50%) rotate(45deg);border-radius:0 0 .22em 0;box-shadow:3px 3px 0 -1px #0000001a}
+.fx-tag{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;will-change:transform,opacity}
+.fx-tag b{display:block;background:linear-gradient(#fffaf0,#ffeec8);color:#3a2542;font-weight:800;font-size:clamp(14px,4.4cqw,20px);line-height:1.1;
+  padding:.3em .75em .34em;border-radius:.8em;border:2px solid #f4a72c;box-shadow:0 3px 0 #8a3f0055,0 8px 18px -6px #000a}
+.fx-tag i{display:inline-block;font-style:normal;font-weight:800;font-size:clamp(10px,3cqw,13px);letter-spacing:.04em;text-transform:uppercase;
+  color:#fff;background:#e0306f;padding:.18em .6em .2em;border-radius:1em;margin-bottom:-.35em;position:relative;z-index:1;box-shadow:0 2px 0 #0004}
 .fx-bubble.fx-under>div::after{bottom:auto;top:-.42em;transform:translateX(-50%) rotate(225deg)}
 `;
 
@@ -320,6 +325,18 @@ export function createFx(boardEl) {
     const t = { el, x: W / 2, y: H * 0.42, kind: 'title', age: 0, life: Math.max(600, +ms || 1500) / 1000, fit, real: true };
     texts.push(t); placeText(t); kick();
   }
+  // navneskilt over en figur («Grandpa Gus!»), med et lite bånd over («New friend!»). Sanntid, spretter inn, stiger ut.
+  function nameTag(x, y, name, sub = '', ms = 1900) {
+    if (destroyed) return;
+    measure();
+    const el = document.createElement('div'); el.className = 'fx-tag';
+    el.innerHTML = (sub ? `<i>${escapeHtml(sub)}</i>` : '') + `<b>${escapeHtml(name)}</b>`;
+    el.style.opacity = '0';
+    layer.appendChild(el);
+    const w = el.offsetWidth || 120, h = el.offsetHeight || 40;
+    const t = { el, x: clamp(x, w / 2 + 4, W - w / 2 - 4), y: clamp(y - h / 2 - 6, h / 2 + 4, H - h / 2 - 4), kind: 'tag', age: 0, life: Math.max(700, +ms || 1900) / 1000, real: true };
+    texts.push(t); placeText(t); kick();
+  }
   function flash(x, y, color = '#fff6c2', radius = 120) {
     if (destroyed) return;
     measure();
@@ -338,6 +355,14 @@ export function createFx(boardEl) {
       const rot = rm ? 0 : Math.sin(t.age * 9) * 2.2 * (1 - inK * 0.6) * smooth(outK);
       const rise = rm ? 0 : (1 - smooth(outK)) * 18;
       t.el.style.transform = `translate(${t.x.toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${(s * t.fit).toFixed(3)}) rotate(${rot.toFixed(2)}deg)`;
+      t.el.style.opacity = (Math.min(1, inK * 3) * smooth(outK)).toFixed(3);
+      return;
+    }
+    if (t.kind === 'tag') {
+      const rm = reducedMotion(), inK = clamp(t.age / 0.3, 0, 1), outK = clamp((t.life - t.age) / 0.35, 0, 1);
+      const s = rm ? 1 : t.age < 0.3 ? 0.35 + 0.65 * backOut(inK) : 1;
+      const rise = rm ? 0 : (1 - smooth(outK)) * 14;
+      t.el.style.transform = `translate(${t.x.toFixed(1)}px,${(t.y - rise).toFixed(1)}px) translate(-50%,-50%) scale(${s.toFixed(3)})`;
       t.el.style.opacity = (Math.min(1, inK * 3) * smooth(outK)).toFixed(3);
       return;
     }
@@ -499,6 +524,6 @@ export function createFx(boardEl) {
   }
 
   measure();
-  return { confetti, sparkle, rays, motes, burst, shake, slowmo, bubble, floatText, title, flash, timeScale, clear, fadeClear, pause, destroy, el: host,
+  return { confetti, sparkle, rays, motes, burst, shake, slowmo, bubble, floatText, title, flash, nameTag, timeScale, clear, fadeClear, pause, destroy, el: host,
     get paused() { return paused; } };
 }

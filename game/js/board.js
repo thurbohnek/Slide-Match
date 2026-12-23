@@ -2,7 +2,10 @@
 //
 // export function createBoard(rootEl, {onShift, onChange, onEvent?, fx?, audio?, look?})
 //   .setState(state, opts?)          tegn alt umiddelbart (opts.animate: la brikkene gli til nye plasser)
-//   .setLook(look)                   {hood}
+//   .setLook(look)                   {hood, outfit, colorblind} (figures.js tegner antrekk og fargeblind-symboler)
+//   .setFast(on)                     «Fast playback»: all avspilling ×1,6 (også opts.fast)
+//  Sjeldne figurer (tile.rare): små gullglimt rundt hodet; reddes de, vinker de før de hopper ut, og hendelsen
+//   {type:'rare'} viser et navneskilt (opts.rareInfo(id, ev) -> {name, isNew}; isNew: «New friend!») + audio.friend().
 //   .setInputEnabled(bool)
 //   .playEvents(events, {fx, audio}) async – spiller av resolveRound-hendelser; resolve når ferdig
 //   .destroy()
@@ -21,7 +24,7 @@
 //   partikler og tekst sakker ned sammen. Dra bruker alltid sanntid.
 
 import { canShift, shiftPreview, applyShift, undo as engineUndo, analyze, peekIncoming } from './engine.js';
-import { COLS, tileSvg, poses as figPoses, DECO, propSvg, umbrellaArt } from './figures.js';
+import { COLS, tileSvg, poses as figPoses, DECO, propSvg, umbrellaArt, rareKey } from './figures.js';
 import { createLife, IDLE_NAMES } from './life.js';
 
 // ───────────────────────── konstanter og hjelpere ─────────────────────────
@@ -103,6 +106,7 @@ function twKeyframes() {
   }
   return s + '}';
 }
+const RARE_GLIT = [[18, 6], [76, 18], [80, 52]];
 const GLIT = [[-27, -14], [26, -22], [29, 14], [-30, 20], [0, -38]];
 
 const CSS = `
@@ -165,6 +169,7 @@ ${zKeyframes()}
 @keyframes sb-rain{0%{opacity:0;transform:translateY(-20%)}8%{opacity:1}34%{opacity:1;transform:translateY(25%)}44%{opacity:0;transform:translateY(40%)}100%{opacity:0;transform:translateY(40%)}}
 .sb-tw{position:absolute;width:12%;height:12%;left:calc(var(--x) * 1%);top:calc(var(--y) * 1%);opacity:0;animation:sb-tw 2.027s linear infinite}
 ${twKeyframes()}
+.sb-tw.sb-rt{width:10%;height:10%;animation-duration:3.4s}
 .sb-ring{position:absolute;width:46%;height:46%;left:calc(var(--x) * 1% - 23%);top:calc(var(--y) * 1% - 23%);animation:sb-spin 14.4s linear infinite}
 @keyframes sb-spin{to{transform:rotate(-360deg)}}
 /* stemning: myke lys og noen få støvkorn som driver sakte bak figurene */
@@ -376,9 +381,10 @@ export function createBoard(rootEl, opts = {}) {
     return el > 0 ? Math.min(LONG_MAX, 1 + el / 1000 * LONG_RATE) : 1;
   }
   let userTempo = 1;                       // spilleren trykker under avspillingen: ×2
+  let fastTempo = opts.fast ? 1.6 : 1;     // innstillingen «Fast playback»: ×1,6 på all avspilling
   let paused = false, pausedAt = 0;        // pausemenyen: klokka, lagene og CSS-animasjonene står stille
   function speed() {
-    const tp = Math.max(tempo, longBoost()) * userTempo;
+    const tp = Math.max(tempo, longBoost()) * userTempo * (busy ? fastTempo : 1);
     if (reduced) return tp;
     if (fx && typeof fx.timeScale === 'function') { const s = +fx.timeScale(); if (s > 0) return s * tp; }
     return ownSlow * tp;
@@ -452,8 +458,8 @@ export function createBoard(rootEl, opts = {}) {
   const withOv = (p, extra) => (extra ? { ...p, ov: p.ov + extra } : p);
   // pynt (z z z, sky, glitter, sirkusring) som HTML-elementer med CSS-animasjon; bygges bare når settet endres
   function setDeco(h, deco, seedId) {
-    const z = deco && deco.zzz, cl = deco && deco.cloud, gl = deco && deco.glitter, rg = deco && deco.ring, bl = deco && deco.balloon;
-    const key = (z ? 'z' : '') + (cl ? 'c' : '') + (gl ? 'g' : '') + (rg ? 'r' : '') + (bl ? 'b' + bl[2] : '');
+    const z = deco && deco.zzz, cl = deco && deco.cloud, gl = deco && deco.glitter, rg = deco && deco.ring, bl = deco && deco.balloon, ra = deco && deco.rare;
+    const key = (z ? 'z' : '') + (cl ? 'c' : '') + (gl ? 'g' : '') + (rg ? 'r' : '') + (bl ? 'b' + bl[2] : '') + (ra ? 'R' : '');
     if (key !== h.dk) {
       h.dk = key;
       const ph = ((seedId * 7919) % 1000) / 1000;
@@ -461,6 +467,8 @@ export function createBoard(rootEl, opts = {}) {
       if (z) for (let i = 0; i < 3; i++) f += `<div class="sb-z" style="animation-delay:${(-(i / 3 + ph) * 2.381).toFixed(2)}s">${DECO.z}</div>`;
       if (cl) f += `<div class="sb-cl" style="animation-delay:${(-ph * 3.49).toFixed(2)}s"><i style="animation-delay:${(-ph * 1.7).toFixed(2)}s">${DECO.cloud}<span class="sb-rain" style="animation-delay:${(-ph * 1.857).toFixed(2)}s">${DECO.rain}</span></i></div>`;
       if (gl) GLIT.forEach(([dx, dy], i) => { f += `<div class="sb-tw" style="--x:${50 + dx};--y:${50 + dy};animation-delay:${(-(i * 2.3 + seedId % 7) / 3.1).toFixed(2)}s">${DECO.twinkle(i % 2 ? '#fff3b0' : '#ffffff')}</div>`; });
+      // sjelden figur: tre små gullglimt rundt hodet (rolig takt), så spilleren legger merke til den
+      if (ra) RARE_GLIT.forEach(([x, y], i) => { f += `<div class="sb-tw sb-rt" style="--x:${x};--y:${y};animation-delay:${(-(i * 1.13 + ph * 3.4)).toFixed(2)}s">${DECO.twinkle(i % 2 ? '#ffe27a' : '#fff6c2')}</div>`; });
       if (bl && DECO.balloon) f += `<div class="sb-bal" style="animation-delay:${(-ph * 2.9).toFixed(2)}s">${DECO.balloon(bl[2])}</div>`;
       h.df.innerHTML = f;
       h.db.innerHTML = rg ? `<div class="sb-ring">${DECO.ring}</div>` : '';
@@ -1021,7 +1029,7 @@ export function createBoard(rootEl, opts = {}) {
         if (sp.anim || sp.dying || (drag && drag.lineIds && drag.lineIds.has(sp.id))) continue;
         const rc = poseCell.get(sp.id), o = rc && P && P[rc[0]] ? P[rc[0]][rc[1]] : null; if (!o) continue;
         const t = sp.tile;
-        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!o.free });
+        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, rare: t.rare ? rareKey(t.rare) : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!o.free });
       }
       const pk = life.pick(T, cands, { noGag: !!(drag || picking || !inputOn), lite: strained, ptr: hover && T - hover.t < 6000 ? [hover.x, hover.y] : null });
       if (pk && pk.gag) gagVer = viewVer;
@@ -1054,7 +1062,7 @@ export function createBoard(rootEl, opts = {}) {
     if (watch) reactWatch(sp, o);
     reactEager(sp, o, dt);
     const hv = hover && T - hover.t < 6000 && !hushNow ? [hover.x - rc[1] - .5, hover.y - rc[0] - .5] : null;
-    const le = life.apply(sp.id, o, T, { color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, free, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate,
+    const le = life.apply(sp.id, o, T, { color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, rare: t.rare ? rareKey(t.rare) : null, free, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate,
       guard: !!t.guard, home: !!t.home, umb: !!t.umbrella,
       blinkOnly: reduced, reduced, hush: hushNow, ptr: hv, lite: strained, lean: free && !t.sleep && !t.crate, sway: !!o.sway });
     setProps(sp, le.props);
@@ -1514,8 +1522,8 @@ export function createBoard(rootEl, opts = {}) {
         try { navigator.vibrate && navigator.vibrate(8); } catch (e) {}
         let r;
         try { r = onShift && onShift({ axis: d.axis, idx: d.idx, steps, state: S }); } catch (e) { console.warn(e); }
-        if (S.undoStack.length > L) engineUndo(S);           // onShift brukte også applyShift – tell bare én gang
-        if (r === false) engineUndo(S);
+        if (S.undoStack.length > L) engineUndo(S, { count: false });           // onShift brukte også applyShift – tell bare én gang
+        if (r === false) engineUndo(S, { count: false });
       }
     }
     // nye plasser: gjenbruk sprites (samme id). Ut gjennom døra: fjern. Inn gjennom døra: blir vanlige.
@@ -1631,6 +1639,19 @@ export function createBoard(rootEl, opts = {}) {
       return [svgOf(s.tile, o, 0, 1, o2.raw)];
     }, { delay, kill: true, cues: [{ at: D * .17, fn: () => { FX.burst(c + .5, r + .96, col, { n: 6, radius: 16, power: .7 }); } }] });
   }
+  // sjelden figur reddes: blir stående et øyeblikk, ser på spilleren og vinker – så hopper den ut som de andre
+  function rareWave(sp, r, c, delay) {
+    const D = 760, L0 = sp.lastLH || DEF_LH(0), R0 = sp.lastRH || DEF_RH(0);
+    sp.dying = true; sp.lastLH = sp.lastRH = null;
+    anim(sp, D, (k, s, local) => {
+      s.x = c; s.y = r; s.z = 310;
+      const up = smooth(local / 140), dn = 1 - smooth((local - D + 120) / 120);
+      const w = Math.sin(local / 1000 * TAU * 3) * 5.5 * up;
+      const o = { face: 'happy', blink: 0, LH: lerpP(L0, DEF_LH(0), up), RH: lerpP(R0, [73 + w, 15], up * dn + (1 - dn) * .8), straight: false, lx: 0, ly: .6 };
+      s.sc = 1 + .08 * up * dn; s.y = r - .06 * up * dn;
+      return [svgOf(s.tile, o)];
+    }, { delay, then: s => { if (sprites.has(s.id)) { s.lastRH = [73, 15]; hopOut(s, r, c, 0, 0); } } });
+  }
   // kastes ut i en bue (spesialeffekter)
   function fling(sp, r, c, delay, vx, vy, spin, o2 = {}) {
     const D = o2.dur || 640, g = o2.g ?? 9, f0 = o2.fade ? o2.fade[0] : .35, f1 = o2.fade ? o2.fade[1] : .65, shr = o2.shrink ?? .18;
@@ -1669,7 +1690,7 @@ export function createBoard(rootEl, opts = {}) {
   }
   async function playRemove(ev, ctx) {
     if (ev.reason === 'special') {          // animert av activate – bare rydd
-      for (const [r, c] of ev.cells) { const t = view[r][c]; if (!t) continue; const sp = sprites.get(t.id); if (sp && !sp.dying) hopOut(sp, r, c, 0, 0); view[r][c] = null; }
+      for (const [r, c] of ev.cells) { const t = view[r][c]; if (!t) continue; const sp = sprites.get(t.id); if (sp && !sp.dying) hopOut(sp, r, c, 0, 0); if (t.rare) (ctx.rareAt || (ctx.rareAt = new Map())).set(t.id, [r, c]); view[r][c] = null; }
       reindex();
       return;
     }
@@ -1683,7 +1704,8 @@ export function createBoard(rootEl, opts = {}) {
       const dx = c + .5 - ctr[0], dy = r + .5 - ctr[1], d = Math.hypot(dx, dy);
       const delay = Math.min(170, d * 48);
       maxDelay = Math.max(maxDelay, delay);
-      if (sp) { hopOut(sp, r, c, delay, d > .3 ? clamp(dx / d, -1, 1) : 0); any = true; }
+      if (sp) { if (t.rare && !reduced) rareWave(sp, r, c, delay); else hopOut(sp, r, c, delay, d > .3 ? clamp(dx / d, -1, 1) : 0); any = true; }
+      if (t.rare) (ctx.rareAt || (ctx.rareAt = new Map())).set(t.id, [r, c]);
       view[r][c] = null;
     }
     reindex();
@@ -2112,6 +2134,26 @@ export function createBoard(rootEl, opts = {}) {
     await wait(maxT + 120);
   }
 
+  // «New friend!»: navneskilt over figuren som vinker (opts.rareInfo(id, ev) -> {name, isNew}), glimt og en liten melodi
+  async function playRare(ev, ctx) {
+    const id = ev.rare;
+    let info = null;
+    try { info = opts.rareInfo ? opts.rareInfo(id, ev) : null; } catch (e) { console.warn(e); }
+    const name = (info && info.name) || String(id || 'Friend').replace(/[-_]+/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
+    const isNew = !!(info && info.isNew);
+    const rc = (ctx.rareAt && ctx.rareAt.get(ev.tileId)) || (Array.isArray(ev.cell) ? ev.cell : ev.r != null ? [ev.r, ev.c] : null) || [N / 2 - .5, N / 2 - .5];
+    const [r, c] = rc;
+    // flere på en gang (sjeldent): ett skilt om gangen – de andre får bare glimtet
+    const quiet = !isNew && ctx.lastTag != null && T - ctx.lastTag < 1200;
+    if (!quiet) {
+      ctx.lastTag = T;
+      if (fx && fx.nameTag) { const [x, y] = fxPt(c + .5, r - .05); fx.nameTag(x, y, name + '!', isNew ? 'New friend!' : '', isNew ? 2200 : 1600); }
+      else FX.float(c + .5, r, `${escapeHtml(name)}!` + (isNew ? '<small>New friend!</small>' : ''));
+    }
+    FX.sparkle(c + .5, r + .3, ['#fff6c2', HONEY, '#ff8fc8'], isNew ? 22 : 12, { power: .7 });
+    try { (A_().friend || A_().star || (() => {}))(isNew ? 2 : 1); } catch (e) {}
+    await wait(isNew ? 620 : 380);
+  }
   async function playSpecialCreated(ev) {
     const t = view[ev.r] && view[ev.r][ev.c];
     if (!t || t.id !== ev.tileId) return;
@@ -2473,6 +2515,7 @@ export function createBoard(rootEl, opts = {}) {
           case 'home': await playHome(ev); break;
           case 'bank': await playBank(ev); break;
           case 'specialCreated': await playSpecialCreated(ev); break;
+          case 'rare': await playRare(ev, ctx); break;
           case 'fillStep': {
             if (!fillStarted) {
               fillStarted = true;
@@ -2761,6 +2804,8 @@ export function createBoard(rootEl, opts = {}) {
     el: wrap,
     setState,
     setLook(l) { look = l || { hood: 'bear' }; redrawAll(); kick(); },
+    // innstillingen «Fast playback»: all avspilling ×1,6
+    setFast(on) { fastTempo = on ? 1.6 : 1; },
     setInputEnabled(b) { inputOn = !!b; boardEl.classList.toggle('sb-off', !inputOn); if (!inputOn && drag && !drag.snap) cancelDragSoft(); },
     playEvents,
     attach(o = {}) { if (o.fx) fx = o.fx; if (o.audio) audio = o.audio; },
@@ -2789,7 +2834,7 @@ export function createBoard(rootEl, opts = {}) {
         if (sp.anim || sp.dying) continue;
         const rc = poseCell.get(sp.id), q = rc && P && P[rc[0]] ? P[rc[0]][rc[1]] : null; if (!q) continue;
         const t = sp.tile;
-        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!q.free });
+        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, rare: t.rare ? rareKey(t.rare) : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!q.free });
       }
       const g = life.forceGag(T, name, cands, { r, c, ...o });
       if (g) gagVer = viewVer;
@@ -2807,7 +2852,7 @@ export function createBoard(rootEl, opts = {}) {
         const rc = poseCell.get(sp.id), q = rc && P && P[rc[0]] ? P[rc[0]][rc[1]] : null; if (!q) continue;
         const t = sp.tile;
         if (rc[0] === r && rc[1] === c) { if (!q.free && !data.any) return false; id = sp.id; }
-        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!q.free });
+        cands.push({ id: sp.id, r: rc[0], c: rc[1], color: t.color, kind: t.kind && t.kind !== 'normal' ? t.kind : null, rare: t.rare ? rareKey(t.rare) : null, sleep: !!t.sleep, stubborn: !!t.stubborn, crate: !!t.crate, guard: !!t.guard, home: !!t.home, umb: !!t.umbrella, free: !!q.free });
       }
       if (id == null) return false;
       const ok = life.force(id, name, T, data, cands);

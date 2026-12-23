@@ -18,6 +18,28 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 const audio = createAudio();
 const root = document.getElementById('app');
+// sjeldne figurer: figures må vite hvilket utseende hver id har
+try { if (Array.isArray(levels.RARES)) figures.setRares?.(levels.RARES); } catch (e) { console.warn(e); }
+
+// innstillinger (ui.data.settings): fargeblind-symboler og rask avspilling
+const settings = () => { try { return ui.data?.settings || {}; } catch (e) { return {}; } };
+const fastOn = () => !!settings().fast;
+const PACE = () => (fastOn() ? 1 / 1.6 : 1);                 // ventetider mellom avspilling og replikker/resultat
+// utseendet til brettet: ui.look() ({hood, outfit, colorblind}); fargeblind fra innstillingene hvis ui ikke tar det med
+function lookNow() {
+  let l = {};
+  try { l = ui.look() || {}; } catch (e) {}
+  return l.colorblind == null ? { ...l, colorblind: !!settings().colorblind } : l;
+}
+// streak-bonus: spesial på brettet fra start (ikke på dagens bane / opplæring)
+function startSpecialFor(level) {
+  if (level.daily || (Array.isArray(level.tutorial) && level.tutorial.length)) return null;
+  const n = (() => { try { return ui.data?.winStreak | 0; } catch (e) { return 0; } })();
+  // store.startSpecialFor (kontrakten); reserve med samme regel: 3 → Lifter, 5 → Acrobat, 8+ → Conductor
+  try { if (typeof store.startSpecialFor === 'function') return store.startSpecialFor(n) || null; } catch (e) { return null; }
+  return n >= 8 ? 'conductor' : n >= 5 ? 'acrobat' : n >= 3 ? 'bearer' : null;
+}
+const rareById = id => { try { return (levels.RARES || []).find(r => r.id === id) || null; } catch (e) { return null; } };
 
 // Én aktiv runde om gangen. `session` byttes ut når en ny bane startes eller spill-skjermen forlates,
 // så sene tidtakere/avspillinger fra et gammelt spill aldri rører det nye.
@@ -174,8 +196,9 @@ function updateCoach(s) {
 
 function startLevel(level) {
   endSession();
-  const state = engine.newGame(level, { continueAfterWin: !!level.continueAfterWin });
-  const s = { level, state, board: null, fx: null, timers: new Set(), dead: false, running: false, near: null, pauseWhy: new Set(), paused: false };
+  const startSpecial = startSpecialFor(level);
+  const state = engine.newGame(level, { continueAfterWin: !!level.continueAfterWin, ...(startSpecial ? { startSpecial } : {}) });
+  const s = { level, state, startSpecial, friends: new Set(), board: null, fx: null, timers: new Set(), dead: false, running: false, near: null, pauseWhy: new Set(), paused: false };
   session = s;
   const g = ui.game(level, state);
   const { boardEl } = g;
@@ -186,8 +209,19 @@ function startLevel(level) {
   s.tutorial = tut && !cleared ? tut : null;
   s.board = createBoard(boardEl, {
     audio,
-    look: ui.look(),
-    onShift() { if (session === s) { ui.updateHud(s.state); ui.roundSummary?.(null); } },
+    look: lookNow(),
+    fast: fastOn(),
+    // sjelden figur reddet: navnet, og om den er ny i albumet (ui.isNewFriend hvis den finnes, ellers albumet i lagringen)
+    rareInfo(id) {
+      const r = rareById(id);
+      let isNew = false;
+      if (!s.friends.has(id)) {
+        try { isNew = typeof ui.isNewFriend === 'function' ? !!ui.isNewFriend(id) : !(ui.data?.album && ui.data.album[id]); } catch (e) { isNew = false; }
+        s.friends.add(id);
+      }
+      return { name: r?.name || null, title: r?.title || null, isNew };
+    },
+    onShift(sh) { if (session === s) { ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); } },
     onChange() { if (session === s) { ui.updateHud(s.state); updateCoach(s); armAutoHint(s); } },
     // låst linje: første gang per bane forklares kassene / vaktene; tom for skyv: si hva man gjør nå
     onRefuse(r) {
@@ -239,15 +273,26 @@ function startLevel(level) {
   });
   s.fx = createFx(s.board.el);
   s.board.attach({ fx: s.fx, audio });
-  s.board.setLook(ui.look());
+  s.board.setLook(lookNow());
   s.board.setState(state);
   ui.updateHud(state, { instant: true });
   updateCoach(s);
+  // streak-bonus: kort beskjed og et glimt på spesialen som står klar
+  if (state.startSpecial && !s.tutorial) {
+    const nm = { bearer: 'Lifter', acrobat: 'Acrobat', conductor: 'Conductor' }[state.startSpecial.kind] || 'special';
+    later(s, () => {
+      infoHint(s, `Win streak bonus: you start with a ${nm}!`, 3200);
+      try { const p = s.board.cellCenter(state.startSpecial.r, state.startSpecial.c); s.fx.sparkle?.(p.x, p.y, ['#fff6c2', '#f4a72c'], 18, { power: .7 }); audio.star?.(1); } catch (e) {}
+    }, 500);
+  }
   // hint: 3 per forsøk (level.hints kan overstyre); ui tegner knappen og kaller onHint
   s.hintsLeft = Math.max(0, (level.hints ?? 3) | 0);
   try { ui.hintButton?.(s.tutorial ? { hidden: true } : { left: s.hintsLeft, onHint: () => onHint() }); } catch (e) { console.warn(e); }
   // rundeoppsummeringen forsvinner når spilleren tar i brettet
-  s.board.el.addEventListener('pointerdown', () => { if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} } });
+  s.board.el.addEventListener('pointerdown', () => {
+    if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} }
+    if (s.hintKind === 'hint') hint(s, null);              // hint-teksten forsvinner sammen med hånda
+  });
   armAutoHint(s);
 }
 
@@ -264,9 +309,23 @@ function onHint(auto = false) {
     if (!auto) ui.toast?.('No good slide right now – try a reshuffle', 2600);
     return false;
   }
+  // grunnen (engine.hint gir reason) i banneret over brettet mens hånda viser; neste skyv (followUp) vises etterpå
+  s.hinted = { shift: { axis: h.axis, idx: h.idx, steps: h.steps }, followUp: h.followUp && h.followUp.axis ? h.followUp : null };
+  if (h.reason && performance.now() > (s.hintBusyUntil || 0)) hint(s, String(h.reason), 0, { kind: 'hint' });
   audio.ui?.();
   if (!auto) { s.hintsLeft--; try { ui.setHints?.(s.hintsLeft); } catch (e) {} }
   return true;
+}
+// spilleren gjorde det viste skyvet: vis oppfølgeren (gratis) – ellers er hintet ferdig
+function hintFollow(s, sh) {
+  const hd = s.hinted; s.hinted = null;
+  if (s.hintKind === 'hint') hint(s, null);
+  if (!hd || !sh || !hd.followUp || !sameShift(sh, hd.shift, s.state.N)) return;
+  const fu = hd.followUp;
+  later(s, () => {
+    if (s.dead || session !== s || s.running || s.state.over || s.board.busy || s.board.dragging || s.state.movesLeft <= 0) return;
+    if (s.board.showHint?.(fu)) { s.hinted = { shift: { axis: fu.axis, idx: fu.idx, steps: fu.steps }, followUp: fu.followUp && fu.followUp.axis ? fu.followUp : null }; hint(s, 'Now this one!', 0, { kind: 'hint' }); }
+  }, 260);
 }
 // av seg selv: ~12 s uten ett eneste skyv i runden, kapittel 1–3, ikke på opplæringsbaner
 const AUTO_HINT_MS = 12000;
@@ -317,7 +376,9 @@ async function runRound() {
   const before = engine.cloneState(state);
   board.coach?.(null); s.coached = false; s.coachKey = null;
   if (s.coachHint) { s.coachHint = false; hint(s, null); }
-  board.hideHint?.();
+  board.hideHint?.(); s.hinted = null;
+  if (s.hintKind === 'hint') hint(s, null);
+  board.setFast?.(fastOn());
   if (s.autoT) { s.autoT.cancel(); s.autoT = null; }
   if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} }
   s.lastBank = null;
@@ -340,7 +401,7 @@ async function runRound() {
   // Høyst ~4 s: tar den lenger tid (treg maskin), hoppes resten over.
   let finale = null;
   if (state.won && engine.finaleCount(state) > 0) {
-    await swait(s, 350);
+    await swait(s, 350 * PACE());
     if (s.dead) return;
     trackStart(s, engine.cloneState(state));
     finale = engine.finale(state);
@@ -363,7 +424,7 @@ async function runRound() {
     later(s, () => {
       const p = board.cellCenter(l.r, l.c);
       fx.bubble(p.x, p.y - cell * 0.44, l.text, 1700, { below: p.y });     // øverste rad: under hodet
-    }, 80 + l.delay);
+    }, (80 + l.delay) * PACE());
   }
 
   ui.updateHud(state, { busy: false });
@@ -381,7 +442,7 @@ async function runRound() {
 
   // tapt: et ærlig tilbud om å fortsette, bare hvis man har tjent et «+1 skyv»
   if (state.over && !state.won && !s.level.daily && !s.continued && ui.boosterCount('plus') > 0) {
-    await swait(s, 700 + lines.length * 420);
+    await swait(s, (700 + lines.length * 420) * PACE());
     if (s.dead || session !== s) return;
     const yes = await ui.offerContinue(state);
     if (s.dead || session !== s) return;
@@ -401,7 +462,7 @@ async function runRound() {
       const won = !!state.won;
       const showNear = !won || starsOf(state) < 3 || s.level.daily;
       ui.result({ level: s.level, state, nearMiss: showNear ? s.near : null });
-    }, finale ? 700 : 300 + lines.length * 420 + 1500);
+    }, (finale ? 700 : 300 + lines.length * 420 + 1500) * PACE());
   } else {
     board.setInputEnabled(true);
     s.running = false;
@@ -431,6 +492,7 @@ function undoMove() {
 // ---- hjelpemidler
 async function playExtra(s, events) {
   s.running = true;
+  s.board.setFast?.(fastOn());
   s.board.setInputEnabled(false);
   ui.setBusy(true, s.state);
   s.before = { round: s.state.round, movesLeft: s.state.movesLeft };
@@ -491,7 +553,9 @@ const ui = createUI(root, {
   onLeaveGame: endSession,
   onHint: () => onHint(false),
   onPause(on) { if (session) setPaused(session, 'menu', !!on); },
-  onLook(look) { session?.board?.setLook(look); },
+  onLook(look) { session?.board?.setLook(look && look.colorblind == null ? { ...look, colorblind: !!settings().colorblind } : look); },
+  // innstillinger endret (ui kaller den hvis den finnes): nytt utseende og avspillingsfart med en gang
+  onSettings() { const b = session?.board; if (b) { b.setLook(lookNow()); b.setFast?.(fastOn()); } },
   onMute(m) { audio.setMuted?.(m); },
 });
 
