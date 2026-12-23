@@ -741,7 +741,7 @@ function drawFront0(ci,o={},seed=0,look={},kind){
   const hy=29+by,fy=31.5+by;
   const shoe=(q,s)=>R3?at3('rig.shoe'+(D.gold?'g':'')+'.0',q[0]+s*1.5-50,q[1]-95,CH.ft,CH.ft,50,98)+(D.r==='skates'?skate(q,s,false):''):`<ellipse cx="${f1(q[0]+s*1.5)}" cy="${f1(q[1])}" rx="6.8" ry="4.2" fill="${D.gold?SHOE_GOLD.fill:'#f4f0e8'}"${D.gold?` stroke="${SHOE_GOLD.dk}" stroke-width=".9"`:''}/><path d="M${f1(q[0]+s*1.5-6.6)},${f1(q[1]+1.6)}h13.2" stroke="${D.gold?'#fffaf0':'#2a1d2e'}" stroke-width="2" stroke-linecap="round"/>${sm?'':`<ellipse cx="${f1(q[0]+s*1.5-s*2.2)}" cy="${f1(q[1]-1.6)}" rx="2.2" ry="1" fill="#fff" opacity=".9"/>`}`+(D.r==='skates'?skate(q,s,false):'');
   // foten naboen i raden holder i peker utover; det frie beinet i et loddrett grep sparkes ut til siden
-  const out=(q,s)=>o.kick&&Math.abs(q[0]-50)>13&&q[1]<90?1:Math.abs(q[0]-50)>25&&q[1]>95?clamp01(Math.abs(q[0]-50-s*7)/20):0;
+  const out=(q,s)=>q[1]<90&&(o.kick||o.grip)&&Math.abs(q[0]-50)>13?Math.abs(q[0]-50)>30?2:1:0;
   const legK=(J,F,s)=>{const k=out(F,s);return k<.05?leg3(ci,J,F):tube3(`M${P([J[0]+s*3*k,J[1]])}L${P([F[0]-s*2*k,F[1]-6])}`,CH.lw-(CH===CH0?0:1),ramp(colOf(ci),1,.2),1)};
   const kick=(q,s)=>{const k=out(q,s);return k<.05?shoe(q,s):`<g transform="rotate(${f1(-s*14*k)} ${P(q)})">${shoe(q,s)}</g>`};
   const aw=o.armW||(kind==='bearer'?2.6:0);
@@ -1645,11 +1645,14 @@ export function poses(g,t,A,extra,opts){
     if(n.D)a.D=S[r+1][c]+'F';
     AL[r][c]={n,a};
   }
+  // paraply midt i et kryss: én hånd for lite. Naboen som ikke får noe å holde i, strekker seg ikke etter det
+  for(let r=0;r<R;r++)for(let c=0;c<C;c++){const a=AL[r][c]&&AL[r][c].a;if(!a||!a.D)continue;
+    if(a.L===a.D){delete a.L;const b=AL[r][c-1];if(b)delete b.a.R}else if(a.R===a.D){delete a.R;const b=AL[r][c+1];if(b)delete b.a.L}}
   return AL.map((row,r)=>row.map((x,c)=>{
     if(!x)return null;const {n,a}=x,o={},v=g[r][c],h=hash(r,c),tile=tl(r,c),seed=tile&&tile.id!=null?hash(tile.id,7):h;
     const dL=at(r,c-1)!=null&&at(r,c-1)!==v,dR=at(r,c+1)!=null&&at(r,c+1)!==v;
-    if(a.L){const low=a.L[1]==='F'||AL[r][c-1].a.R[1]==='F';o[a.L]=a.L[1]==='F'?[15,100]:low?[-28,86]:[BL+3,52];if(low&&a.L[1]==='H')o.over=1}
-    if(a.R){const low=a.R[1]==='F'||AL[r][c+1].a.L[1]==='F';o[a.R]=a.R[1]==='F'?[85,100]:low?[128,86]:[BR-3,52];if(low&&a.R[1]==='H')o.over=1}   // over: holderen tegnes over naboens fot
+    if(a.L){const low=a.L[1]==='F'||AL[r][c-1].a.R[1]==='F';o[a.L]=a.L[1]==='F'?[BL+9,80]:low?[BL+3,77]:[BL+3,52];if(low&&a.L[1]==='H')o.over=1}
+    if(a.R){const low=a.R[1]==='F'||AL[r][c+1].a.L[1]==='F';o[a.R]=a.R[1]==='F'?[BR-9,80]:low?[BR-3,77]:[BR-3,52];if(low&&a.R[1]==='H')o.over=1}   // over: holderen tegnes over naboens fot
     // som i den gamle versjonen: rett arm opp, hånda på foten til den over; han står på den foten og sparker det andre beinet ut til siden
     if(a.U){const q=a.U==='RH';o.grip=q?'R':'L';o[a.U]=[q?HOLD[0]:100-HOLD[0],GRIPY];o.hx=q?HX:100-HX}
     if(a.D){const q=S[r+1][c]==='R',st=q?'LF':'RF',fr=q?'RF':'LF',one=o[st]||o[fr],hold=[q?HOLD[0]:100-HOLD[0],HOLD[1]];
