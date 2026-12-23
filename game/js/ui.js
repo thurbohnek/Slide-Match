@@ -113,10 +113,41 @@ export const SPEECH = [
   { good: ['Dreamy …', 'Like a dream …', 'Ooh …', 'Beautiful …'], big: ['Pure magic …', 'Am I awake?', 'Stars …'], none: ['Daydreaming …', 'Zzz … huh?'], win: ['What a dream …', 'Magical …'] },
   { good: ['Easy match.', 'Simple.', 'Got it.', 'Of course.'], big: ['Pro level.', 'Super easy!', 'Thumbs up!'], none: ['Next one’s mine.', 'Just wait.'], win: ['Easy win.', 'As expected.'] },
 ];
+// tap / siste runde uten seier: bekymret eller håpefull – aldri jubel
+const LOSE_LINES = [
+  ['Ugh. Again?', 'Not today …', 'Grr.'], ['Oh no …', 'Aww, next time!', 'We’ll get them!'], ['That’s okay.', 'Deep breath.', 'We tried.'],
+  ['Wait, it’s over?', 'Did we lose?', 'Huh?'], ['Was it a dream?', 'Sigh …', 'Not this time …'], ['Lucky them.', 'Next time, easy.', 'Hmph.'],
+];
+SPEECH.forEach((s, i) => { s.lose = LOSE_LINES[i]; });
+// hendelser i runden: hvem det gjelder sier noe som passer (sjeldent nok til å holde seg friskt)
+export const EVENT_LINES = {
+  wake: ['Five more minutes …', 'I’m up! I’m up!', 'Was I snoring?', 'Is it breakfast?', 'Who turned the lights on?'],
+  stubborn: ['FINE.', 'Okay, okay!', 'I was going anyway.', 'You win this time.', 'Hmph. Fine.'],
+  umbrella: ['My umbrella!', 'Hey, it’s not even raining!', 'Whoosh!'],
+  crate: ['Free at last!', 'It was dusty in there!', 'Thanks for the lift!', 'Ta-da!'],
+  guard: ['Shift’s over!', 'Lunch break!', 'Fine, I’m off.', 'Nobody saw that.'],
+  snowman: ['Tell my carrot I loved it …', 'I’m melting!', 'Spring already?', 'Drip … drip …'],
+  snowhit: ['Brr! Watch it!', 'Hey, that tickles!', 'My scarf!'],
+  home: ['Bye, Mum!', 'Home sweet home!', 'Bon voyage!', 'Send a postcard!'],
+  rare: ['Was that who I think it was?', 'A celebrity!', 'Autograph, please!'],
+  combo: ['Did you see THAT?', 'Best friends forever!', 'Teamwork!', 'Kaboom!'],
+  wrap: ['Wheee!', 'Round and round!', 'I’m dizzy …', 'Again! Again!'],
+  door: ['Not again!', 'Who left the door open?', 'Out I go!', 'Back in a minute!'],
+  undo: ['Make up your mind!', 'Back again?', 'Déjà vu …'],
+};
+const usedLines = new Set();
+// en replikk som ikke er brukt i økta ennå (når alle er brukt, begynner vi på nytt)
+function freshPick(arr, seed) {
+  if (!arr?.length) return '';
+  for (let k = 0; k < arr.length; k++) { const l = arr[(seed + k) % arr.length]; if (!usedLines.has(l)) { usedLines.add(l); return l; } }
+  for (const l of arr) usedLines.delete(l);
+  const l = arr[seed % arr.length]; usedLines.add(l); return l;
+}
+export function quip(kind, seed = 0) { return freshPick(EVENT_LINES[kind], hash(seed | 0, 77)); }
 export function pickLine(color, mood = 'good', seed = 0) {
   const set = SPEECH[color] || SPEECH[0];
   const arr = set[mood] || set.good;
-  return arr[hash(seed, color * 7 + 3) % arr.length];
+  return freshPick(arr, hash(seed, color * 7 + 3));
 }
 
 // Etter en runde: 1–2 figurer på brettet sier noe i sin farges stil.
@@ -136,10 +167,36 @@ export function roundSpeech(state, res, opts = {}) {
   }
   let mood = !groups ? 'none' : (res?.perfect || casc >= 3 || chain >= 2 || specials) ? 'big' : 'good';
   if (state.won && state.over) mood = 'win';
+  else if (state.over && !state.won) mood = 'lose';                 // tapt / siste runde: ingen jubel
   const seed = hash(state.round | 0, (state.score | 0) + 11);
+  // hendelseslinje: den det gjaldt (finnes den fortsatt på brettet) sier noe som passer
+  let evLine = null;
+  if (mood !== 'lose' && mood !== 'win') {
+    const findId = id => { for (let r = 0; r < state.grid.length; r++) for (let c = 0; c < (state.grid[r]?.length | 0); c++) if (state.grid[r][c]?.id === id) return [r, c, state.grid[r][c]]; return null; };
+    const pri = ['rare', 'combo', 'snowman', 'home', 'guard', 'stubborn', 'wake', 'crate', 'umbrella'];
+    let best = null;
+    for (const e of ev) {
+      let k = e.type;
+      if (k === 'snowman') k = (e.left || []).some(x => (x | 0) <= 0) ? 'snowman' : 'snowhit';
+      if (!EVENT_LINES[k] || !pri.includes(e.type)) continue;
+      if (!best || pri.indexOf(e.type) < pri.indexOf(best.e.type)) best = { e, k };
+    }
+    // ikke hver runde: omtrent annenhver gang det skjer noe
+    if (best && hash(seed, 5) % 100 < (opts.eventChance ?? 60)) {
+      const ids = best.e.tileIds || (best.e.tileId != null ? [best.e.tileId] : []);
+      const at = ids.map(findId).find(Boolean);
+      evLine = { at, text: freshPick(EVENT_LINES[best.k], hash(seed, 99)) };
+    }
+  }
   let colors = [...byColor.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   if (!colors.length) colors = Array.from({ length: state.C || 5 }, (_, i) => i).sort((a, b) => hash(seed, a) - hash(seed, b));
   const N = state.N || state.grid.length, out = [], used = new Set();
+  if (evLine?.at && evLine.at[0] > 0 && !evLine.at[2].crate) {
+    const [r, c, t] = evLine.at;
+    used.add([r, c]);
+    out.push({ r, c, tileId: t.id, color: t.color, text: evLine.text, delay: 0, event: true });
+    evLine = null;
+  }
   for (const color of colors) {
     if (out.length >= max) break;
     const cand = [];
@@ -154,7 +211,8 @@ export function roundSpeech(state, res, opts = {}) {
     cand.sort((a, b) => (a[0] === 0) - (b[0] === 0) || hash(seed, a[2].id) - hash(seed, b[2].id));
     const [r, c, t] = cand[0];
     used.add([r, c]);
-    out.push({ r, c, tileId: t.id, color, text: pickLine(color, mood, seed + out.length * 31), delay: out.length * 420 });
+    out.push({ r, c, tileId: t.id, color, text: evLine ? evLine.text : pickLine(color, mood, seed + out.length * 31), delay: out.length * 420, event: !!evLine || undefined });
+    evLine = null;
   }
   return out;
 }
@@ -186,8 +244,10 @@ function goalIcon(g, F) {
     case 'score': return s(`<path d="M12 2.6l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.4l-5.6 3.2 1.3-6.2L3 9.1l6.3-.7z" fill="#f4a72c" stroke="#b86d00" stroke-width="1.2" stroke-linejoin="round"/>`);
     case 'rescue': {
       const c = g.color ?? 0;
-      return F ? `<svg class="gi gi-fig" viewBox="24 -4 52 54" aria-hidden="true">${F.fig(c, { face: 'happy', shadow: false }, 3, {})}</svg>`
-        : s(`<circle cx="12" cy="12" r="9" fill="${COLOR_HEX[c]}"/>`);
+      // fargeblind-symbolet (vises bare når .app har .cb) – hodet alene sier ikke hvilken farge målet gjelder
+      const cb = g.color != null ? `<i class="gi-cb" aria-hidden="true">${(F?.GLYPH || ['●', '▲', '■', '◆', '★', '✚'])[c] || ''}</i>` : '';
+      return `<span class="gi-box">${F ? `<svg class="gi gi-fig" viewBox="24 -4 52 54" aria-hidden="true">${F.fig(c, { face: 'happy', shadow: false }, 3, {})}</svg>`
+        : s(`<circle cx="12" cy="12" r="9" fill="${COLOR_HEX[c]}"/>`)}${cb}</span>`;
     }
     case 'chain': return s(`<rect x="2.5" y="8" width="11" height="8" rx="4" fill="none" stroke="#3fa7f5" stroke-width="2.6"/><rect x="10.5" y="8" width="11" height="8" rx="4" fill="none" stroke="#f4a72c" stroke-width="2.6"/>`);
     case 'square': return s(`<rect x="3" y="3" width="8" height="8" rx="2" fill="#1fc98e"/><rect x="13" y="3" width="8" height="8" rx="2" fill="#1fc98e"/><rect x="3" y="13" width="8" height="8" rx="2" fill="#1fc98e"/><rect x="13" y="13" width="8" height="8" rx="2" fill="#1fc98e"/>`);
@@ -298,6 +358,7 @@ export function createUI(rootEl, deps = {}) {
   };
   const masteryFor = level => {
     if (!level || level.daily || level.tour || typeof LV.masteryFor !== 'function') return [];
+    if ((level.id | 0) <= 3) return [];                                  // opplæringen: ingen medaljer ennå
     try { const m = LV.masteryFor(level); return Array.isArray(m) ? m.filter(x => x && x.id).slice(0, 3) : []; } catch (e) { return []; }
   };
   const masteryHave = id => (Array.isArray(data.levels?.[id]?.mastery) ? data.levels[id].mastery : []);
@@ -338,6 +399,9 @@ export function createUI(rootEl, deps = {}) {
   rootEl.addEventListener('keydown', unlock);
 
   rootEl.classList.add('app');
+  const paintCb = () => rootEl.classList.toggle('cb', !!settings().colorblind);
+  paintCb();
+  queueMicrotask(() => applyMusic());
   const stage = document.createElement('div'); stage.className = 'stage';
   const toastEl = document.createElement('div'); toastEl.className = 'toast'; toastEl.setAttribute('role', 'status'); toastEl.setAttribute('aria-live', 'polite');
   // skjermleser: en høflig aria-live-region (ui.announce) – egen, så toasts og hint ikke krangler om den
@@ -367,7 +431,8 @@ export function createUI(rootEl, deps = {}) {
 
   // ── skjermbytte med myk overgang ──
   let cur = null;
-  const ORDER = { home: 0, daily: 1, town: 1, wardrobe: 1, map: 1, album: 2, intro: 2, game: 3, result: 4 };
+  const ORDER = { home: 0, daily: 1, town: 1, wardrobe: 1, map: 1, tour: 1, album: 2, intro: 2, game: 3, result: 4 };
+  const SCREEN_MOOD = { home: 'home', map: 'home', wardrobe: 'home', album: 'home', tour: 'home', daily: 'home', intro: 'home', town: 'town' };
   function mount(name, html, opts = {}) {
     const prev = cur;
     if (prev && prev.name === 'game' && name !== 'game') { try { deps.onLeaveGame?.(); } catch (e) { console.error(e); } }
@@ -387,6 +452,8 @@ export function createUI(rootEl, deps = {}) {
       el.classList.add('is-entering');
     }
     stage.appendChild(el);
+    // bakgrunnsmusikk (audio.music fra B): rolig «home» på menyene, «town» i byen; spill/resultat styres av main
+    { const mood = SCREEN_MOOD[name]; if (mood) { try { A.music?.set?.(mood); } catch (e) {} } }
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); }
     if (prev) { void el.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('is-entering'))); }
     cur = scope;
@@ -408,7 +475,7 @@ export function createUI(rootEl, deps = {}) {
     for (const b of $$(scope, '[data-back]')) b.addEventListener('click', () => go(b.dataset.back || fallback, { back: true }));
   }
   function go(name, opts) {
-    const m = { home, map, town, wardrobe, album, daily }[name] || home;
+    const m = { home, map, town, wardrobe, album, daily, tour: tourJourney }[name] || home;
     m(opts);
   }
 
@@ -508,11 +575,18 @@ export function createUI(rootEl, deps = {}) {
   function toast(text, ms = 2200) {
     // hammer-modus vises som et banner over brettet (ui.hint) – den gamle toasten fra main er overflødig
     if (gameScope?.data?.hintKind === 'hammer' && /bonk|tap the figure/i.test(String(text))) return;
+    // i spillet uten ark: samme sted som hint-banneret (ett sted for beskjeder) – med mindre et hint/opplæring står der
+    if (gameScope && cur === gameScope && !openSheets.length && (gameScope.data.hintKind === 'toast' || (!gameScope.data.hintKind && !gameScope.data.hintText))) {
+      hint(String(text), { ms: Math.min(ms, 2600), kind: 'toast' }); return;
+    }
+    // med et ark åpent: øverst, så den aldri dekker knappene i arket
+    const top = openSheets.length > 0;
+    toastEl.classList.toggle('top', top);
     // i spillet: over knapperaden, så den ikke dekker Ferdig/Angre
-    const dock = gameScope && gameScope.el.querySelector('.dock');
-    let rsum = gameScope?.data?.sumOn ? gameScope.el.querySelector('.round-sum') : null;
+    const dock = !top && gameScope && gameScope.el.querySelector('.dock');
+    let rsum = !top && gameScope?.data?.sumOn ? gameScope.el.querySelector('.round-sum') : null;
     if (rsum && !['dock', 'below'].includes(rsum.dataset.at)) rsum = null;
-    toastEl.style.bottom = rsum ? Math.max(18, innerHeight - rsum.getBoundingClientRect().top + 8) + 'px'
+    toastEl.style.bottom = top ? '' : rsum ? Math.max(18, innerHeight - rsum.getBoundingClientRect().top + 8) + 'px'
       : dock ? Math.max(18, innerHeight - dock.getBoundingClientRect().top + 10) + 'px' : '';
     toastEl.textContent = text; toastEl.classList.add('on');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), ms);
@@ -525,7 +599,15 @@ export function createUI(rootEl, deps = {}) {
     for (const btn of rootEl.querySelectorAll('[data-sound]')) paintSound(btn);
   }
   function paintSound(btn) {
-    btn.innerHTML = (data.muted ? ICON.soundOff : ICON.soundOn) + (btn.dataset.sound === 'label' ? `<span>${data.muted ? 'Sound: off' : 'Sound: on'}</span>` : '');
+    if (btn.dataset.sound === 'label') {
+      // en bryter som de andre innstillingene (ikke en løs knapp)
+      btn.classList.add('toggle'); btn.setAttribute('role', 'switch'); btn.type = 'button';
+      btn.innerHTML = `<span class="tg-txt"><b>Sound</b><small>Music and sound effects</small></span><i class="tg" aria-hidden="true"></i>`;
+      btn.setAttribute('aria-checked', String(!data.muted));
+      btn.removeAttribute('aria-pressed'); btn.removeAttribute('aria-label');
+      return;
+    }
+    btn.innerHTML = data.muted ? ICON.soundOff : ICON.soundOn;
     btn.setAttribute('aria-label', data.muted ? 'Turn sound on' : 'Turn sound off');
     btn.setAttribute('aria-pressed', String(!data.muted));
   }
@@ -535,18 +617,24 @@ export function createUI(rootEl, deps = {}) {
 
   // ── innstillinger (pass 3): fargeblind-symboler og rask avspilling, lagres i data.settings ──
   const SETTINGS = [
+    { k: 'music', name: 'Music', sub: 'Gentle tunes in the background', def: true },
     { k: 'colorblind', name: 'Colour-blind symbols', sub: 'A clear symbol for every colour' },
     { k: 'fast', name: 'Fast playback', sub: 'Rounds play out quicker' },
   ];
   const settingsToggles = (cls = '') => SETTINGS.map(o => `<button class="btn toggle ${cls}" type="button" role="switch" aria-checked="false" data-set="${o.k}">
       <span class="tg-txt"><b>${o.name}</b><small>${o.sub}</small></span><i class="tg" aria-hidden="true"></i></button>`).join('');
-  const paintSetting = b => b.setAttribute('aria-checked', String(!!settings()[b.dataset.set]));
+  const setOn = k => { const v = settings()[k]; return v == null ? !!SETTINGS.find(o => o.k === k)?.def : !!v; };
+  const paintSetting = b => b.setAttribute('aria-checked', String(setOn(b.dataset.set)));
+  // musikk av/på (B: audio.music.enable); standard på, men starter først etter første trykk (audio sørger for det)
+  const applyMusic = () => { try { A.music?.enable?.(setOn('music')); } catch (e) {} };
   function wireSettings(scope) {
     for (const b of $$(scope, '[data-set]')) {
       paintSetting(b);
       b.addEventListener('click', () => {
-        const st = settings(); st[b.dataset.set] = !st[b.dataset.set]; persist();
+        const st = settings(); st[b.dataset.set] = !setOn(b.dataset.set); persist();
+        if (b.dataset.set === 'music') applyMusic();
         for (const x of rootEl.querySelectorAll('[data-set]')) paintSetting(x);
+        paintCb();
         try { deps.onLook?.(look()); } catch (e) { console.error(e); }
         try { deps.onSettings?.({ ...st }); } catch (e) { console.error(e); }
       });
@@ -671,7 +759,9 @@ export function createUI(rootEl, deps = {}) {
       else { tSub = 'New plans after this chapter'; tProg = 0; }
     }
     const streak = winStreak(), tourOn = tourUnlocked(), tourN = tourNext();
-    const tourL = tourOn ? tourLevelAt(tourN) : null;
+    // Turnéen tar over reisekortet først når alle banene er klart (ellers ville Snow Day-kapittelet bli borte)
+    const tourL = tourOn && allDone ? tourLevelAt(tourN) : null;
+    const tourSide = tourOn && !allDone ? tourLevelAt(tourN) : null;
     const nRares = RARES().length, nKnown = albumKnown().length;
     const HOODS = F.HOODS || [];
     const hNext = HOODS.find(h => h.unlockStars > st), hPrev = [...HOODS].reverse().find(h => h.unlockStars <= st);
@@ -689,8 +779,9 @@ export function createUI(rootEl, deps = {}) {
           <div class="chips ${streak ? 'has-streak' : ''}">
             <span class="chip" title="Stars">${starSvg(true, 'chip-ico')}<b>${st}</b><span class="sr">stars</span></span>
             <span class="chip" title="Rescued figures"><svg class="chip-ico chip-fig" viewBox="24 -4 52 54" aria-hidden="true">${F.fig(0, { face: 'happy', shadow: false }, 3, look())}</svg><b>${fmt(total)}</b><span class="sr">rescued</span></span>
-            ${streak ? `<span class="chip chip-streak" title="Win streak: ${streak} in a row">${ICON.flame}<b>${streak}</b><span class="sr">wins in a row</span></span>` : ''}
+            ${streak ? `<span class="chip chip-streak" title="Win streak: ${streak} in a row">${ICON.flame}<b>${streak}</b><span class="sr">${streak === 1 ? 'win' : 'wins'} in a row</span></span>` : ''}
             <span class="chip chip-boost" title="Boosters">${BKINDS.map(k => `<span class="bp" aria-label="${esc(BOOST[k].name)}: ${bcount(k)}">${ICON[k]}<b>${bcount(k)}</b></span>`).join('')}</span>
+            <span class="chip chip-boost-sum" title="Boosters: ${esc(BKINDS.map(k => `${BOOST[k].name} ${bcount(k)}`).join(', '))}">${ICON.chest}<b>${BKINDS.reduce((a, k) => a + bcount(k), 0)}</b><span class="sr">boosters</span></span>
           </div>
           <button class="icon-btn gear-btn" data-act="settings" aria-label="Settings" aria-haspopup="dialog">${GEAR}</button>
         </header>
@@ -708,9 +799,9 @@ export function createUI(rootEl, deps = {}) {
         ${tourL ? `<div class="jr-head">
           <span class="jr-badge jr-tour">${FLAG_SVG}</span>
           <div class="jr-title"><small>The Tour · endless</small><b>${tourBest() ? `Best: stop ${tourBest()}` : 'A new stop every time'}</b></div>
-          <span class="jr-stars">${starSvg(true, 'tiny')}${Object.values(data.tour?.stops || {}).reduce((a, v) => a + (v?.stars | 0), 0)}</span>
+          <button class="btn small jr-journey" data-act="journey" aria-label="The Tour journey and souvenirs">${souvSvg('kite')}<span>Journey</span></button>
         </div>
-        <ol class="jr-dots tour-dots" style="--ch:#ef476f;--p:0" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => { const n = tourN + i; return `<li class="jd ${i ? '' : 'cur'} ${n % 5 === 0 ? 'fest' : ''}" title="Stop ${n}">${n % 5 === 0 ? ICON.chest : n}</li>`; }).join('')}</ol>
+        ${regionAt(tourN) ? regionStrip(tourN, { cls: 'home-strip' }) : `<ol class="jr-dots tour-dots" style="--ch:#ef476f;--p:0" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => { const n = tourN + i; return `<li class="jd ${i ? '' : 'cur'} ${n % 5 === 0 ? 'fest' : ''}" title="Stop ${n}">${n % 5 === 0 ? ICON.chest : n}</li>`; }).join('')}</ol>`}
         <button class="btn go big play-btn" data-act="tour">
           <span class="play-ico">${ICON.play}</span>
           <span class="play-txt"><b>${tourBest() ? 'Next stop' : 'Start the Tour'}</b><small>Stop ${tourN}${tourL.festival ? ' · Festival stop' : tourL.name ? ` · ${esc(tourL.name)}` : ''}</small></span>
@@ -736,7 +827,8 @@ export function createUI(rootEl, deps = {}) {
         <button class="btn tile-btn" data-act="wardrobe"><span class="tile-ico ti-hood"><svg viewBox="26 -3 48 48" aria-hidden="true">${hoodFig}</svg></span><span class="tile-name">Wardrobe</span>
           <span class="tile-sub">${hNext ? `${esc(hNext.name)} at ${starSvg(true, 'tiny')}${hNext.unlockStars}` : 'All hoods!'}</span>${bar(hProg)}</button>
       </nav>
-      ${nRares ? `<div class="row-btns">
+      ${nRares || tourSide ? `<div class="row-btns">
+        ${tourSide ? `<button class="btn row-btn" data-act="journey"><span class="row-ico ri-tour">${FLAG_SVG}</span><span class="row-txt"><b>The Tour</b><small>${regionAt(tourN) ? `${esc(regionAt(tourN).name)} · ` : ''}${tourBest() ? `next: stop ${tourN}` : 'Endless bonus stops'}</small></span><span class="row-chev" aria-hidden="true">›</span></button>` : ''}
         ${nRares ? `<button class="btn row-btn" data-act="album"><span class="row-ico ri-album">${ALBUM_SVG}</span><span class="row-txt"><b>Album</b><small>${nKnown ? `${nKnown} of ${nRares} friends met` : 'Meet the rare folk'}</small></span><span class="row-chev" aria-hidden="true">›</span></button>` : ''}
               </div>` : ''}
       <div class="sheet home-sheet" hidden>
@@ -759,13 +851,16 @@ export function createUI(rootEl, deps = {}) {
     sheet.addEventListener('click', e => { if (e.target === sheet) openSheet(false); });
     { // to trykk: først spør, så nullstill (confirm() virker ikke i sandkassen)
       const rb = $(scope, '[data-act=reset]');
-      let armed = 0;
+      let armed = 0, armedAt = 0;
       rb.addEventListener('click', () => {
-        if (!armed) { armed = setTimeout(() => { armed = 0; rb.textContent = 'Reset everything'; rb.classList.remove('armed'); }, 4000);
-          rb.textContent = 'Tap again to erase everything'; rb.classList.add('armed'); return; }
+        if (!armed) { armedAt = performance.now(); armed = setTimeout(() => { armed = 0; rb.textContent = 'Reset everything'; rb.classList.remove('armed'); }, 5000);
+          rb.textContent = 'Sure? Tap again to erase everything'; rb.classList.add('armed'); return; }
+        if (performance.now() - armedAt < 600) return;              // et dobbelttrykk er ikke en bekreftelse
         clearTimeout(armed); armed = 0;
         const muted = data.muted, sets = { ...settings() };
         data = S.defaults(); data.muted = muted; data.settings = sets; persist();
+        try { localStorage.removeItem((S.KEY || 'skyv-v2') + '-seen'); } catch (e) {}   // «Nytt: …»-forklaringene vises igjen
+        try { deps.onReset?.(); } catch (e) { console.error(e); }       // main tømmer sin minnekopi av «sett»-flaggene
         try { deps.onLook?.(look()); } catch (e) {}
         toast('Everything is reset – you start from level 1.', 2600);
         home();
@@ -775,6 +870,7 @@ export function createUI(rootEl, deps = {}) {
     for (const b of $$(scope, '[data-act=map]')) b.addEventListener('click', () => map());
     $(scope, '[data-act=continue]')?.addEventListener('click', () => { if (nextL) play(nextL); else map(); });
     $(scope, '[data-act=tour]')?.addEventListener('click', () => { const l = tourLevelAt(tourNext()); if (l) play(l); });
+    for (const b of $$(scope, '[data-act=journey]')) b.addEventListener('click', () => tourJourney());
     $(scope, '[data-act=album]')?.addEventListener('click', () => album());
     $(scope, '[data-act=town]').addEventListener('click', () => town());
     $(scope, '[data-act=wardrobe]').addEventListener('click', () => wardrobe());
@@ -925,7 +1021,7 @@ export function createUI(rootEl, deps = {}) {
         ${wint ? `<svg class="ch-snow" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SNOWFLAKES}</svg>` : ''}
         <header><span class="ch-num">${wint ? FLAKE_SVG : ch.id}<span class="sr">${ch.id}</span></span><div><h3>${esc(ch.name)}</h3><p>${esc(ch.intro || '')}</p></div>
           <span class="ch-stars">${starSvg(true, 'tiny')}${got}/${ls.length * 3}</span></header>
-        <ol class="levels">${ls.map(l => {
+        <ol class="levels n${ls.length}">${ls.map(l => {
           const rec = data.levels[l.id], s = rec?.stars | 0, un = S.isLevelUnlocked(data, LEVELS, l.id);
           return `<li><button class="lvl ${un ? '' : 'locked'} ${l.id === nextId && un && !s ? 'current' : ''} ${s ? 'done' : ''} ${l.hard ? 'hard' : ''}" data-id="${l.id}" ${un ? '' : 'disabled'}
             aria-label="Level ${l.id}: ${esc(l.name)}${l.hard ? ' (challenge level)' : ''}${un ? `, ${s} of 3 stars` : ', locked'}">
@@ -939,15 +1035,18 @@ export function createUI(rootEl, deps = {}) {
       <div class="chapters">${body}</div>
       ${tourUnlocked() ? (() => { const n = tourNext(), tl = tourLevelAt(n); return tl ? `<section class="card tour-entry">
         <span class="jr-badge jr-tour">${FLAG_SVG}</span>
-        <div class="te-txt"><small>All levels cleared</small><b>The Tour</b><span>Endless new stops, a festival every 5th stop.${tourBest() ? ` Best: stop ${tourBest()}.` : ''}</span></div>
-        <button class="btn go" data-act="tour">${ICON.play}<span>Stop ${n}</span></button></section>` : ''; })() : ''}`, opts);
+        <div class="te-txt"><small>${LEVELS.every(l => (data.levels[l.id]?.stars | 0) > 0) ? 'All levels cleared' : 'Bonus stops'}</small><b>The Tour</b><span>Endless new stops, a festival every 5th stop.${tourBest() ? ` Best: stop ${tourBest()}.` : ''}</span></div>
+        <button class="btn go" data-act="tour">${ICON.play}<span>Stop ${n}</span></button>
+        ${regionAt(n) ? `<div class="te-strip">${regionStrip(n)}</div><button class="btn small te-journey" data-act="journey">${FLAG_SVG}<span>Journey &amp; souvenirs</span></button>` : ''}</section>` : ''; })() : ''}`, opts);
     wireBack(scope, 'home');
     $(scope, '[data-act=tour]')?.addEventListener('click', () => { const l = tourLevelAt(tourNext()); if (l) play(l); });
+    $(scope, '[data-act=journey]')?.addEventListener('click', () => tourJourney({ from: 'map' }));
     for (const b of $$(scope, '.lvl')) b.addEventListener('click', () => {
       const l = LEVELS.find(x => String(x.id) === b.dataset.id); if (l) intro(l);
     });
     const curBtn = $(scope, '.lvl.current');
-    if (curBtn) later(scope, () => { try { curBtn.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {} }, 380);
+    // gjeldende bane midt på skjermen før første tegning (ikke åpne øverst og så rulle synlig)
+    if (curBtn) { try { const r = curBtn.getBoundingClientRect(); window.scrollTo({ top: Math.max(0, scrollY + r.top + r.height / 2 - innerHeight / 2), behavior: 'instant' }); } catch (e) {} }
     if (curBtn) mapGuide(scope, curBtn);
     return scope;
   }
@@ -1010,6 +1109,7 @@ export function createUI(rootEl, deps = {}) {
     const ch = level.tour ? null : CHAPTERS.find(c => c.id === level.chapter);
     const rec = level.tour ? data.tour?.stops?.[level.tour] : data.levels[level.id];
     const sc = demoScene(level);
+    const tourR = level.tour ? regionAt(level.tour) : null;
     const mast = masteryFor(level), mHave = masteryHave(level.id);
     const sk = level.daily ? 0 : winStreak(), sp = sk ? startSpecialFor(sk) : null;
     let skNext = null;
@@ -1019,10 +1119,15 @@ export function createUI(rootEl, deps = {}) {
     const rules = starRules(level);
     const firstIntro = !Object.keys(data.seenIntro || {}).length;
     const parade = !level.daily && !level.noSpecials && (level.chapter === 1 || firstIntro);
+    // de første banene: bare det viktigste (ingen stjerneregler, medaljer eller rekke ennå)
+    const onboarding = !level.daily && !level.tour && ((level.id | 0) <= 3 || !!level.tutorial && (level.chapter | 0) <= 1);
+    const showStreak = !!level.tour || (level.chapter | 0) >= 3;
     const scope = mount('intro', `${topbar(lvTitle(level), level.daily ? 'daily' : level.tour ? 'home' : 'map')}
       <article class="card intro-card ${level.festival ? 'festival' : ''}">
         ${ch ? `<p class="eyebrow">Chapter ${ch.id} · ${esc(ch.name)}</p>` : ''}
-        ${level.tour ? `<p class="eyebrow tour-eyebrow">${FLAG_SVG}The Tour · Stop ${level.tour}${level.festival ? ' · <b>Festival stop</b>' : ''}</p>` : ''}
+        ${tourR && level.tour === tourR.first ? `<div class="region-card" style="--rg:${REGION_COL[tourR.id] || '#ef476f'}">${regionArt(tourR.id)}
+          <p class="rc-new">New region!</p><b class="rc-name">${esc(tourR.name)}</b><p class="rc-twist">${tourR.twist ? `<b>Twist:</b> ` : ''}${esc(twistLine(tourR))}</p></div>` : ''}
+        ${level.tour ? `<p class="eyebrow tour-eyebrow">${FLAG_SVG}The Tour · Stop ${level.tour}${tourR ? ` · ${esc(tourR.name)}` : ''}${level.festival ? ' · <b>Festival stop</b>' : ''}</p>` : ''}
         <h1 class="intro-name">${esc(level.name)}</h1>
         ${level.hard ? `<p class="hard-note">${ICON.crown}<span><b>Challenge level.</b> Extra tough – make every slide count.</span></p>` : ''}
         <div class="demo ${sc.shift || sc.tall ? 'demo-tall' : ''}" style="--demo-ar:${sc.cols}/${sc.rows + (sc.shift || sc.tall ? .9 : .35)}">
@@ -1033,17 +1138,24 @@ export function createUI(rootEl, deps = {}) {
         <h3 class="sub-h">Goals</h3>
         <ul class="goal-list">${(level.goals || []).map(g => `<li>${goalIcon(g, F)}<span>${esc(goalText(g))}</span></li>`).join('')}</ul>
         <p class="facts">${facts.map(esc).join(' · ')}</p>
-        ${parade && !level.bank ? '<p class="facts">Win before the last round and your leftover slides become a Victory Parade with bonus points.</p>' : ''}
-        ${rules ? `<ul class="star-rules" aria-label="How to earn stars">${rules.map((r, i) => `<li>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<span>${esc(r)}</span></li>`).join('')}</ul>`
-          : `<div class="thresholds">${(level.stars || []).map((s, i) => `<span>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<b>${i === 0 ? 'Win' : fmt(s)}</b></span>`).join('')}</div>`}
-        ${level.festival ? `<p class="fest-note">${ICON.chest}<span><b>Festival stop!</b> A bigger board – and a chest when you win.</span></p>` : ''}
-        ${mast.length ? `<h3 class="sub-h">Mastery <small>${mHave.length}/3 medals</small></h3>
-        <ul class="mastery">${mast.map(m => `<li class="${mHave.includes(m.id) ? 'got' : ''}">${medalSvg(mHave.includes(m.id))}<span>${esc(m.text)}</span></li>`).join('')}</ul>` : ''}
-        ${sp ? `<p class="streak-line">${ICON.flame}<span><b>Streak ${sk}</b> – you start with ${aOrAn(esc(SPECIAL_NAME[sp] || sp))}</span></p>`
-          : skNext ? `<p class="streak-line quiet">${ICON.flame}<span><b>Streak ${sk}</b> – ${skNext[0] === 1 ? 'one more win' : `${skNext[0]} more wins`} and you start with ${aOrAn(esc(SPECIAL_NAME[skNext[1]] || skNext[1]))}</span></p>` : ''}
+        ${parade && !level.bank && !onboarding ? '<p class="facts">Win before the last round and your leftover slides become a Victory Parade with bonus points.</p>' : ''}
+        ${level.festival ? `<p class="fest-note">${level.souvenir?.id ? souvSvg(level.souvenir.id) : ICON.chest}<span><b>Festival stop!</b> A bigger board – a chest when you win${level.souvenir?.item ? `, and a souvenir: <b>${esc(level.souvenir.item)}</b>` : ''}.</span></p>` : ''}
+        ${tourR?.twist && level.tour !== tourR.first ? `<p class="twist-line">${FLAG_SVG}<span><b>${esc(twistShort(tourR.twist))}:</b> ${esc(tourR.twistText || '')}</span></p>` : ''}
+        ${showStreak && sp ? `<p class="streak-line">${ICON.flame}<span><b>Streak ${sk}</b> – you start with ${aOrAn(esc(SPECIAL_NAME[sp] || sp))}</span></p>`
+          : showStreak && skNext ? `<p class="streak-line quiet">${ICON.flame}<span><b>Streak ${sk}</b> – ${skNext[0] === 1 ? 'one more win' : `${skNext[0]} more wins`} and you start with ${aOrAn(esc(SPECIAL_NAME[skNext[1]] || skNext[1]))}</span></p>` : ''}
         ${rec?.best ? `<p class="best-line">Your best: <b>${fmt(rec.best)}</b> points</p>` : ''}
-        <button class="btn go big" data-act="play">${ICON.play}<span><b>Play!</b></span></button>
-      </article>`, { ...opts, focus: '[data-act=play]' });
+        ${onboarding ? '' : `<details class="intro-details">
+          <summary><span class="id-stars">${[0, 1, 2].map(() => starSvg(true, 'tiny')).join('')}</span><b>Stars${mast.length ? ' &amp; medals' : ''}</b>
+            ${mast.length ? `<span class="id-med">${mast.map(m => medalSvg(mHave.includes(m.id), 'tiny')).join('')}<small>${mHave.length}/${mast.length}</small></span>` : ''}</summary>
+          <div class="id-body">
+          ${rules ? `<ul class="star-rules" aria-label="How to earn stars">${rules.map((r, i) => `<li>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<span>${esc(r)}</span></li>`).join('')}</ul>`
+            : `<div class="thresholds">${(level.stars || []).map((s, i) => `<span>${[0, 1, 2].map(j => starSvg(j <= i, 'tiny')).join('')}<b>${i === 0 ? 'Win' : fmt(s)}</b></span>`).join('')}</div>`}
+          ${mast.length ? `<h3 class="sub-h">Medals <small>bonus tasks · ${mHave.length}/${mast.length}</small></h3>
+          <ul class="mastery">${mast.map(m => `<li class="${mHave.includes(m.id) ? 'got' : ''}">${medalSvg(mHave.includes(m.id))}<span>${esc(m.text)}</span></li>`).join('')}</ul>` : ''}
+          </div></details>`}
+      </article>
+      <div class="actionbar"><button class="btn go big" data-act="play">${ICON.play}<span><b>Play!</b></span></button></div>
+    `, { ...opts, focus: '[data-act=play]' });
     scope.el.querySelector('.intro-card')?.classList.toggle('winter', isWinter(level));
     wireBack(scope, 'map');
     $(scope, '[data-act=play]').addEventListener('click', () => {
@@ -1055,7 +1167,9 @@ export function createUI(rootEl, deps = {}) {
 
   // Scener for baneintroen: hva som er nytt, vist med figurer.
   function demoScene(level) {
-    const teach = level.teach || (level.daily ? 'match' : 'match');
+    // turné og andre baner uten egen leksjon: vis det første målet som har en regel (vakter, kasser, snø …)
+    const GOAL_TEACH = { crate: 'crate', guard: 'guard', wake: 'sleep', paint: 'paint', home: 'home', snow: 'snow', snowman: 'snowman', square: 'square', special: 'bearer', chain: 'chain' };
+    const teach = level.teach || (level.goals || []).map(g => GOAL_TEACH[g.type]).find(Boolean) || 'match';
     const a = ((level.id | 0) || (level.tour | 0)) % 5, b = (a + 2) % 5;
     const T = (color, extra = {}) => ({ color, kind: 'normal', ...extra });
     const row = (n, cells) => ({ rows: 1, cols: n, cells });
@@ -1063,7 +1177,9 @@ export function createUI(rootEl, deps = {}) {
     switch (teach) {
       case 'shift': {
         // 3×4: midtre rad skyves ett steg til høyre (rundt kanten) – da står tre like i kolonne 2
-        const A = 1, B = 3, C = 4;   // gul, blå, lilla
+        // fargen som matcher, er målfargen (bane 1: «Redd røde» – da viser demoen røde)
+        const gc = (level.goals || []).find(g => g.type === 'rescue' && g.color != null)?.color;
+        const A = gc ?? 1, [B, C] = [3, 4, 1, 2].filter(x => x !== A);
         const grid = [[B, C, A, B], [C, A, B, C], [B, B, A, C]];
         sc = { rows: 3, cols: 4, shift: true, grid, slideRow: 1, match: [[0, 2], [1, 2], [2, 2]], label: 'Three in a row!', label0: 'Drag a row' };
         break;
@@ -1083,6 +1199,9 @@ export function createUI(rootEl, deps = {}) {
       case 'stubborn': sc = { ...row(3, [[0, 0, T(a, { stubborn: true })], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], stubborn: [0, 0], label: 'One more time!' }; break;
       case 'crate': sc = { ...row(4, [[0, 0, T(b, { crate: true })], [0, 1, T(a)], [0, 2, T(a)]]), walk: [0, 3, T(a)], match: [[0, 1], [0, 2], [0, 3]], crate: [0, 0], label: 'Crate smashed!' }; break;
       case 'door': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], door: true, label: 'In through the door' }; break;
+      // pass 5: «Best Friends» – to spesialer side om side i samme treff smelter sammen til en superkombo
+      case 'combo': sc = { ...row(4, [[0, 0, T(a)], [0, 1, T(a, { kind: 'bearer' })], [0, 2, T(a, { kind: 'acrobat' })]]), walk: [0, 3, T(a)],
+        match: [[0, 0], [0, 1], [0, 2], [0, 3]], combo: [[0, 1], [0, 2]], hold: 5.2, label: 'Super combo: Star Cross!' }; break;
       case 'cascade': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: 'Combo!' }; break;
       case 'unused': sc = { ...row(3, [[0, 0, T(a)], [0, 1, T(a)]]), walk: [0, 2, T(a)], match: [[0, 0], [0, 1], [0, 2]], label: level.bank ? 'Unused slides are saved' : '+50 per unused slide' }; break;
       // ── pass 2 ──
@@ -1247,6 +1366,12 @@ export function createUI(rootEl, deps = {}) {
         if (tile.guard && !figHas('guard')) body += capSvg(walkSide ? 0 : o.by || 0, walkSide);
         const tx = c * 100 + dx, ty = r * 100 + dy;
         front += `<g transform="translate(${tx},${f1(ty)})${sc2 !== 1 ? ` translate(50 96) scale(${f1(sc2 * 100) / 100}) translate(-50 -96)` : ''}" opacity="${f1(op * 100) / 100}">${body}${extra}</g>`;
+      }
+      // superkombo: et lyskors fra der de to spesialene møtes
+      if (sc.combo && t >= 3.3 && t < 4.6) {
+        const k2 = seg(t, 3.3, 4.6), [[r1, c1], [r2, c2]] = sc.combo, mx = (c1 + c2) / 2 * 100 + 50, my = (r1 + r2) / 2 * 100 + 50, op = Math.sin(Math.PI * k2);
+        front += `<g opacity="${f1(op * 100) / 100}"><rect x="-10" y="${my - 13}" width="${cols * 100 + 20}" height="26" rx="13" fill="#fff3c4" opacity=".9"/><rect x="${mx - 13}" y="-30" width="26" height="${rows * 100 + 30}" rx="13" fill="#fff3c4" opacity=".9"/>
+          <circle cx="${mx}" cy="${my}" r="${f1(18 + 46 * k2)}" fill="none" stroke="#f4a72c" stroke-width="${f1(7 - 4 * k2)}"/></g>`;
       }
       // den som går inn
       if (!arrived && t > .3) {
@@ -1516,12 +1641,112 @@ export function createUI(rootEl, deps = {}) {
   const hasScoreGoal = level => (level?.goals || []).some(g => g.type === 'score');
   // hjelpemidlene vises fra bane 4, eller så snart en kiste er åpnet (ikke i opplæringen)
   const showBoosters = level => !level.daily && (!!level.tour || (level.id | 0) >= 4 || (S.chestsEarned ? S.chestsEarned(data) : 0) > 0);
+  // ── kommentatoren: en av byens folk i båndet over brettet, én kort replikk om gangen ──
+  // ui.comment(text, mood) – mood: 'big' | 'good' | 'near' | 'sad' | 'info'. comment(null) skjuler. Returnerer true hvis vist.
+  // Høyere prioritet tar over en replikk som vises; ellers droppes den nye. Ingen replikker når det ikke er plass
+  // (lave skjermer), når hint-banneret står i båndet, eller med rask avspilling (bare 'big').
+  const CM_PRI = { big: 3, near: 2, sad: 2, good: 1, info: 0 };
+  const FOLK = () => (Array.isArray(LV.TOWNSFOLK) && LV.TOWNSFOLK.length ? LV.TOWNSFOLK : ['Mayor Puff', 'Granny Knit', 'Baker Bun', 'Tilly the Builder', 'Ringmaster Rollo', 'Lamplighter Lou']);
+  const commentatorFor = level => level?.tour ? 'Ringmaster Rollo' : level?.daily ? 'Mayor Puff' : FOLK()[(((level?.chapter | 0) || 1) - 1) % FOLK().length];
+  // replikker per anledning; {who} = navnet, noen har egne for hver person
+  const CM_LINES = {
+    combo: ['Ladies and gentlemen … a SUPER COMBO!', 'Did everyone see that?!', 'Now THAT is teamwork!', 'Put that one in the town paper!'],
+    cascade: ['It just keeps going!', 'Again! And again!', 'Look at them tumble!', 'What a chain reaction!'],
+    chain: ['Hand in hand – lovely!', 'What a conga line!', 'Everybody holding hands!'],
+    specials: ['Special guests on the board!', 'Oh, fancy figures!', 'Now we’re talking!'],
+    perfect: ['Every slide counted. Bravo!', 'Not a slide wasted!'],
+    goal: ['That goal is done!', 'Tick! One down.', 'Done and dusted!'],
+    last: ['Last round – make it count!', 'One more round. We believe in you!', 'Final round! No pressure …'],
+    hint: ['Psst … try this one.', 'Between you and me …', 'A little birdie told me …'],
+    quiet: ['Hmm. Tricky board.', 'Take your time.', 'Deep breath …'],
+    start: ['Good luck out there!', 'The whole town is watching!', 'You can do this!', 'Let’s rescue some friends!'],
+  };
+  const CM_OWN = {
+    'Mayor Puff': { combo: ['A super combo! I declare a holiday!'], start: ['As mayor, I approve of this level.'], last: ['Last round! I’ve prepared two speeches.'] },
+    'Granny Knit': { combo: ['Oh my! My knitting flew off!'], start: ['Off you go, dear. Wrap up warm.'], cascade: ['Like a dropped ball of yarn!'] },
+    'Baker Bun': { combo: ['Hot out of the oven!'], start: ['Nobody tell me about the cream puffs.'], cascade: ['That rose like a soufflé!'] },
+    'Tilly the Builder': { combo: ['Now that’s solid work!'], start: ['Hard hats on, everyone!'], cascade: ['Like dominoes – beautiful!'] },
+    'Ringmaster Rollo': { combo: ['The crowd goes WILD!'], start: ['Roll up, roll up!'], last: ['And now … the grand finale!'] },
+    'Lamplighter Lou': { combo: ['Now THAT lights up the evening.'], start: ['Lamps are lit. Ready when you are.'], cascade: ['One lamp lights the next …'] },
+  };
+  function commentLine(kind, seed = 0) {
+    const scope = gameScope, who = commentatorFor(scope?.data?.level);
+    const own = CM_OWN[who]?.[kind] || [], arr = [...own, ...(CM_LINES[kind] || [])];
+    return arr.length ? freshPick(arr, hash(seed | 0, 31)) : '';
+  }
+  function comment(text, mood = 'info', o = {}) {
+    const scope = gameScope; if (!scope || cur !== scope) return false;
+    const d = scope.data, el = $(scope, '.cm'), band = $(scope, '.band');
+    if (!el || !band) return false;
+    if (!text) { if (d.cmOn) { d.cmOn = null; el.classList.remove('on'); clearTimeout(d.cmHide); } return true; }
+    if (settings().fast && mood !== 'big') return false;
+    if (band.clientHeight < 30 || scope.el.classList.contains('hint-up') || d.fxPausedBy?.size) return false;
+    const now = performance.now(), pri = CM_PRI[mood] ?? 0;
+    if (d.cmOn && now - d.cmOn.t < 1600 && (CM_PRI[d.cmOn.mood] ?? 0) > pri) return false;
+    const who = o.who || commentatorFor(d.level);
+    if (d.cmWho !== who) { d.cmWho = who; $(scope, '.cm-face').innerHTML = whoFace(who); $(scope, '.cm-who').textContent = who; }
+    $(scope, '.cm-txt').textContent = String(text);
+    el.dataset.mood = mood;
+    el.hidden = false;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    d.cmOn = { t: now, mood };
+    const ms = clamp(1400 + String(text).length * 55, 2400, 4200) * (settings().fast ? .7 : 1);
+    if (d.cmT) d.fxTimers.delete(d.cmT), clearTimeout(d.cmT.id);
+    d.cmT = fxLater(scope, () => { if (d.cmOn?.t === now) { d.cmOn = null; el.classList.remove('on'); } }, ms);
+    return true;
+  }
+  function commentPause() { /* replikken fryses av fxLater; arket dekker den */ }
+  // automatisk etter en runde (fra roundSummary): bare når noe faktisk skjedde – høyst én replikk per runde
+  function autoComment(sum, state) {
+    const scope = gameScope; if (!scope) return;
+    const d = scope.data, n = k => Math.max(0, +sum?.[k] || 0), seed = (state?.round | 0) * 13 + (state?.score | 0);
+    let kind = null, mood = 'good';
+    if (n('combos')) { kind = 'combo'; mood = 'big'; }
+    else if (n('cascades') >= 4) { kind = 'cascade'; mood = 'big'; }
+    else if (n('bestChain') >= 3) { kind = 'chain'; mood = 'big'; }
+    else if (n('specials') >= 2) kind = 'specials';
+    else if (state && !state.over && (state.rounds - state.round) === 0 && (localGoalProgressSafe(state).some(g => !g.done))) { kind = 'last'; mood = 'near'; }
+    else if (n('cascades') >= 3) kind = 'cascade';
+    else if (!n('matches') && !n('points')) { kind = hash(seed, 3) % 2 ? 'quiet' : null; mood = 'info'; }
+    if (!kind) return;
+    if (d.cmOn && performance.now() - d.cmOn.t < 2500) return;          // main/board har nettopp sagt noe
+    const txt = commentLine(kind, seed);
+    fxLater(scope, () => comment(txt, mood), 380);
+  }
+  function localGoalProgressSafe(state) {
+    try { return deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { return []; }
+  }
+
+  // ── effekter i spill-skjermen som skal fryse når et ark (pause, fortsett?) er åpent ──
+  function fxLater(scope, fn, ms) {
+    const d = scope.data, t = { due: performance.now() + ms, left: ms, id: 0 };
+    t.run = () => { d.fxTimers.delete(t); if (gameScope === scope) fn(); };
+    d.fxTimers.add(t);
+    if (!d.fxPausedBy.size) t.id = setTimeout(t.run, ms);
+    scope.cleanups.push(() => clearTimeout(t.id));
+    return t;
+  }
+  function fxPause(scope, who, on) {
+    const d = scope?.data; if (!d?.fxPausedBy) return;
+    const was = d.fxPausedBy.size > 0;
+    if (on) d.fxPausedBy.add(who); else d.fxPausedBy.delete(who);
+    const now = d.fxPausedBy.size > 0; if (was === now) return;
+    const t0 = performance.now();
+    for (const t of d.fxTimers) {
+      if (now) { clearTimeout(t.id); t.left = Math.max(0, t.due - t0); }
+      else { t.due = t0 + t.left; t.id = setTimeout(t.run, t.left); }
+    }
+    for (const a of d.fxAnims) { try { now ? a.pause() : a.play(); } catch (e) {} }
+    scope.el.classList.toggle('fx-paused', now);
+    commentPause(scope, now);
+  }
+  const greeted = new Set();
   function game(level, state, opts = {}) {
     const scoreGoal = hasScoreGoal(level), boost = showBoosters(level);
     const scope = mount('game', `
       <header class="hud">
         <button class="icon-btn" data-act="menu" aria-label="Menu">${ICON.menu}</button>
-        <div class="hud-title"><small>${lvTitle(level)}</small><b>${esc(level.name)}</b></div>
+        <div class="hud-title" title="${esc(level.name)}"><small>${lvTitle(level)}</small><b class="${level.name.length > 14 ? 'long' : ''}">${esc(level.name)}</b></div>
         <button class="icon-btn hint-btn" data-act="hint" type="button" hidden>${ICON.bulb}<i class="hb-n" aria-hidden="true">0</i></button>
         <div class="hud-stat"><span>Round</span><b data-h="round">1/${level.rounds}</b></div>
         ${scoreGoal ? '' : '<div class="hud-stat score"><span>Score</span><b data-h="score">0</b></div>'}
@@ -1530,6 +1755,7 @@ export function createUI(rootEl, deps = {}) {
         <span class="sr">${esc(goalText(g))}: </span>${goalIcon(g, F)}<span class="goal-txt"><b data-have ${g.type === 'score' ? 'data-h="score"' : ''}>0</b><small data-of>/${typeof g.n === 'number' ? fmt(g.n) : '?'}${g.type === 'score' ? ' pts' : ''}</small></span>
         <span class="goal-bar"><i></i></span><span class="goal-check">${ICON.check}</span></li>`).join('')}</ul>
       <div class="board-area">
+        <div class="band" aria-hidden="true"><div class="cm" hidden><span class="cm-face"></span><p class="cm-say"><b class="cm-who"></b><span class="cm-txt"></span></p></div></div>
         <div class="frame"><div class="board-host"></div>
           <div class="hint" role="status" aria-live="polite" hidden><span class="hint-txt"></span><button class="hint-x" type="button" hidden>Cancel</button></div>
         </div>
@@ -1560,19 +1786,18 @@ export function createUI(rootEl, deps = {}) {
           <button class="btn" data-m="restart">Restart level</button>
           ${level.tour ? '' : `<button class="btn" data-m="${level.daily ? 'daily' : 'map'}">${level.daily ? 'Back to Daily Puzzle' : 'Back to map'}</button>`}
           <button class="btn" data-m="home">Home</button>
-          <button class="btn ghost" data-sound="label"></button>
-          <div class="menu-sets">${settingsToggles('small')}</div>
+          <div class="menu-sets"><button class="btn small" data-sound="label"></button>${settingsToggles('small')}</div>
           <p class="kbd-help"><b>Keyboard:</b> Tab to the board, arrows move, Shift+arrows slide, Enter = Done, Z = Undo, H = hint, Esc = menu</p>
         </div>
       </div>`, opts);
     gameScope = scope; gameState = state || null;
     if (isWinter(level)) scope.el.classList.add('winter');
-    scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal,
+    scope.data = { level, shownScore: 0, scoreAnim: null, busy: false, goalsDone: new Set(), scoreGoal, fxAnims: new Set(), fxTimers: new Set(), fxPausedBy: new Set(),
       hints: Math.max(0, (level.hints ?? 3) | 0), hintOn: typeof deps.onHint === 'function' && !level.tutorial, onHint: null };
     wireSound(scope); wireSettings(scope);
     const sheet = $(scope, '.menu-sheet');
     let paused = false;
-    const pause = on => { if (paused === on) return; paused = on; try { deps.onPause?.(on); } catch (e) { console.error(e); } };
+    const pause = on => { if (paused === on) return; paused = on; fxPause(scope, 'menu', on); try { deps.onPause?.(on); } catch (e) { console.error(e); } };
     // tilbake-knappen med menyen åpen: ut av banen (samme som menyens «Back to map»)
     const leave = () => { if (level.daily) daily({ back: true }); else if (level.tour) home({ back: true }); else map({ back: true }); };
     const ctl = sheetCtl(scope, sheet, { initial: '[data-m=resume]', onOpen: () => pause(true), onClose: () => pause(false), back: leave,
@@ -1584,7 +1809,13 @@ export function createUI(rootEl, deps = {}) {
     sheet.addEventListener('click', e => { if (e.target === sheet) openSheet(false); });
     // på dokumentet: etter et klikk på Ferdig (som blir deaktivert) ligger fokus på <body>, ikke i skjermen.
     // (Esc i et åpent ark tas av arket selv.)
-    const onEsc = e => { if (e.key === 'Escape' && gameScope === scope && !openSheets.length && !e.defaultPrevented) { e.preventDefault(); openSheet(true); } };
+    const onEsc = e => {
+      if (e.key !== 'Escape' || gameScope !== scope || openSheets.length || e.defaultPrevented) return;
+      e.preventDefault();
+      // hammer-modus: Esc avbryter hammeren først (samme som «Cancel»), menyen kommer på neste Esc
+      if (scope.data.hintKind === 'hammer' && scope.data.hintCancel) { const fn = scope.data.hintCancel; hint(null); try { fn(); } catch (err) { console.error(err); } return; }
+      openSheet(true);
+    };
     document.addEventListener('keydown', onEsc);
     scope.cleanups.push(() => document.removeEventListener('keydown', onEsc));
     $(scope, '[data-m=resume]').addEventListener('click', () => openSheet(false));
@@ -1630,6 +1861,11 @@ export function createUI(rootEl, deps = {}) {
       document.addEventListener('keydown', onKey, true);
       scope.cleanups.push(() => document.removeEventListener('keydown', onKey, true));
     }
+    // kommentatoren hilser første gang banen spilles i økta (ikke i opplæringen)
+    if (!level.tutorial && !level.daily && !greeted.has(level.id ?? `t${level.tour}`) && !(data.levels?.[level.id]?.stars | 0)) {
+      greeted.add(level.id ?? `t${level.tour}`);
+      fxLater(scope, () => comment(commentLine('start', (level.id | 0) + (level.tour | 0)), 'info'), 1100);
+    }
     announce(`${lvTitle(level)}: ${level.name}. ${(state?.goals || level.goals || []).map(g => goalText(g)).join('. ')}. ${level.rounds} rounds.`);
     if (state) updateHud(state, { instant: true });
     return { boardEl: $(scope, '.board-host'), hudEl: $(scope, '.hud'), el: scope.el };
@@ -1645,7 +1881,8 @@ export function createUI(rootEl, deps = {}) {
     clearTimeout(d.hintTimer);
     const token = (d.hintToken = (d.hintToken | 0) + 1);
     if (!text) {
-      d.hintCancel = null; d.hintKind = null;
+      d.hintCancel = null; d.hintKind = null; d.hintText = null;
+      scope.el.classList.remove('hint-up');
       el.classList.remove('on'); arrow.hidden = true; $(scope, '[data-act=run]').classList.remove('pointed');
       d.hintTimer = setTimeout(() => { if (d.hintToken === token) el.hidden = true; }, 220);
       return () => {};
@@ -1653,12 +1890,13 @@ export function createUI(rootEl, deps = {}) {
     opts = opts || {};
     const cancelFn = opts.cancel || opts.onCancel;                 // begge navn godtas
     d.hintCancel = typeof cancelFn === 'function' ? cancelFn : null;
-    d.hintKind = opts.kind || null;
+    d.hintKind = opts.kind || null; d.hintText = String(text);
     el.querySelector('.hint-txt').textContent = String(text);
     x.hidden = !d.hintCancel;
     el.classList.toggle('has-x', !!d.hintCancel);
     const wasHidden = el.hidden;
     el.hidden = false;
+    placeHint(scope, el);
     if (wasHidden) { void el.offsetWidth; }
     el.classList.add('on');
     if (wasHidden || !reduced()) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
@@ -1669,6 +1907,27 @@ export function createUI(rootEl, deps = {}) {
     return () => { if (d.hintToken === token && gameScope === scope) hint(null); };
   }
 
+  // Banneret står i båndet over brettet når det er plass (da viker kommentatoren), ellers over toppen av brettet.
+  function placeHint(scope, el) {
+    const fr = $(scope, '.frame'), gb = $(scope, '.goalbar'), dk = $(scope, '.dock');
+    let at = '';
+    el.classList.remove('above', 'below', 'tight', 'at-dock'); el.style.top = '';
+    if (fr && gb && dk) {
+      const F = fr.getBoundingClientRect(), G = gb.getBoundingClientRect(), D = dk.getBoundingClientRect();
+      const side = D.left >= F.right - 4;
+      const fit = () => { const h = el.offsetHeight; return !side && F.top - G.bottom >= h + 8 ? 'above' : !side && D.top - F.bottom >= h + 12 ? 'below' : ''; };
+      at = fit();
+      // pass 5: lange (3-linjers) hint på små skjermer – først tettere tekst, så over hjelpemiddel-raden (aldri over brettet)
+      if (!at && !side) { el.classList.add('tight'); at = fit(); }
+      if (!at && !side) {
+        const ctr = $(scope, '.controls')?.getBoundingClientRect(), h = el.offsetHeight;
+        if (ctr && ctr.top - F.bottom >= h * .6) { el.classList.add('at-dock'); el.style.top = `${Math.round(Math.max(F.height + 4, ctr.top - F.top - h - 6))}px`; at = ''; }
+        else el.classList.remove('tight');
+      }
+    }
+    if (at) el.classList.add(at);
+    scope.el.classList.add('hint-up');                  // kommentatoren viker for hint-banneret
+  }
   // ── hint-knappen (lyspære i HUD-en) ──
   // ui.hintButton({left, onHint}) viser den (null/{hidden:true} skjuler), ui.setHints(left) setter telleren.
   // Trykk: onHint() (den som ble gitt, ellers deps.onHint). Returnerer den false (eller et løfte som gir false),
@@ -1712,6 +1971,7 @@ export function createUI(rootEl, deps = {}) {
     const settle = v => {
       if (gameScope !== scope) return;
       if (v !== false && !d.hintsSet) d.hints = Math.max(0, d.hints - 1);
+      if (v !== false && hash(d.hints + 7, (d.lastState?.score | 0)) % 100 < 35) fxLater(scope, () => comment(commentLine('hint', d.hints), 'info'), 200);
       paintHintBtn();
       const b = $(scope, '[data-act=hint]');
       if (b && v !== false && !reduced()) { b.classList.remove('used'); void b.offsetWidth; b.classList.add('used'); }
@@ -1751,7 +2011,7 @@ export function createUI(rootEl, deps = {}) {
     const banked = sum.banked != null ? n('banked') : (d.level?.bank && d.lastState ? Math.max(0, d.lastState.bank | 0) : 0);
     const pts = n('points');
     if (!hi.length && pts && !n('matches')) hi.push('No matches · bonus for unused slides');
-    hi.splice(4);
+    hi.splice(innerWidth < 440 ? 3 : 4);                 // smal skjerm: høyst tre, så stripen holder seg på to linjer
     const chips = gains.slice(0, 3).map(g => {
       const k = Math.round(+g.n), w = (GAIN_WORD[g.type] || (() => g.type))(g, k);
       return `<span class="rs-gain">${goalIcon(g, F)}<b>+${fmt(k)}</b><span>${esc(w)}</span></span>`;
@@ -1769,6 +2029,7 @@ export function createUI(rootEl, deps = {}) {
     if (wasOff) void el.offsetWidth;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     d.sumOn = true;
+    if (!opts.noComment) { try { autoComment(sum, d.lastState); } catch (e) { console.error(e); } }
     const ms = opts.ms ?? (empty ? 1800 : 2600);
     d.sumTimer = setTimeout(() => { if (gameScope === scope) roundSummary(null); }, ms);
   }
@@ -1792,7 +2053,8 @@ export function createUI(rootEl, deps = {}) {
       if (gap1 - gap0 >= h + pad * 2) return put(gap1 - h - 12, 'side');
       return put(Math.max(8, D.top + (D.height - h) / 2), 'dock');
     }
-    if (D.top - F.bottom >= h + pad * 2) return put(F.bottom + (D.top - F.bottom - h) / 2, 'below');
+    const laneBusy = !!scope.el.querySelector('.hint.on.below');          // hint-banneret står allerede i fila
+    if (!laneBusy && D.top - F.bottom >= h + 6) return put(F.bottom + (D.top - F.bottom - h) / 2, 'below');
     if (F.top - G.bottom >= h + pad * 2) return put(G.bottom + (F.top - G.bottom - h) / 2, 'above');
     // oppå knapperaden: nederst mot bunnen av knappene, så Ferdig/Angre-raden dekkes minst mulig av høye kort
     put(Math.max(F.bottom + 2, D.bottom - h), 'dock');
@@ -1801,7 +2063,7 @@ export function createUI(rootEl, deps = {}) {
   function updateHud(state, opts = {}) {
     const scope = gameScope; if (!scope || !state) return;
     const d = scope.data;
-    if (opts.busy != null) d.busy = !!opts.busy;
+    if (opts.busy != null) { if (opts.busy && !d.busy) d.roundBase = d.scoreTarget ?? (state.score | 0); d.busy = !!opts.busy; }
     $(scope, '[data-h=round]').textContent = `${Math.min(state.round, state.rounds)}/${state.rounds}`;
     // poeng teller opp
     const target = state.score | 0, el = $(scope, '[data-h=score]');
@@ -1811,7 +2073,9 @@ export function createUI(rootEl, deps = {}) {
       // telleren ruller opp (rask start, myk landing) og et lite «+N» stiger opp fra tallet
       const from = d.shownScore, t0 = performance.now(), diff = target - from, dur = clamp(380 + Math.abs(diff) * .45, 420, 1000);
       d.scoreAnim?.(); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
-      if (diff > 0) scoreDelta(scope, el, diff);
+      // «+N» = hele rundens poeng så langt (fra rundestart), ikke differansen mot et tall som fortsatt ruller
+      const gain = d.busy && d.roundBase != null ? target - d.roundBase : diff;
+      if (diff > 0 && gain > 0) scoreDelta(scope, el, gain);
       let lastTxt = '';
       d.scoreAnim = anim(now => {
         const k = easeOut((now - t0) / dur);
@@ -1821,6 +2085,7 @@ export function createUI(rootEl, deps = {}) {
       }, scope);
       el.classList.add('rolling');
     }
+    d.scoreTarget = target;
     // skyv-prikker
     const dots = $(scope, '[data-h=dots]');
     // spare-skyv (level.bank): de sparte skyvene ligger i movesLeft ved rundestart og vises som grønne ekstra-prikker
@@ -1853,18 +2118,19 @@ export function createUI(rootEl, deps = {}) {
     });
     setBusy(d.busy, state);
   }
-  // «+450» som stiger opp ved poengtallet; samles hvis mange kommer tett
+  // «+450» ved poengtallet: i HUD-boksen byttes «Score»-etiketten ut med «+N» mens runden teller (ingen overlapp med
+  // målbrikkene); på en poengmål-brikke står den inne i brikken. n er rundens poeng så langt (erstatter, summeres ikke).
   function scoreDelta(scope, el, n) {
     if (reduced()) return;
     const host = el.closest('.hud-stat, .goal'); if (!host) return;
-    const d = scope.data, now = performance.now();
-    let p = d.deltaEl;
-    if (p && p.isConnected && now - d.deltaT < 450) { d.deltaN += n; }
-    else { p = d.deltaEl = document.createElement('span'); p.className = 'score-delta'; p.setAttribute('aria-hidden', 'true'); host.appendChild(p); d.deltaN = n; }
-    d.deltaT = now;
-    p.textContent = `+${fmt(d.deltaN)}`;
-    p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
-    clearTimeout(p._t); p._t = setTimeout(() => { p.remove(); if (d.deltaEl === p) d.deltaEl = null; }, 1300);
+    const d = scope.data;
+    let p = host.querySelector('.score-delta');
+    if (!p) { p = document.createElement('span'); p.className = 'score-delta'; p.setAttribute('aria-hidden', 'true'); host.appendChild(p); }
+    p.textContent = `+${fmt(n)}`;
+    host.classList.add('has-delta');
+    if (!p.classList.contains('on')) { p.classList.remove('on'); void p.offsetWidth; p.classList.add('on'); }
+    clearTimeout(p._t); p._t = setTimeout(() => { if (d.busy) { p._t = setTimeout(() => { host.classList.remove('has-delta'); p.classList.remove('on'); }, 1600); return; }
+      host.classList.remove('has-delta'); p.classList.remove('on'); }, 1600);
   }
   // board.js: ikoner som flyr til HUD-en lander på målbrikken (goalTarget), og brikken spretter + tallet tikker (goalPulse)
   function goalTarget(i) {
@@ -1917,7 +2183,9 @@ export function createUI(rootEl, deps = {}) {
     const scope = gameScope; if (!scope || reduced() || !pts || !pts.length) return;
     const d = scope.data, goals = d.level?.goals || [];
     d.fly = d.fly || []; d.goalT = d.goalT || []; d.goalShown = d.goalShown || [];
-    const layer = scope.el.querySelector('.fly-layer') || (() => { const l = document.createElement('div'); l.className = 'fly-layer'; l.setAttribute('aria-hidden', 'true'); scope.el.appendChild(l); return l; })();
+    // laget ligger FØR arkene i DOM-en (og under dem i z-index), så pausemenyen alltid dekker flyverne
+    const layer = scope.el.querySelector('.fly-layer') || (() => { const l = document.createElement('div'); l.className = 'fly-layer'; l.setAttribute('aria-hidden', 'true');
+      scope.el.insertBefore(l, scope.el.querySelector('.sheet')); return l; })();
     const byGoal = new Map();
     for (const p of pts) {
       const gi = goals.findIndex(g => g.type === 'rescue' && (g.color == null || g.color === p.color));
@@ -1930,7 +2198,7 @@ export function createUI(rootEl, deps = {}) {
       const use = list.slice(0, 5);                       // høyst fem per gruppe: tydelig, ikke rotete
       d.fly[gi] = (d.fly[gi] | 0) + use.length;
       use.forEach((p, k) => {
-        later(scope, () => {
+        fxLater(scope, () => {
           const r = icon.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2;
           const el = document.createElement('div'); el.className = 'flyer';
           el.innerHTML = `<svg viewBox="24 -4 52 102">${F.fig(p.color, { face: 'open', LH: [30, 10], RH: [70, 10], straight: true, shadow: false }, 5 + k, look())}</svg>`;
@@ -1946,8 +2214,10 @@ export function createUI(rootEl, deps = {}) {
             kf.push({ transform: `translate(-50%,-60%) translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg) scale(${sc.toFixed(3)})`, opacity: j === 0 ? 0 : j >= 9 ? .2 + .8 * (10 - j) : 1, offset: u });
           }
           const a = el.animate(kf, { duration: dur, easing: 'linear', fill: 'forwards' });
+          d.fxAnims.add(a);
+          if (d.fxPausedBy.size) a.pause();
           const land = () => {
-            el.remove();
+            el.remove(); d.fxAnims.delete(a);
             const left = d.fly[gi] = Math.max(0, (d.fly[gi] | 0) - 1), g = d.goalT[gi];
             if (!g) return;
             const shown = d.goalShown[gi] | 0;
@@ -1956,7 +2226,7 @@ export function createUI(rootEl, deps = {}) {
             li.classList.remove('pop'); void li.offsetWidth; li.classList.add('pop');
             if (!left) snd('pop');
           };
-          a.onfinish = land; a.oncancel = () => el.remove();
+          a.onfinish = land; a.oncancel = () => { el.remove(); d.fxAnims.delete(a); };
           scope.cleanups.push(() => { try { a.cancel(); } catch (e) {} });
         }, delay + k * 70);
       });
@@ -1965,6 +2235,7 @@ export function createUI(rootEl, deps = {}) {
 
   function setBusy(b, state) {
     const scope = gameScope; if (!scope) return;
+    if (b && !scope.data.busy) scope.data.roundBase = scope.data.scoreTarget ?? (state?.score | 0);
     scope.data.busy = !!b; if (state) scope.data.lastState = state;
     const s = state || scope.data.lastState;
     const run = $(scope, '[data-act=run]'), und = $(scope, '[data-act=undo]');
@@ -2015,12 +2286,14 @@ export function createUI(rootEl, deps = {}) {
   function offerContinue(state) {
     const scope = gameScope; if (!scope || bcount('plus') <= 0) return Promise.resolve(false);
     const sh = $(scope, '.cont-sheet'); if (!sh) return Promise.resolve(false);
+    if (!continueReachable(state)) return Promise.resolve(false);      // ærlig: bare når én runde til faktisk kan holde
     const miss = missingList(state);
     $(scope, '.cont-text').innerHTML = miss.length ? `Still missing <b>${esc(joinAnd(miss))}</b>.` : 'So close!';
     $(scope, '.cont-have').textContent = `One more round with ${state.moves} ${state.moves === 1 ? 'slide' : 'slides'}. You have ${bcount('plus')}.`;
     return new Promise(res => {
       let settled = false;
-      const ctl = scope.data.contCtl || (scope.data.contCtl = sheetCtl(scope, sh, { initial: '[data-c=yes]', onClose: () => scope.data.contCtl?.onDone?.(false) }));
+      const ctl = scope.data.contCtl || (scope.data.contCtl = sheetCtl(scope, sh, { initial: '[data-c=yes]', onOpen: () => fxPause(scope, 'cont', true),
+        onClose: () => { fxPause(scope, 'cont', false); scope.data.contCtl?.onDone?.(false); } }));
       const done = v => { if (settled) return; settled = true; ctl.onDone = null; ctl.close(); res(v); };
       ctl.onDone = done;
       ctl.back = () => done(false);
@@ -2029,6 +2302,25 @@ export function createUI(rootEl, deps = {}) {
       ctl.open();
       announce(`Out of rounds. ${$(scope, '.cont-text').textContent} Extra round for one +1 Slide?`);
     });
+  }
+  // Kan én ekstra runde realistisk nå målene? Hvert mål som mangler må være minst halvveis (og ikke mangle mer enn
+  // det en god runde gir – grovt: ≤ 50 % av målet). Uten framdriftsdata: tilbys som før.
+  function continueReachable(state) {
+    // pass 5: motorens goalFraction (snitt av målene) – tilbys når minst halvparten er gjort, og ingen mål står nesten stille
+    if (typeof deps.engine?.goalFraction === 'function') {
+      try {
+        const fr = deps.engine.goalFraction(state);
+        if (Number.isFinite(fr)) {
+          if (fr < .5) return false;
+          const pr = deps.engine.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state);
+          return !Array.isArray(pr) || pr.filter(g => !g.done).every(g => g.n > 0 && (g.have || 0) / g.n >= .34);
+        }
+      } catch (e) {}
+    }
+    let prog;
+    try { prog = deps.engine?.goalProgress ? deps.engine.goalProgress(state) : localGoalProgress(state); } catch (e) { return true; }
+    if (!Array.isArray(prog) || !prog.length) return true;
+    return prog.filter(g => !g.done).every(g => g.n > 0 && (g.have || 0) / g.n >= .5);
   }
   function showSkip(on, onSkip) {
     const scope = gameScope; if (!scope) return;
@@ -2054,6 +2346,42 @@ export function createUI(rootEl, deps = {}) {
       else have = st[{ chain: 'chains', square: 'squares', special: 'specials', wake: 'woken', crate: 'crates', paint: 'painted', home: 'home', guard: 'guards', snow: 'snow', snowman: 'snowmen' }[g.type]] || 0;
       return { ...g, have, done: have >= g.n };
     });
+  }
+
+  // ── pass 5 wave 2: bursdag på brettet (B kaller ui.birthday({name, levelId}) når bursdagsbarnet reddes) ──
+  // Én gang per spill: lagrer via store.recordBirthday (+1 hjelpemiddel), viser et lite «Happy birthday»-banner
+  // over brettet, og resultatet tar med bursdagsbarnet i byens navneliste (recordRoster).
+  const gameBirthday = new WeakMap();          // state -> {name, color, reward}
+  function birthday(o = {}) {
+    if (!o || typeof o.name !== 'string' || !o.name) return null;
+    const st = gameState, lvl = gameScope?.data?.level || null;
+    if (st && gameBirthday.has(st)) return gameBirthday.get(st).reward;
+    let reward = null;
+    try {
+      if (fnS('recordBirthday')) {
+        reward = S.recordBirthday(data, { name: o.name, levelId: o.levelId ?? lvl?.id ?? null, levelName: lvl?.name || '' });
+        persist();
+      }
+    } catch (e) { console.error(e); }
+    if (st) gameBirthday.set(st, { name: o.name, color: Number.isInteger(o.color) ? o.color : undefined, reward });
+    paintBoosters();
+    const bk = reward?.booster ? (BOOST[reward.booster]?.name || reward.booster) : '';
+    const scope = gameScope;
+    if (scope && cur === scope) {
+      const host = $(scope, '.board-area');
+      let el = $(scope, '.bday-pop');
+      if (!el && host) { el = document.createElement('div'); el.className = 'bday-pop'; el.setAttribute('aria-hidden', 'true'); host.appendChild(el); }
+      if (el) {
+        el.innerHTML = `${PARTY_SVG}<span><b>Happy birthday, ${esc(o.name)}!</b>${bk ? `<small>Birthday gift: +1 ${esc(bk)}</small>` : ''}</span>`;
+        const band = $(scope, '.band');
+        el.classList.toggle('in-band', !!band && band.clientHeight >= 44);
+        el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+        if (scope.data.bdayT) { scope.data.fxTimers?.delete(scope.data.bdayT); clearTimeout(scope.data.bdayT.id); }
+        scope.data.bdayT = fxLater(scope, () => el.classList.remove('on'), 3600);
+      }
+    } else if (!scope) toast(`Happy birthday, ${o.name}!${bk ? ` +1 ${bk}` : ''}`, 3000);
+    announce(`Happy birthday, ${o.name}!${bk ? ` Birthday gift: one ${bk}.` : ''}`);
+    return reward;
   }
 
   // ═══════════════════════════════════════════ RESULTAT ═══════════════════════════════════════════
@@ -2085,7 +2413,7 @@ export function createUI(rootEl, deps = {}) {
     const prevAfford = new Set(prevTown.available.filter(p => prevTown.helpers >= (p.cost | 0)).map(p => p.id));
     const prevOutfits = unlockedOutfits();
     const mast = masteryFor(level);
-    let rec = null, drec = null, trec = null, doneM = [], newMedals = [], streakNow = null, newFriends = [];
+    let rec = null, drec = null, trec = null, doneM = [], newMedals = [], streakNow = null, newFriends = [], rosterNew = [], freshCombos = [], bday = null;
     if (state && !recorded.has(state)) {
       recorded.add(state);
       if (level.daily) drec = S.recordDaily(data, level.date || today(), score, stars, roundPts);
@@ -2118,6 +2446,16 @@ export function createUI(rootEl, deps = {}) {
       }
       // vinnerrekke (dagens teller ikke)
       if (!level.daily && fnS('recordWinStreak')) { try { streakNow = S.recordWinStreak(data, won); } catch (e) { console.error(e); } }
+      // pass 5 wave 2: byens folk får navn (bursdagsbarnet først), og Combo Book husker superkomboene
+      bday = gameBirthday.get(state) || null;
+      if (!level.daily && fnS('recordRoster')) {
+        try {
+          rosterNew = S.recordRoster(data, { levelId: level.id, levelName: level.name || '', byColor: state.stats?.removedByColor || [],
+            rares: [...new Set(state.stats?.rares || [])], seed: `${level.seed ?? level.id}:${state.attempt | 0}`, hood: data.hood,
+            birthday: bday ? { name: bday.name, ...(Number.isInteger(bday.color) ? { color: bday.color } : {}) } : null }) || [];
+        } catch (e) { console.error(e); }
+      }
+      if (fnS('recordCombos')) { try { freshCombos = S.recordCombos(data, state.stats?.combosSeen) || []; } catch (e) { console.error(e); } }
       persist();
     }
     const chests = openChests();
@@ -2137,29 +2475,41 @@ export function createUI(rootEl, deps = {}) {
     const rules = starRules(level);
     const title = level.daily ? 'Today’s result' : level.tour ? (won ? (stars === 3 ? 'Perfect stop!' : `Stop ${level.tour} cleared!`) : 'Not quite …')
       : won ? (stars === 3 ? 'Perfect!' : 'Level complete!') : 'Not quite …';
-    const unlocks = [];
-    for (const h of newHoods) { const H = (F.HOODS || []).find(x => x.id === h); unlocks.push(`New hood: <b>${esc(H?.name || h)}</b>`); }
-    for (const id of unlockedOutfits().filter(o => !prevOutfits.includes(o))) { const O = OUTFITS().find(x => x.id === id); unlocks.push(`${medalSvg(true)} New outfit: <b>${esc(O?.name || id)}</b> – try it in the wardrobe`); }
+    // nytt fra denne banen: små brikker (ikke store rader) – hette, antrekk, by, kister, rekke
+    const chips = [];
+    const chip = (ico, html, act = '') => chips.push({ ico, html, act });
+    for (const h of newHoods) { const H = (F.HOODS || []).find(x => x.id === h); chip(ICON.hood, `New hood: <b>${esc(H?.name || h)}</b>`, 'wardrobe'); }
+    for (const id of unlockedOutfits().filter(o => !prevOutfits.includes(o))) { const O = OUTFITS().find(x => x.id === id); chip(medalSvg(true), `New outfit: <b>${esc(O?.name || id)}</b>`, 'wardrobe'); }
     // byen: nye planer (kapittel ferdig) eller nok hjelpere til å bygge
     const town2 = townInfo();
+    let townNews = false;
     if (town2.modern) {
       const plans = town2.available.filter(p => !prevAvail.has(p.id));
       const afford = town2.available.filter(p => town2.helpers >= (p.cost | 0) && !prevAfford.has(p.id) && prevAvail.has(p.id));
-      if (plans.length) unlocks.push(`${ICON.town} New plans in town: <b>${esc(joinAnd(plans.map(p => p.name)))}</b>`);
-      if (afford.length) unlocks.push(`${ICON.town} Enough helpers to build the <b>${esc(afford[0].name)}</b>!`);
-    } else if (newStage > prevStage) unlocks.push(`New in town: <b>${esc(S.TOWN_STEPS?.[newStage - 1]?.name || 'something new')}</b>!`);
-    const townNews = unlocks.some(u => u.startsWith(ICON.town));
-    for (const c of chests) unlocks.push(`${ICON.chest} Chest for ${c.k * (S.CHEST_EVERY || 10)} stars: <b>${esc(itemsText(c.items))}</b>`);
-    if (drec?.reward?.length) unlocks.push(`${ICON.flame} ${drec.streak} days in a row: <b>${esc(itemsText(drec.reward))}</b>`);
+      if (plans.length) { townNews = true; chip(ICON.town, `New plans: <b>${esc(joinAnd(plans.map(p => p.name)))}</b>`, 'town'); }
+      if (afford.length) { townNews = true; chip(ICON.town, `Ready to build: <b>${esc(afford[0].name)}</b>`, 'town'); }
+    } else if (newStage > prevStage) { townNews = true; chip(ICON.town, `New in town: <b>${esc(S.TOWN_STEPS?.[newStage - 1]?.name || 'something new')}</b>`, 'town'); }
+    for (const c of chests) chip(ICON.chest, `Chest (${c.k * (S.CHEST_EVERY || 10)}★): <b>${esc(itemsText(c.items))}</b>`);
+    if (drec?.reward?.length) chip(ICON.flame, `${drec.streak} days in a row: <b>${esc(itemsText(drec.reward))}</b>`);
     const fest = trec && (Array.isArray(trec.reward) ? trec.reward : Array.isArray(trec.chest?.items) ? trec.chest.items : Array.isArray(trec.chest) ? trec.chest : null);
-    if (fest?.length) unlocks.push(`${ICON.chest} Festival chest: <b>${esc(itemsText(fest))}</b>`);
-    // kapittel-historie: én gang, når kapittelet blir ferdig
+    if (fest?.length) chip(ICON.chest, `Festival chest: <b>${esc(itemsText(fest))}</b>`);
+    const souv = trec?.souvenir;
+    if (souv?.id) chip(souvSvg(souv.id), `${souv.isNew ? 'New souvenir' : 'Souvenir'}: <b>${esc(souv.item || souvOf(souv.id)?.item || souv.id)}</b> – it goes on the stall in town`, 'souvenirs');
+    for (const k of freshCombos) chip(`<span class="chip-combo">${comboRecipe(k, COMBO_KEYS().indexOf(k))}</span>`, `New combo: <b>${esc(comboName(k))}</b> – added to your Combo Book`, 'combos');
+    if (bday) chip(PARTY_SVG, `Happy birthday, <b>${esc(bday.name)}</b>!${bday.reward?.booster ? ` Gift: +1 ${esc(BOOST[bday.reward.booster]?.name || bday.reward.booster)}` : ''}`, rosterNew.length ? 'town' : '');
+    else if (rosterNew.length && won && !level.tutorial) { const f = rosterNew[rosterNew.length - 1]; chip(ICON.town, `<b>${esc(f.nick ? `${f.name} ${f.nick}` : f.name)}</b>${rosterNew.length > 1 ? ` and ${rosterNew.length - 1} more` : ''} moved to town`, 'town'); }
+    // kapittel-historie: én gang, når kapittelet blir ferdig – i et eget ark etter tellingen
     const stories = CHAPTERS.filter(c => !prevDone.has(c.id) && chapterDone(c) && storyOf(c).length && !data.seenIntro?.[`story:${c.id}`]);
     if (stories.length) { for (const c of stories) data.seenIntro[`story:${c.id}`] = true; persist(); }
     const mHave = mast.length ? masteryHave(level.id) : [];
     const sk = streakNow ?? null, skSp = sk ? startSpecialFor(sk) : null;
+    if (won && sk >= 2) chip(ICON.flame, `<b>${sk} wins in a row</b>${skSp ? ` · next ${level.tour ? 'stop' : 'level'}: ${aOrAn(esc(SPECIAL_NAME[skSp] || skSp))}` : ''}`);
+    if (stories.length) chip(ICON.town, `<b>News from town</b>`, 'story');
     const fin = state?.finale;
     const color = level.daily ? 1 : (((level.id | 0) || (level.tour | 0)) + 2) % 5;
+    // første medalje noensinne: forklar hva medaljer er
+    const firstMedal = newMedals.length > 0 && medalsTotal() === newMedals.length;
+    const closeLoss = !won && /^Just /.test(failText(level, state));
     const scope = mount('result', `
       <article class="card result-card ${won || level.daily ? 'won' : 'lost'}">
         <p class="eyebrow">${level.daily ? esc(longDate(level.date || today())) : level.tour ? `The Tour · Stop ${level.tour}${level.festival ? ' · Festival' : ''}` : `Level ${level.id} · ${esc(level.name)}`}</p>
@@ -2171,35 +2521,42 @@ export function createUI(rootEl, deps = {}) {
         <svg class="result-fig" viewBox="0 -24 300 124" aria-hidden="true"></svg>
         ${fin?.points ? `<p class="finale-line">Victory Parade: <b>${fin.count}</b> ${fin.count === 1 ? 'special' : 'specials'} gave <b>+${fmt(fin.points)}</b> points</p>` : ''}
         ${!won && !level.daily ? `<p class="result-note">${esc(failText(level, state))}</p>` : ''}
-        ${!won && !level.daily && !bcount('plus') ? `<p class="result-hint">Tip: Boosters are earned – one chest for every ${S.CHEST_EVERY || 10}th star.</p>` : ''}
-        ${near ? `<p class="near"><b>So close!</b> ${esc(near)}</p>` : ''}
+        ${near ? `<p class="near">${closeLoss ? '<b>So close!</b> ' : '<b>Tip:</b> '}${esc(near)}</p>` : ''}
+        ${!won && !level.daily && !bcount('plus') && !near ? `<p class="result-hint">Boosters are earned – one chest for every ${S.CHEST_EVERY || 10}th star.</p>` : ''}
         ${rescuedNow ? `<p class="rescued">${fmt(rescuedNow)} ${rescuedNow === 1 ? 'figure' : 'figures'} rescued – off they go to town.</p>` : ''}
-        ${won && mast.length ? `<ul class="mastery result-mastery" aria-label="Mastery medals">${mast.map((m, i) => {
-          const isNew = newMedals.includes(m.id), have = mHave.includes(m.id) || isNew, now = doneM.includes(m.id);
-          return `<li class="${have ? 'got' : ''} ${isNew ? 'new' : ''}" style="--i:${i}">${medalSvg(have, isNew ? 'new' : '')}<span>${esc(m.text)}</span>${isNew ? '<em>New medal!</em>' : now ? '<em class="again">Done again</em>' : ''}</li>`;
-        }).join('')}</ul>` : ''}
-        ${won && sk >= 2 ? `<p class="streak-line">${ICON.flame}<span><b>${sk} wins in a row!</b>${skSp ? ` Next ${level.tour ? 'stop' : 'level'} starts with ${aOrAn(esc(SPECIAL_NAME[skSp] || skSp))}.` : ''}</span></p>` : ''}
+        ${won && mast.length ? `<details class="r-medals ${newMedals.length ? 'has-new' : ''}" ${firstMedal ? 'open' : ''}>
+          <summary><span class="rm-icons">${mast.map(m => { const isNew = newMedals.includes(m.id); return medalSvg(mHave.includes(m.id) || isNew, isNew ? 'new' : ''); }).join('')}</span>
+            <b>${newMedals.length ? (newMedals.length === 1 ? `New medal: ${esc(mast.find(m => m.id === newMedals[0])?.text || '')}` : `${newMedals.length} new medals!`) : `Medals ${mHave.length}/${mast.length}`}</b></summary>
+          ${firstMedal ? '<p class="rm-explain">Medals are bonus tasks – three on every level. Collect them to unlock outfits in the wardrobe!</p>' : ''}
+          <ul class="mastery result-mastery" aria-label="Medals">${mast.map((m, i) => {
+            const isNew = newMedals.includes(m.id), have = mHave.includes(m.id) || isNew, now = doneM.includes(m.id);
+            return `<li class="${have ? 'got' : ''} ${isNew ? 'new' : ''}" style="--i:${i}">${medalSvg(have)}<span>${esc(m.text)}</span>${isNew ? '<em>New!</em>' : now ? '<em class="again">Done again</em>' : ''}</li>`;
+          }).join('')}</ul></details>` : ''}
         ${newFriends.map((id, i) => { const r = rareById(id); return `<div class="friend-card" style="--i:${i}">
           <svg class="friend-fig" viewBox="0 -24 100 124" aria-hidden="true">${rareFig(r, { face: 'happy', RH: [76, 16], LH: [37, 74] }, 5)}</svg>
           <div class="friend-txt"><p class="friend-new">New friend!</p><b>${esc(r.name)}</b>${r.title ? `<small>${esc(r.title)}</small>` : ''}<small class="friend-add">Added to your album</small></div>
           <button class="btn small" data-act="album">${ALBUM_SVG}<span>Album</span></button></div>`; }).join('')}
-        ${unlocks.length ? `<ul class="unlocks">${unlocks.map(u => `<li>${u}</li>`).join('')}</ul>` : ''}
-        ${stories.map(c => `<section class="town-news"><p class="tn-head">${ICON.town}<span>Chapter ${c.id} complete – news from town</span></p>${storyHtml(c, 'anim')}</section>`).join('')}
-        ${townNews || stories.length ? `<button class="btn small town-go" data-act="town">${ICON.town}<span>Visit the town</span></button>` : ''}
+        ${chips.length ? `<ul class="r-chips">${chips.map((c, i) => `<li style="--i:${i}">${c.act ? `<button class="r-chip" type="button" data-act="${c.act}">` : '<span class="r-chip">'}${c.ico}<span>${c.html}</span>${c.act ? '<i class="rc-go" aria-hidden="true">›</i></button>' : '</span>'}</li>`).join('')}</ul>` : ''}
         ${level.daily ? `<pre class="share-preview" aria-label="Result to share">${esc(shareText(level, score, stars, roundPts))}</pre>` : ''}
-        <div class="result-actions">
-          ${level.daily
-            ? `<button class="btn go" data-act="copy" data-silent="1">${ICON.copy}<span>Copy result</span></button>
-               <button class="btn" data-act="again">Play again</button><button class="btn" data-act="home">Home</button>`
-            : level.tour
-              ? `${nextStop ? `<button class="btn go" data-act="nextstop">Next stop</button>` : ''}
-               <button class="btn ${!nextStop ? 'go' : ''}" data-act="again">${won ? 'Again' : 'Try again'}</button>
-               <button class="btn" data-act="home">Home</button>`
-              : `${nextOpen ? `<button class="btn go" data-act="next">Next level</button>` : ''}
-               <button class="btn ${!nextOpen ? 'go' : ''}" data-act="again">${won ? 'Again' : 'Try again'}</button>
-               <button class="btn" data-act="map">Map</button>`}
-        </div>
-      </article>`, { ...(info.opts || {}), focus: '.result-actions .btn.go' });
+      </article>
+      <div class="actionbar result-actions">
+        ${level.daily
+          ? `<button class="btn go" data-act="copy" data-silent="1">${ICON.copy}<span>Copy result</span></button>
+             <button class="btn" data-act="again">Play again</button><button class="btn" data-act="home">Home</button>`
+          : level.tour
+            ? `${nextStop ? `<button class="btn go" data-act="nextstop">Next stop</button>` : ''}
+             <button class="btn ${!nextStop ? 'go' : ''}" data-act="again">${won ? 'Again' : 'Try again'}</button>
+             <button class="btn" data-act="home">Home</button>`
+            : `${nextOpen ? `<button class="btn go" data-act="next">Next level</button>` : ''}
+             <button class="btn ${!nextOpen ? 'go' : ''}" data-act="again">${won ? 'Again' : 'Try again'}</button>
+             <button class="btn" data-act="map">Map</button>`}
+      </div>
+      ${stories.length ? `<div class="sheet story-sheet" hidden>
+        <div class="sheet-card" role="dialog" aria-modal="true" aria-label="News from town">
+          ${stories.map(c => `<p class="tn-head">${ICON.town}<span>Chapter ${c.id} complete – news from town</span></p>${storyHtml(c, 'anim')}`).join('')}
+          <button class="btn go" data-act="town">${ICON.town}<span>Visit the town</span></button>
+          <button class="btn" data-act="story-close">Later</button>
+        </div></div>` : ''}`, { ...(info.opts || {}), focus: '.result-actions .btn.go' });
     scope.data.level = level;
     announce(`${title.replace(/\s*…/g, '').replace(/[.!]+$/, '')}. ${fmt(score)} points${won && !level.daily ? `, ${stars} of 3 stars` : ''}.${newBest ? ' New record!' : ''}${!won && !level.daily ? ' ' + failText(level, state) : ''}`);
     $(scope, '[data-act=again]')?.addEventListener('click', () => start(level));
@@ -2207,8 +2564,20 @@ export function createUI(rootEl, deps = {}) {
     $(scope, '[data-act=home]')?.addEventListener('click', () => home({ back: true }));
     $(scope, '[data-act=next]')?.addEventListener('click', () => { if (next) play(next); });
     $(scope, '[data-act=nextstop]')?.addEventListener('click', () => { if (nextStop) play(nextStop); });
-    $(scope, '[data-act=town]')?.addEventListener('click', () => town());
+    for (const b of $$(scope, '[data-act=town]')) b.addEventListener('click', () => town());
+    for (const b of $$(scope, '[data-act=wardrobe]')) b.addEventListener('click', () => wardrobe());
+    // kapittelhistorien: eget ark når tellingen er ferdig (kan åpnes igjen fra brikken)
+    const ss = $(scope, '.story-sheet');
+    if (ss) {
+      const sctl = sheetCtl(scope, ss, { initial: '[data-act=town]' });
+      ss.addEventListener('click', e => { if (e.target === ss) sctl.close(); });
+      ss.querySelector('[data-act=story-close]')?.addEventListener('click', () => sctl.close());
+      for (const b of $$(scope, '[data-act=story]')) b.addEventListener('click', () => sctl.open());
+      later(scope, () => { if (cur === scope && !openSheets.length) sctl.open(); }, reduced() ? 600 : 2600);
+    }
     for (const b of $$(scope, '[data-act=album]')) b.addEventListener('click', () => album());
+    for (const b of $$(scope, '[data-act=combos]')) b.addEventListener('click', () => album({ section: 'combos', fresh: freshCombos }));
+    for (const b of $$(scope, '[data-act=souvenirs]')) b.addEventListener('click', () => tourJourney({ focus: 'souvenirs' }));
     const cp = $(scope, '[data-act=copy]');
     if (cp) cp.addEventListener('click', async () => {
       const ok = await copyText(shareText(level, score, stars, roundPts));
@@ -2221,6 +2590,7 @@ export function createUI(rootEl, deps = {}) {
     if (chests.length || drec?.reward?.length || fest?.length) later(scope, () => snd('chest'), 2300);
     if (newMedals.length) later(scope, () => snd('star', 2), 2000);
     if (newFriends.length) later(scope, () => snd('clasp'), 2500);
+    if (freshCombos.length || souv?.isNew) later(scope, () => snd('star', 1), 2200);
     return scope;
   }
   // det som mangler, i vanlige ord: ["2 crates", "2,950 points"]
@@ -2465,7 +2835,7 @@ export function createUI(rootEl, deps = {}) {
   // (2–3 kort med pris). Scenen tegner det som er bygd; prosjektene du kan velge nå står som lyse silhuetter.
   // Kapittel-historiene (CHAPTERS[].story) vises én gang når kapittelet er ferdig, og listes under «Town stories».
   // Uten store.townState (eldre store) vises byen som før: terskler for reddede figurer.
-  const TW = 640, TH = 440, GROUND = 262;
+  const TH = 480, GROUND = 236, FRONT = 428;
   const PROJ = () => (Array.isArray(S.PROJECTS) && S.PROJECTS.length ? S.PROJECTS : null);
   function townInfo() {
     const P = PROJ();
@@ -2495,35 +2865,36 @@ export function createUI(rootEl, deps = {}) {
   const storyHtml = (ch, cls = '') => `<div class="story ${cls}">${storyOf(ch).map((l, i) => `<p class="story-line" style="--i:${i}">${whoFace(l.who)}<span><b>${esc(l.who || 'Someone')}</b>${esc(l.text)}</span></p>`).join('')}</div>`;
   const HELPER_ICO = () => `<svg class="helper-ico" viewBox="24 -4 52 54" aria-hidden="true">${F.fig(2, { face: 'happy', shadow: false }, 4, { hood: 'bear' })}</svg>`;
 
-  // hvilket bygg et prosjekt er (id først, så navnet), og hvor i scenen det står
+  // ── pass 5 wave 2: byen som panorama ──
+  // To rader: bak står de høye byggene på bakken, foran de lave tingene langs promenaden. Hvert bygg har sin egen
+  // plass (ingen overlapper), bredden vokser med antall bygg og pynt, og på mobil rulles scenen sideveis.
+  // Gående: én gruppe i bakgata (bak forreste rad) og én på promenaden (foran alt).
   const KIND_RX = [['rink', /rink|skat|sled|snow|winter|frost|^ice|\bice\b/], ['houses', /house|home|cottage/], ['bakery', /bak|bread|bun|caf|shop/], ['square', /square|party|plaza/], ['circus', /circus|tent/],
     ['fountain', /fountain/], ['carousel', /carousel|merry/], ['bandstand', /band|music|gazebo/], ['ferris', /ferris|wheel/],
     ['bridge', /bridge|lantern/], ['stage', /stage|festival|theat/], ['garden', /garden|flower|park/], ['balloon', /balloon|airship/],
     ['playground', /play|swing/], ['lighthouse', /lighthouse|tower/]];
   const kindOf = p => {
+    if (p && p.__kind) return p.__kind;
     for (const [k, rx] of KIND_RX) if (rx.test(String(p.id).toLowerCase())) return k;
     for (const [k, rx] of KIND_RX) if (rx.test(String(p.name || '').toLowerCase())) return k;
     return 'generic';
   };
-  const SLOT = {
-    FA: { x: 396, y: GROUND - 22, layer: 0 }, FB: { x: 286, y: GROUND - 58, layer: 0 },
-    B1: { x: 102, y: GROUND, layer: 1 }, B2: { x: 252, y: GROUND, layer: 1 }, B3: { x: 380, y: GROUND, layer: 1 }, B4: { x: 544, y: GROUND, layer: 1 },
-    F1: { x: 92, y: GROUND + 52, layer: 2 }, F2: { x: 248, y: GROUND + 52, layer: 2 }, F3: { x: 404, y: GROUND + 52, layer: 2 }, F4: { x: 560, y: GROUND + 52, layer: 2 },
-    SKY: { x: 104, y: 128, layer: -1 }, DECO: { x: 0, y: 0, layer: 3 },
-    // pass 4: forgrunnen helt nederst – lyktebrua over en bekk nede til venstre, skøytebanen nede til høyre
-    BR: { x: 128, y: TH - 8, layer: 3, creek: true }, RK: { x: 514, y: TH - 10, layer: 3 },
-  };
-  const KIND_SLOT = { houses: 'B1', bakery: 'B2', stage: 'B3', circus: 'B4', ferris: 'FA', bridge: 'BR', fountain: 'F1', bandstand: 'F2', square: 'F3', carousel: 'F4', balloon: 'SKY', garden: 'DECO', rink: 'RK' };
-  const FREE_SLOTS = ['F2', 'B2', 'F3', 'B3', 'FB', 'F1', 'F4', 'FA', 'RK', 'BR'];
-  // utsnitt rundt bygget (til de små kortene): [x0, y0, w, h] relativt til (x, bunn)
+  const ROW_OF = { houses: 'B', bakery: 'B', circus: 'B', ferris: 'B', stage: 'B', balloon: 'B', lighthouse: 'B', generic: 'B', clock: 'B', treehouse: 'B', fireworks: 'B',
+    square: 'F', garden: 'F', fountain: 'F', carousel: 'F', bandstand: 'F', bridge: 'F', rink: 'F', playground: 'F', statue: 'F', pond: 'F', stall: 'F' };
+  // utsnitt rundt bygget: [x0, y0, w, h] relativt til (midten, bunnlinja) – brukes til plass i raden og til kortene
   const KIND_BOX = { houses: [-100, -145, 200, 150], bakery: [-54, -118, 108, 122], square: [-76, -108, 152, 112], circus: [-96, -172, 192, 176],
     fountain: [-64, -90, 128, 106], carousel: [-76, -124, 152, 138], bandstand: [-62, -112, 124, 122], ferris: [-80, -178, 160, 182],
-    bridge: [-84, -94, 168, 102], stage: [-70, -112, 140, 120], garden: [-70, -60, 140, 70], balloon: [-40, -96, 80, 120], playground: [-64, -84, 128, 94],
-    lighthouse: [-36, -160, 72, 166], rink: [-104, -86, 208, 92], generic: [-50, -104, 100, 110] };
+    bridge: [-88, -100, 176, 112], stage: [-72, -124, 144, 128], garden: [-72, -34, 144, 40], balloon: [-46, -170, 92, 174], playground: [-64, -84, 128, 94],
+    lighthouse: [-36, -160, 72, 166], rink: [-104, -86, 208, 92], generic: [-50, -110, 100, 114],
+    // pynt (pass 5 wave 2)
+    statue: [-34, -112, 68, 116], pond: [-84, -44, 168, 50], clock: [-34, -184, 68, 188], fireworks: [-32, -176, 64, 180], treehouse: [-76, -176, 152, 180],
+    stall: [-80, -152, 160, 156], lamps: [-22, -96, 44, 100], benches: [-38, -40, 76, 44], flowerbeds: [-64, -34, 128, 38], bunting: [-72, -64, 144, 52], paint: [-34, -62, 68, 66] };
+  // pynt: som egne ting i en rad, eller lagt utover hele byen (lykter, benker, blomster, flagg, maling)
+  const DECOR_PLACE = { statue: 'F', pond: 'F', clock: 'B', fireworks: 'B', treehouse: 'B' };
   // tegning (x = midten, y = bunnlinja)
   function projArt(kind, x, y, p = {}) {
     switch (kind) {
-      case 'houses': return houses(x - 94, y);
+      case 'houses': return houses(x - 94, y, p.__paint);
       case 'bakery': return bakery(x, y);
       case 'square': return festplass(x - 70, y, 140);
       case 'circus': return circusTent(x - 92, y);
@@ -2531,29 +2902,55 @@ export function createUI(rootEl, deps = {}) {
       case 'carousel': return carousel(x, y);
       case 'bandstand': return bandstand(x, y);
       case 'ferris': return ferris(x, y);
-      case 'bridge': return (p.__creek ? creek(x, y) : '') + lanternBridge(x, y);
+      case 'bridge': return creek(x, y) + lanternBridge(x, y);
       case 'rink': return iceRink(x, y);
       case 'stage': return festStage(x, y);
-      case 'garden': return garden(x, y, p.__mini);
-      case 'balloon': return balloon(x, y);
+      case 'garden': return garden(x, y, true);
+      case 'balloon': return balloonPort(x, y);
       case 'playground': return playground(x, y);
       case 'lighthouse': return lighthouse(x, y);
+      case 'statue': return statue(x, y);
+      case 'pond': return pond(x, y);
+      case 'clock': return clockTower(x, y);
+      case 'fireworks': return fireworkTower(x, y);
+      case 'treehouse': return treehouse(x, y);
+      case 'stall': return souvenirStall(x, y, p.__souv || []);
+      case 'lamps': return lampPost(x, y);
+      case 'benches': return bench(x, y);
+      case 'flowerbeds': return garden(x, y, true);
+      case 'bunting': return buntingArc(x - 66, x + 66, y - 52, 14);
+      case 'paint': return paintPot(x, y);
       default: return cottage(x, y, nameHash(p.id));
     }
   }
-  // plassering av alle prosjekter (bygd eller ikke): samme prosjekt står alltid på samme sted
-  function townLayout(projects) {
-    const used = new Set(), out = [];
-    for (const p of projects) {
+  const ROW_GAP = 30, EDGE = 34;
+  // info = townInfo() (+ decor, souvenirs) -> {W, items:[{p, kind, row, x, y, state:'built'|'ghost', decor?}]}
+  function townLayout(info, minW = 640) {
+    const built = new Set(info.built), avail = new Set(info.available.map(p => p.id));
+    const rows = { B: [], F: [] };
+    for (const p of info.projects) {
+      const state = built.has(p.id) ? 'built' : avail.has(p.id) ? 'ghost' : null;
+      if (!state) continue;
       const kind = kindOf(p);
-      let slot = KIND_SLOT[kind];
-      if (slot && slot !== 'DECO' && slot !== 'SKY' && used.has(slot)) slot = null;
-      if (!slot) slot = FREE_SLOTS.find(s => !used.has(s)) || null;
-      if (!slot) continue;
-      if (slot !== 'DECO') used.add(slot);
-      out.push({ p, kind: slot === KIND_SLOT[kind] ? kind : (kind === 'playground' || kind === 'lighthouse' ? kind : 'generic'), slot });
+      rows[ROW_OF[kind] || 'B'].push({ p, kind, state });
     }
-    return out;
+    for (const id of info.decor || []) if (DECOR_PLACE[id]) rows[DECOR_PLACE[id]].push({ p: { id: 'decor-' + id, name: '' }, kind: id, state: 'built', decor: true });
+    if ((info.souvenirs || []).length) rows.F.push({ p: { id: 'stall', name: 'Souvenir Stall', __souv: info.souvenirs }, kind: 'stall', state: 'built', decor: true });
+    const widthOf = L => L.reduce((a, o) => a + KIND_BOX[o.kind][2], 0) + ROW_GAP * Math.max(0, L.length - 1);
+    const W = Math.max(minW, Math.ceil(Math.max(widthOf(rows.B), widthOf(rows.F)) + EDGE * 2));
+    const items = [];
+    for (const r of ['B', 'F']) {
+      const L = rows[r]; if (!L.length) continue;
+      const w = widthOf(L), slack = Math.max(0, W - EDGE * 2 - w), e = Math.min(150, slack / (L.length + 1));
+      // forreste rad forskjøvet litt, så den ikke står rett foran den bakre
+      let cx = (W - (w + e * (L.length - 1))) / 2 + (r === 'F' && slack > 80 ? Math.min(40, slack / 8) * (L.length % 2 ? 1 : -1) : 0);
+      for (const o of L) {
+        const b = KIND_BOX[o.kind];
+        items.push({ ...o, row: r, x: f1(cx - b[0]), y: r === 'B' ? GROUND : FRONT });
+        cx += b[2] + ROW_GAP + e;
+      }
+    }
+    return { W, items };
   }
   const townDefs = `<defs>
       <linearGradient id="tsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky1"/><stop offset="1" class="sky2"/></linearGradient>
@@ -2561,62 +2958,147 @@ export function createUI(rootEl, deps = {}) {
       <pattern id="tstripe" width="24" height="10" patternUnits="userSpaceOnUse"><rect width="12" height="10" fill="#ef476f"/><rect x="12" width="12" height="10" fill="#fff6ea"/></pattern>
       <pattern id="tstripe2" width="20" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="#3fa7f5"/><rect x="10" width="10" height="10" fill="#fff6ea"/></pattern>
       <pattern id="tstripe3" width="16" height="10" patternUnits="userSpaceOnUse"><rect width="8" height="10" fill="#1fc98e"/><rect x="8" width="8" height="10" fill="#fff6ea"/></pattern>
+      <filter id="tstone" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".24 .46 .1 0 .2  .24 .46 .1 0 .19  .24 .46 .1 0 .18  0 0 0 1 0"/></filter>
     </defs>`;
-  // info = townInfo(); opts.just = id som nettopp ble bygd (vokser opp), opts.ghosts = false skjuler silhuettene
-  function townScene(info, opts = {}) {
-    const lay = townLayout(info.projects);
-    const built = new Set(info.built), avail = new Set(info.available.map(p => p.id));
-    let s = `${townDefs}
-    <rect width="${TW}" height="${TH}" fill="url(#tsky)"/>
-    <circle class="sun" cx="540" cy="70" r="30"/>
-    <g class="clouds"><g class="cloud c1"><ellipse cx="120" cy="70" rx="38" ry="14"/><ellipse cx="146" cy="60" rx="24" ry="16"/></g>
-      <g class="cloud c2"><ellipse cx="380" cy="44" rx="30" ry="10"/><ellipse cx="398" cy="37" rx="18" ry="12"/></g></g>`;
-    const piece = (L, layer) => L.filter(o => SLOT[o.slot].layer === layer).sort((a, b) => SLOT[a.slot].y - SLOT[b.slot].y).map(o => {
-      const sl = SLOT[o.slot], art = projArt(o.kind, sl.x, sl.y, sl.creek ? { ...o.p, __creek: true } : o.p);
-      if (built.has(o.p.id)) return o.p.id === opts.just ? `<g class="pj just" style="transform-origin:${sl.x}px ${sl.y}px">${art}</g>` : `<g class="pj">${art}</g>`;
-      if (avail.has(o.p.id) && opts.ghosts !== false) return `<g class="ghost-sil" aria-hidden="true">${art}</g>`;
-      return '';
-    }).join('');
-    s += piece(lay, -1);
-    s += `<path class="hill2" d="M0,${GROUND - 40} Q120,${GROUND - 92} 250,${GROUND - 46} T520,${GROUND - 58} T${TW},${GROUND - 50} V${GROUND + 2} H0Z"/>`;
-    s += piece(lay, 0);
-    s += `<path class="hill1" d="M0,${GROUND - 14} Q160,${GROUND - 50} 330,${GROUND - 18} T${TW},${GROUND - 24} V${GROUND + 2} H0Z"/>
-    <rect y="${GROUND}" width="${TW}" height="${TH - GROUND}" fill="url(#tgrass)"/>
-    <path class="road" d="M0,${GROUND + 70} C160,${GROUND + 56} 420,${GROUND + 92} ${TW},${GROUND + 72} V${GROUND + 128} C420,${GROUND + 150} 180,${GROUND + 112} 0,${GROUND + 126}Z"/>`;
-    s += piece(lay, 1) + piece(lay, 2) + piece(lay, 3);
+  // skilt foran en planlagt tomt: navn og pris
+  // skilt over en planlagt tomt (navn og pris) og en stiplet tomt på bakken
+  function plotSign(o) {
+    const p = o.p, b = KIND_BOX[o.kind] || KIND_BOX.generic, name = String(p.name || ''), w = Math.max(96, Math.min(190, name.length * 9.6 + 26));
+    const top = Math.max(52, o.y + b[1] - 6);
+    return `<ellipse class="plot" cx="${o.x}" cy="${o.y - 2}" rx="${f1(b[2] / 2 - 4)}" ry="9"/>
+      <g class="tsign" transform="translate(${o.x},${f1(top)})"><path d="M0,0v8" stroke="#8a6a4a" stroke-width="4" stroke-linecap="round"/>
+      <rect x="${f1(-w / 2)}" y="-44" width="${f1(w)}" height="44" rx="9" fill="#fff6ea" stroke="#a86c3c" stroke-width="3"/>
+      <text class="tsign-n" x="0" y="-25" text-anchor="middle">${esc(name)}</text>
+      <text class="tsign-s" x="0" y="-8" text-anchor="middle">${fmt(p.cost | 0)} helpers</text></g>`;
+  }
+  // info = townInfo() + {decor, souvenirs}; L = townLayout(...); opts.just = nettopp bygd (vokser opp), opts.sel = valgt plan
+  function townScene(info, L, opts = {}) {
+    const W = L.W, own = new Set(info.decor || []), paint = own.has('paint');
+    let s = `${townDefs}<rect width="${W}" height="${TH}" fill="url(#tsky)"/><circle class="sun" cx="${W - 90}" cy="64" r="30"/><g class="clouds">`;
+    for (let i = 0, n = Math.max(2, Math.round(W / 300)); i < n; i++) {
+      const cx = 80 + i * (W - 120) / Math.max(1, n - 1) + (hash(i, 9) % 60) - 30, cy = 36 + hash(i, 4) % 44, k = .7 + (hash(i, 2) % 5) * .1;
+      s += `<g class="cloud c${1 + i % 2}"><ellipse cx="${f1(cx)}" cy="${cy}" rx="${f1(36 * k)}" ry="${f1(13 * k)}"/><ellipse cx="${f1(cx + 24 * k)}" cy="${f1(cy - 9 * k)}" rx="${f1(22 * k)}" ry="${f1(15 * k)}"/></g>`;
+    }
+    s += '</g>';
+    // bakker over hele bredden
+    let h2 = `M0,${GROUND - 40}`, h1 = `M0,${GROUND - 16}`;
+    for (let x = 0, i = 0; x < W; x += 260, i++) { h2 += ` Q${x + 130},${GROUND - 96 + (i % 2) * 30} ${x + 260},${GROUND - 46 - (i % 3) * 6}`; h1 += ` Q${x + 130},${GROUND - 50 + (i % 2) * 14} ${x + 260},${GROUND - 18}`; }
+    s += `<path class="hill2" d="${h2} V${GROUND + 2} H0Z"/><path class="hill1" d="${h1} V${GROUND + 2} H0Z"/>`;
+    if (own.has('bunting')) for (let x = 20; x < W - 40; x += 210) s += buntingArc(x, Math.min(W - 10, x + 190), GROUND - 150 + (hash(x, 3) % 20), 22);
+    const one = o => {
+      const art = projArt(o.kind, o.x, o.y, paint ? { ...o.p, __paint: true } : o.p);
+      if (o.state === 'built') return o.p.id === opts.just ? `<g class="pj just" data-pid="${esc(o.p.id)}" style="transform-origin:${o.x}px ${o.y}px">${art}</g>` : `<g class="pj" data-pid="${esc(o.p.id)}">${art}</g>`;
+      if (opts.ghosts === false) return '';
+      return `<g class="ghost ${opts.sel === o.p.id ? 'sel' : ''}" data-pid="${esc(o.p.id)}"><g class="ghost-sil" aria-hidden="true">${art}</g>${plotSign(o)}</g>`;
+    };
+    const row = r => L.items.filter(o => o.row === r).map(one).join('');
+    s += row('B');
+    s += `<rect y="${GROUND}" width="${W}" height="${TH - GROUND}" fill="url(#tgrass)"/>
+      <path class="road" d="M0,${GROUND + 12} C${W * .3},${GROUND + 4} ${W * .6},${GROUND + 22} ${W},${GROUND + 10} V${GROUND + 96} C${W * .6},${GROUND + 108} ${W * .3},${GROUND + 88} 0,${GROUND + 100}Z"/>`;
+    if (own.has('lamps')) for (let x = 70; x < W - 30; x += 170) s += lampPost(x, GROUND + 14);
+    s += '<g class="walkers wb"></g>';
+    s += `<path class="prom" d="M0,${FRONT - 6} C${W * .35},${FRONT - 12} ${W * .65},${FRONT} ${W},${FRONT - 8} V${TH} H0Z"/>`;
+    s += row('F');
+    if (own.has('benches')) {
+      const fr = L.items.filter(o => o.row === 'F').sort((a, b) => a.x - b.x), xs = [];
+      for (let i = 0; i + 1 < fr.length; i++) { const a = fr[i].x + KIND_BOX[fr[i].kind][0] + KIND_BOX[fr[i].kind][2], b = fr[i + 1].x + KIND_BOX[fr[i + 1].kind][0]; if (b - a > 60) xs.push((a + b) / 2); }
+      if (!xs.length) xs.push(W * .25, W * .75);
+      for (const x of xs) s += bench(f1(x), FRONT + 6);
+    }
+    if (own.has('flowerbeds')) {
+      const fl = (x, y, c) => `<g class="flower"><path d="M${x},${y}v-9" stroke="#2f8a4a" stroke-width="2"/><circle cx="${x}" cy="${y - 11}" r="4.4" fill="${c}"/><circle cx="${x}" cy="${y - 11}" r="1.6" fill="#fff3c4"/></g>`;
+      for (let i = 0, x = 12; x < W; i++, x += 34 + (i % 3) * 6) s += fl(x, TH - 3 - (i % 2) * 4, COLOR_HEX[(i * 5) % 6]);
+    }
+    s += '<g class="walkers wf"></g>';
     return s;
   }
-  // lite bilde av ett prosjekt (til kortene)
+  // lite bilde av ett prosjekt eller én pynt (til kortene)
   function projMini(p, cls = 'proj-art') {
-    const k = (townLayout(PROJ() || [p]).find(o => o.p.id === p.id)?.kind) || kindOf(p);
-    const [x0, y0, w, h] = KIND_BOX[k] || KIND_BOX.generic, pad = 6;
-    const cx = 0, by = 0;
-    return `<svg class="${cls} tmini" viewBox="${x0 - pad} ${y0 - pad} ${w + pad * 2} ${h + pad * 2}" aria-hidden="true">${projArt(k, cx, by, { ...p, __mini: true })}</svg>`;
+    const k = kindOf(p), [x0, y0, w, h] = KIND_BOX[k] || KIND_BOX.generic, pad = 6;
+    return `<svg class="${cls} tmini" viewBox="${x0 - pad} ${y0 - pad} ${w + pad * 2} ${h + pad * 2}" aria-hidden="true">${k === 'statue' ? townDefs : ''}${projArt(k, 0, 0, { ...p, __mini: true })}</svg>`;
   }
+  // pynt og suvenirer (feature-detect mot store)
+  const decorInfo = () => { if (!fnS('decorState')) return null; try { return S.decorState(data); } catch (e) { console.error(e); return null; } };
+  const souvenirIds = () => Object.entries(data.souvenirs || {}).filter(([, n]) => (n | 0) > 0).map(([id]) => id);
+  const DECOR_LIST = () => (Array.isArray(S.DECORATIONS) ? S.DECORATIONS : []);
+  // gående: de siste reddede (navn, hvor, replikk, kjæledyr) – n vokser med hvor mange som bor i byen
+  function folkList(n) {
+    let out = [];
+    if (fnS('townFolk')) { try { out = S.townFolk(data, n) || []; } catch (e) { console.error(e); out = []; } }
+    if (!out.length) {
+      const people = data.people || [], tot = people.reduce((a, b) => a + Math.max(0, b | 0), 0);
+      for (let i = 0; i < n && tot; i++) {
+        let x = hash(i, 31) % tot, c = 0; for (; c < 6; c++) { x -= Math.max(0, people[c] | 0); if (x < 0) break; }
+        out.push({ id: -1 - i, name: '', color: Math.min(5, c), hood: data.hood || 'bear', where: 'Rescued on the board', line: '', pet: null, old: true });
+      }
+    }
+    return out;
+  }
+  const walkerCount = (total, W) => clamp(Math.round(5 + Math.log2(1 + total / 25) * 2.6), total ? 4 : 0, Math.min(24, Math.round(W / 52)));
 
   function town(opts = {}) {
-    const info = townInfo();
+    const info0 = townInfo();
     const total = data.totalRescued | 0, people = data.people || [];
     const doneCh = CHAPTERS.filter(ch => storyOf(ch).length && chapterDone(ch));
-    const scope = mount('town', `${topbar('Town', 'home', `<span class="pill helpers-pill" title="${info.modern ? 'Helpers ready to build' : 'Rescued figures'}">${HELPER_ICO()}<b data-t="helpers">${fmt(info.helpers)}</b>&nbsp;${info.modern ? (info.helpers === 1 ? 'helper' : 'helpers') : 'rescued'}</span>`)}
+    const nSouv = souvenirIds().length, tourOn = tourUnlocked();
+    const bdays = Array.isArray(data.birthdays) ? data.birthdays : [];
+    const scope = mount('town', `${topbar('Town', 'home', `<span class="pill helpers-pill" title="${info0.modern ? 'Helpers ready to build' : 'Rescued figures'}">${HELPER_ICO()}<b data-t="helpers">${fmt(info0.helpers)}</b>&nbsp;${info0.modern ? (info0.helpers === 1 ? 'helper' : 'helpers') : 'rescued'}</span>`)}
       <div class="town-wrap">
-        <svg class="town" viewBox="0 0 ${TW} ${TH}" role="img" aria-label="The town: ${esc(info.built.map(id => info.projects.find(p => p.id === id)?.name).filter(Boolean).join(', ') || 'nothing built yet')}">
-          <g class="town-scene">${townScene(info)}</g>
-          <g class="walkers"></g>
-          <g class="town-fx"></g>
-        </svg>
+        <div class="town-pan" tabindex="0" aria-label="The town – swipe to look around">
+          <svg class="town" viewBox="0 0 640 ${TH}" role="img" aria-label="The town: ${esc(info0.built.map(id => info0.projects.find(p => p.id === id)?.name).filter(Boolean).join(', ') || 'nothing built yet')}">
+            <g class="town-scene"></g><g class="town-fx"></g>
+          </svg>
+        </div>
+        <button class="pan-btn pan-l" type="button" aria-label="Look left" hidden>‹</button>
+        <button class="pan-btn pan-r" type="button" aria-label="Look right" hidden>›</button>
         <p class="town-banner" aria-live="polite" hidden></p>
-        ${total ? '' : '<p class="town-empty">Rescue figures in the levels and they’ll move in here!</p>'}
+        <div class="folk-card" role="dialog" aria-label="Townsfolk" hidden></div>
+        ${total ? '<p class="town-tip">Tap someone to say hi!</p>' : '<p class="town-empty">Rescue figures in the levels and they’ll move in here!</p>'}
       </div>
       <section class="card town-card" aria-label="Build"></section>
       ${doneCh.length ? `<section class="card town-stories"><h3 class="sub-h">Town stories</h3>
         ${doneCh.slice().reverse().map((ch, i) => `<details class="story-item" ${i === 0 ? 'open' : ''}><summary><span class="ch-num" style="--ch:${chColor(ch)}">${ch.id}</span><b>${esc(ch.name)}</b></summary>${storyHtml(ch)}</details>`).join('')}</section>` : ''}
-      ${RARES().length ? `<button class="btn row-btn" data-act="album"><span class="row-ico ri-album">${ALBUM_SVG}</span><span class="row-txt"><b>Album</b><small>${albumKnown().length} of ${RARES().length} friends met</small></span><span class="row-chev" aria-hidden="true">›</span></button>` : ''}
+      ${RARES().length || tourOn || nSouv ? `<div class="row-btns">
+        ${RARES().length ? `<button class="btn row-btn" data-act="album"><span class="row-ico ri-album">${ALBUM_SVG}</span><span class="row-txt"><b>Album</b><small>${albumKnown().length} of ${RARES().length} friends met${combosCount() ? ` · ${combosCount()} combos` : ''}</small></span><span class="row-chev" aria-hidden="true">›</span></button>` : ''}
+        ${tourOn || nSouv ? `<button class="btn row-btn" data-act="tourj"><span class="row-ico ri-tour">${FLAG_SVG}</span><span class="row-txt"><b>Tour souvenirs</b><small>${nSouv} of ${SOUVENIRS().length || 12} collected</small></span><span class="row-chev" aria-hidden="true">›</span></button>` : ''}
+      </div>` : ''}
       <div class="card town-folk"><h3 class="sub-h">Rescued so far: ${fmt(total)}</h3>
-        <ul class="people">${COLOR_HEX.map((c, i) => `<li><svg viewBox="24 -4 52 54" aria-hidden="true">${F.fig(i, { face: 'happy', shadow: false }, 5 + i, look())}</svg><b>${fmt(people[i] || 0)}</b><span>${COLOR_PL[i]}</span></li>`).join('')}</ul></div>`, opts);
+        <ul class="people">${COLOR_HEX.map((c, i) => `<li><svg viewBox="24 -4 52 54" aria-hidden="true">${F.fig(i, { face: 'happy', shadow: false }, 5 + i, look())}</svg><b>${fmt(people[i] || 0)}</b><span>${COLOR_PL[i]}</span></li>`).join('')}</ul>
+        <div class="newest"></div>
+        ${bdays.length ? `<p class="bday-note">${PARTY_SVG}<span><b>${fmt(data.birthdaysTotal || bdays.length)}</b> ${(data.birthdaysTotal || bdays.length) === 1 ? 'birthday' : 'birthdays'} celebrated – most recently <b>${esc(bdays[bdays.length - 1].name)}</b>${bdays[bdays.length - 1].levelName ? ` in ${esc(bdays[bdays.length - 1].levelName)}` : ''}.</span></p>` : ''}
+      </div>`, opts);
     wireBack(scope, 'home');
     $(scope, '[data-act=album]')?.addEventListener('click', () => album({ from: 'town' }));
-    const cardEl = $(scope, '.town-card');
+    $(scope, '[data-act=tourj]')?.addEventListener('click', () => tourJourney({ from: 'town', focus: 'souvenirs' }));
+    const pan = $(scope, '.town-pan'), svg = $(scope, '.town'), sceneEl = $(scope, '.town-scene'), cardEl = $(scope, '.town-card');
+    const T = scope.data.town = { L: null, info: null, sel: null, folk: [] };
+    const fullInfo = () => { const inf = townInfo(); const d = decorInfo(); return { ...inf, decor: d ? d.owned : [], souvenirs: souvenirIds() }; };
+    // tegn scenen: bredden fra panoramaets høyde (minst én skjermbredde)
+    const paintScene = (o = {}) => {
+      const inf = fullInfo();
+      const h = pan.clientHeight || 300, cw = pan.clientWidth || 360;
+      const L = townLayout(inf, Math.ceil(TH * cw / h));
+      T.L = L; T.info = inf;
+      svg.setAttribute('viewBox', `0 0 ${L.W} ${TH}`);
+      svg.style.width = `${Math.round(L.W / TH * h)}px`;
+      sceneEl.innerHTML = townScene(inf, L, { just: o.just, sel: T.sel });
+      const over = L.W / TH * h > cw + 4;
+      for (const b of $$(scope, '.pan-btn')) b.hidden = !over;
+      return L;
+    };
+    const itemOf = id => T.L?.items.find(o => o.p.id === id);
+    const scrollToX = (x, smoothScroll = true) => {
+      const h = pan.clientHeight || 300, px = x / TH * h - pan.clientWidth / 2;
+      try { pan.scrollTo({ left: Math.max(0, px), behavior: smoothScroll && !reduced() ? 'smooth' : 'auto' }); } catch (e) { pan.scrollLeft = Math.max(0, px); }
+    };
+    paintScene();
+    // start: midt på det nyeste bygget (ellers midt i byen)
+    { const lastId = info0.built[info0.built.length - 1], it = lastId && itemOf(lastId); scrollToX(it ? it.x : (T.L.W / 2), false); }
+    for (const b of $$(scope, '.pan-btn')) b.addEventListener('click', () => { try { pan.scrollBy({ left: (b.classList.contains('pan-l') ? -1 : 1) * pan.clientWidth * .7, behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {} });
+    { let rt = 0; const onR = () => { clearTimeout(rt); rt = setTimeout(() => { if (cur === scope) paintScene(); }, 180); };
+      window.addEventListener('resize', onR); scope.cleanups.push(() => { window.removeEventListener('resize', onR); clearTimeout(rt); }); }
+
+    // ── byggekortene / pynt og festival ──
     const paintCards = inf => {
       const helpers = inf.helpers;
       if (!inf.modern) {
@@ -2627,78 +3109,165 @@ export function createUI(rootEl, deps = {}) {
         return;
       }
       const builtP = inf.built.map(id => inf.projects.find(p => p.id === id)).filter(Boolean);
-      // neste kapittel som låser opp nye planer: laveste kapittel blant de låste prosjektene
+      const complete = builtP.length >= inf.projects.length;
       const lockedCh = (inf.locked || []).map(p => p.chapter).filter(c => c > 0);
       const nxCh = lockedCh.length ? Math.min(...lockedCh) : null;
       const chName = id => CHAPTERS.find(c => c.id === id)?.name;
-      const laterTxt = !inf.available.length && builtP.length < inf.projects.length
+      const laterTxt = !inf.available.length && !complete
         ? `<p class="town-later">${ICON.lock}<span>${nxCh != null ? `Finish <b>Chapter ${esc(nxCh)}${chName(nxCh) ? ` · ${esc(chName(nxCh))}` : ''}</b> to plan the next building.` : 'Keep playing to plan the next building.'}</span></p>`
         : inf.available.length && builtP.length + inf.available.length < inf.projects.length && nxCh != null
           ? `<p class="town-later small">More plans after Chapter ${esc(nxCh)}.</p>` : '';
-      cardEl.innerHTML = `
-        <h3 class="sub-h">${inf.available.length ? 'Build next' : builtP.length >= inf.projects.length ? 'The town is complete!' : 'Build next'}</h3>
-        ${inf.available.length ? `<p class="town-help">Every figure you rescue becomes a helper. Choose what the town builds next!</p>
-        <ul class="proj-cards">${inf.available.map(p => {
-          const cost = Math.max(0, p.cost | 0), ok = helpers >= cost, miss = cost - helpers;
-          return `<li class="proj-card ${ok ? 'ready' : ''}">
+      const dec = complete ? decorInfo() : null;
+      const card = (p, ok, cost, attr, label, desc) => `<li class="proj-card ${ok ? 'ready' : ''} ${T.sel === p.id ? 'sel' : ''}" data-card="${esc(p.id)}">
             <span class="proj-pic">${projMini(p)}</span>
-            <div class="proj-txt"><b>${esc(p.name)}</b>${p.desc ? `<small>${esc(p.desc)}</small>` : ''}
+            <div class="proj-txt"><b>${esc(p.name)}</b>${desc ? `<small>${esc(desc)}</small>` : ''}
               ${ok ? '' : `<span class="mini-bar" aria-hidden="true"><i style="transform:scaleX(${f1(clamp(helpers / Math.max(1, cost), 0, 1) * 100) / 100})"></i></span>`}</div>
-            <button class="btn ${ok ? 'go' : ''} small proj-btn" data-build="${esc(p.id)}" ${ok ? '' : 'aria-disabled="true"'} aria-label="${ok ? `Build ${esc(p.name)} for ${cost} helpers` : `${esc(p.name)} needs ${miss} more helpers`}">
-              ${ok ? `<span>Build</span>` : ''}<span class="cost">${HELPER_ICO()}${fmt(cost)}</span></button>
-            ${ok ? '' : `<small class="proj-miss">${fmt(miss)} more ${miss === 1 ? 'helper' : 'helpers'}</small>`}</li>`;
-        }).join('')}</ul>` : builtP.length >= inf.projects.length ? '<p class="town-help">Every project is built – the festival can begin! Thank you for all your help.</p>' : ''}
-        ${laterTxt}
-        ${builtP.length ? `<ul class="built-list" aria-label="Built">${builtP.map(p => `<li>${ICON.check}<span>${esc(p.name)}</span></li>`).join('')}</ul>` : ''}`;
-      for (const b of cardEl.querySelectorAll('[data-build]')) b.addEventListener('click', () => doBuild(b.dataset.build, b));
+            <button class="btn ${ok ? 'go' : ''} small proj-btn" ${attr}="${esc(p.id)}" ${ok ? '' : 'aria-disabled="true"'} aria-label="${ok ? `${label} ${esc(p.name)} for ${cost} helpers` : `${esc(p.name)} needs ${cost - helpers} more helpers`}">
+              ${ok ? `<span>${label}</span>` : ''}<span class="cost">${HELPER_ICO()}${fmt(cost)}</span></button>
+            ${ok ? '' : `<small class="proj-miss">${fmt(cost - helpers)} more ${cost - helpers === 1 ? 'helper' : 'helpers'}</small>`}</li>`;
+      let html = `<h3 class="sub-h">${complete ? 'The town is complete!' : 'Build next'}</h3>`;
+      if (inf.available.length) {
+        html += `<p class="town-help">Every figure you rescue becomes a helper. Choose what the town builds next – tap a plan to see where it goes!</p>
+        <ul class="proj-cards">${inf.available.map(p => { const cost = Math.max(0, p.cost | 0); return card(p, helpers >= cost, cost, 'data-build', 'Build', p.desc); }).join('')}</ul>`;
+      }
+      html += laterTxt;
+      if (dec && dec.open) {
+        const fc = dec.festivalCost || S.FESTIVAL_COST || 500, fok = helpers >= fc;
+        html += `<div class="fest-box ${fok ? 'ready' : ''}">
+          <div class="fest-txt"><b>Throw a festival!</b><small>Music, lights and dancing in the streets. The town says thank you with a booster.${dec.festivals ? ` Festivals so far: <b>${dec.festivals}</b>.` : ''}</small></div>
+          <button class="btn ${fok ? 'go' : ''} proj-btn fest-btn" data-act="festival" ${fok ? '' : 'aria-disabled="true"'}>${fok ? '<span>Celebrate</span>' : ''}<span class="cost">${HELPER_ICO()}${fmt(fc)}</span></button>
+          ${fok ? '' : `<small class="proj-miss">${fmt(fc - helpers)} more helpers</small>`}</div>`;
+        if (dec.available.length) html += `<h3 class="sub-h">Decorate the town <small>${dec.owned.length}/${DECOR_LIST().length}</small></h3>
+          <ul class="proj-cards decor-cards">${dec.available.map(d => card({ ...d, __kind: d.id, id: d.id }, !!d.canBuy, d.cost | 0, 'data-decor', 'Buy', d.desc)).join('')}</ul>`;
+        else html += '<p class="town-help">Every decoration is up – the prettiest town in the land!</p>';
+        if (dec.owned.length) html += `<ul class="built-list decor-list" aria-label="Decorations">${dec.owned.map(id => `<li>${ICON.check}<span>${esc(DECOR_LIST().find(d => d.id === id)?.name || id)}</span></li>`).join('')}</ul>`;
+      } else if (complete) html += '<p class="town-help">Every project is built – the festival can begin! Thank you for all your help.</p>';
+      if (builtP.length) html += `<details class="built-wrap" ${complete ? '' : 'open'}><summary>Built: ${builtP.length} of ${inf.projects.length}</summary><ul class="built-list" aria-label="Built">${builtP.map(p => `<li>${ICON.check}<span>${esc(p.name)}</span></li>`).join('')}</ul></details>`;
+      cardEl.innerHTML = html;
+      for (const b of cardEl.querySelectorAll('[data-build]')) b.addEventListener('click', e => { e.stopPropagation(); doBuild(b.dataset.build, b); });
+      for (const b of cardEl.querySelectorAll('[data-decor]')) b.addEventListener('click', e => { e.stopPropagation(); doDecor(b.dataset.decor, b); });
+      cardEl.querySelector('[data-act=festival]')?.addEventListener('click', e => doFestival(e.currentTarget));
+      // trykk på et plankort: vis tomta i byen
+      for (const li of cardEl.querySelectorAll('.proj-card[data-card]')) li.addEventListener('click', e => {
+        if (e.target.closest('button')) return;
+        const it = itemOf(li.dataset.card); if (!it) return;
+        T.sel = li.dataset.card; paintScene();
+        for (const x of cardEl.querySelectorAll('.proj-card')) x.classList.toggle('sel', x === li);
+        scrollToX(it.x);
+        try { $(scope, '.town-wrap').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); } catch (er) {}
+      });
+    };
+    // et bevisst trykk per kjøp: rett etter et kjøp tegnes kortene på nytt under fingeren, så trykk de første 700 ms teller ikke
+    let buyLock = 0, festUntil = 0;
+    const locked = () => performance.now() < buyLock;
+    const refuse = (btn, txt) => { toast(txt, 2800); const c = btn.closest('.proj-card,.fest-box'); c?.classList.remove('nope'); void btn.offsetWidth; c?.classList.add('nope'); snd('thud'); };
+    const after = (o = {}) => {
+      persist(); buyLock = performance.now() + 700;
+      const inf2 = townInfo();
+      $(scope, '[data-t=helpers]').textContent = fmt(inf2.helpers);
+      T.sel = null; paintScene(o); paintCards(inf2);
+      return inf2;
     };
     const doBuild = (id, btn) => {
+      if (locked()) return;
       const inf = townInfo(), p = inf.available.find(x => x.id === id);
       if (!p) return;
-      if (inf.helpers < (p.cost | 0)) {
-        toast(`${p.name} needs ${fmt((p.cost | 0) - inf.helpers)} more helpers – rescue more figures in the levels!`, 2800);
-        btn.closest('.proj-card')?.classList.remove('nope'); void btn.offsetWidth; btn.closest('.proj-card')?.classList.add('nope'); snd('thud');
-        return;
-      }
+      if (inf.helpers < (p.cost | 0)) return refuse(btn, `${p.name} needs ${fmt((p.cost | 0) - inf.helpers)} more helpers – rescue more figures in the levels!`);
       let ok = false;
       try { ok = !!S.build(data, id); } catch (e) { console.error(e); }
       if (!ok) { toast('That can’t be built right now.'); return; }
-      persist();
-      const inf2 = townInfo();
-      $(scope, '[data-t=helpers]').textContent = fmt(inf2.helpers);
-      $(scope, '.town-scene').innerHTML = townScene(inf2, { just: id });
-      paintCards(inf2);
-      celebrate(p);
+      after({ just: id });
+      celebrate(itemOf(id), `${p.name} built!`, 'The helpers cheer.');
     };
-    const celebrate = p => {
-      snd('chest'); later(scope, () => snd('win'), 450); vibrate([20, 50, 30]);
-      const fx = $(scope, '.town-fx'), sl = townLayout(townInfo().projects).find(o => o.p.id === p.id);
-      const cx = sl ? SLOT[sl.slot].x : TW / 2, cy = sl ? SLOT[sl.slot].y - 70 : 160;
+    const doDecor = (id, btn) => {
+      if (locked()) return;
+      const dec = decorInfo(), d = dec?.available.find(x => x.id === id);
+      if (!d) return;
+      if (!d.canBuy) return refuse(btn, `${d.name} needs ${fmt((d.cost | 0) - dec.helpers)} more helpers.`);
+      let ok = false;
+      try { ok = !!S.buyDecoration(data, id); } catch (e) { console.error(e); }
+      if (!ok) { toast('That can’t be bought right now.'); return; }
+      after({ just: 'decor-' + id });
+      const it = itemOf('decor-' + id);
+      celebrate(it || { x: (pan.scrollLeft + pan.clientWidth / 2) / (pan.clientHeight || 300) * TH, y: GROUND }, `${d.name}!`, d.desc || 'The town looks lovelier than ever.');
+    };
+    const doFestival = btn => {
+      if (locked() || performance.now() < festUntil) return;
+      const dec = decorInfo(), fc = dec?.festivalCost || S.FESTIVAL_COST || 500;
+      if (!dec || !fnS('throwFestival')) return;
+      if (dec.helpers < fc) return refuse(btn, `A festival needs ${fmt(fc - dec.helpers)} more helpers.`);
+      let r = null;
+      try { r = S.throwFestival(data); } catch (e) { console.error(e); }
+      if (!r) { toast('No festival right now.'); return; }
+      festUntil = performance.now() + 6600;
+      after();
+      festival(r);
+    };
+    // fest i byen: stråler og gnister over det du ser, alle danser, musikken blir festlig (ingen konfetti)
+    const festival = r => {
+      const fx = $(scope, '.town-fx'), h = pan.clientHeight || 300, cx = (pan.scrollLeft + pan.clientWidth / 2) / h * TH, vw = pan.clientWidth / h * TH;
+      snd('chest'); later(scope, () => snd('win'), 400); later(scope, () => snd('cheer', 3), 900); vibrate([20, 60, 20, 60, 40]);
+      svg.classList.add('fest');
+      scope.data.cheerUntil = performance.now() / 1000 + 6.5;
+      try { if (A.music?.set) { A.music.set('circus'); later(scope, () => { try { A.music.set('town'); } catch (e) {} }, 9000); } } catch (e) {}
       if (!reduced()) {
-        let c = '';
-        for (let i = 0; i < 28; i++) {
-          const a = (i / 28) * TAU_ + (hash(i, 3) % 100) / 100, d = 60 + hash(i, 5) % 90;
-          const dx = f1(Math.cos(a) * d), dy = f1(Math.sin(a) * d * .7 - 40);
-          c += `<rect class="confetti" x="${cx - 4}" y="${cy - 3}" width="8" height="6" rx="1.5" fill="${COLOR_HEX[i % 6]}" style="--dx:${dx}px;--dy:${dy}px;--r:${(hash(i, 9) % 540) - 270}deg;--i:${i % 7}"/>`;
+        const rays = Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * TAU_, b = a + TAU_ / 40, R = 260; return `M0 0L${f1(Math.cos(a) * R)} ${f1(Math.sin(a) * R)}L${f1(Math.cos(b) * R)} ${f1(Math.sin(b) * R)}z`; }).join('');
+        let c = `<g transform="translate(${f1(cx)} ${GROUND - 60})"><g class="b-rays fest-rays"><path d="${rays}"/></g></g>`;
+        for (let i = 0; i < 22; i++) {
+          const x = f1(cx - vw / 2 + 20 + (hash(i, 13) % 1000) / 1000 * (vw - 40)), y = f1(30 + (hash(i, 17) % 1000) / 1000 * (GROUND - 20)), sc = (.6 + (hash(i, 7) % 6) * .12).toFixed(2);
+          c += `<g transform="translate(${x} ${y}) scale(${sc})"><path class="b-spark fest-spark" style="--i:${i}" d="M0 -10Q1.6 -1.6 10 0Q1.6 1.6 0 10Q-1.6 1.6 -10 0Q-1.6 -1.6 0 -10z" fill="${COLOR_HEX[i % 6]}"/></g>`;
         }
+        // lysbuer (ikke konfetti): fem bølgende lyslenker over gata
+        for (let i = 0; i < 3; i++) c += `<path class="fest-arc" style="--i:${i}" d="M${f1(cx - vw / 2)},${GROUND - 120 + i * 34} Q${f1(cx)},${GROUND - 70 + i * 34} ${f1(cx + vw / 2)},${GROUND - 120 + i * 34}" fill="none"/>`;
+        const tok = (scope.data.fxTok = (scope.data.fxTok | 0) + 1);
         fx.innerHTML = c;
-        later(scope, () => { fx.innerHTML = ''; }, 2400);
+        later(scope, () => { if (scope.data.fxTok === tok) fx.innerHTML = ''; }, 6200);
       }
-      scope.data.cheerUntil = performance.now() / 1000 + 2.6;
+      later(scope, () => svg.classList.remove('fest'), 6500);
+      const bk = BOOST[r.booster]?.name || r.booster;
+      banner(`Festival${r.count > 1 ? ` #${r.count}` : ''}!`, `Everyone dances. Thank-you gift: +1 ${bk}`, 4200);
+      announce(`Festival! The town gives you one ${bk}.`);
+    };
+    const banner = (title, sub, ms = 3200) => {
       const ban = $(scope, '.town-banner');
-      ban.innerHTML = `<b>${esc(p.name)} built!</b><span>The helpers cheer.</span>`; ban.hidden = false;
+      ban.innerHTML = `<b>${esc(title)}</b><span>${esc(sub)}</span>`; ban.hidden = false;
       ban.classList.remove('on'); void ban.offsetWidth; ban.classList.add('on');
-      later(scope, () => { ban.classList.remove('on'); later(scope, () => { ban.hidden = true; }, 400); }, 3200);
+      clearTimeout(scope.data.banT); clearTimeout(scope.data.banT2);
+      scope.data.banT = later(scope, () => { ban.classList.remove('on'); scope.data.banT2 = later(scope, () => { ban.hidden = true; }, 400); }, ms);
+    };
+    const celebrate = (it, title, sub) => {
+      snd('chest'); later(scope, () => snd('win'), 450); vibrate([20, 50, 30]);
+      const fx = $(scope, '.town-fx');
+      const cx = it ? it.x : T.L.W / 2, cy = it ? it.y - 70 : 160;
+      if (it) scrollToX(cx);
+      if (!reduced()) {
+        // lysstråler bak bygget og noen glitrende stjerner (ingen konfetti)
+        const rays = Array.from({ length: 12 }, (_, i) => {
+          const a = (i / 12) * TAU_, b = a + TAU_ / 30, R = 150;
+          return `M0 0L${f1(Math.cos(a) * R)} ${f1(Math.sin(a) * R)}L${f1(Math.cos(b) * R)} ${f1(Math.sin(b) * R)}z`;
+        }).join('');
+        let c = `<g transform="translate(${cx} ${cy})"><g class="b-rays"><path d="${rays}"/></g></g>`;
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * TAU_ + (hash(i, 3) % 60) / 100, d = 50 + hash(i, 5) % 60;
+          const x = f1(cx + Math.cos(a) * d), y = f1(cy + Math.sin(a) * d * .7 - 10), sc = (.7 + (hash(i, 7) % 5) * .12).toFixed(2);
+          c += `<g transform="translate(${x} ${y}) scale(${sc})"><path class="b-spark" style="--i:${i}" d="M0 -10Q1.6 -1.6 10 0Q1.6 1.6 0 10Q-1.6 1.6 -10 0Q-1.6 -1.6 0 -10z"/></g>`;
+        }
+        const tok = (scope.data.fxTok = (scope.data.fxTok | 0) + 1);
+        fx.innerHTML = c;
+        later(scope, () => { if (scope.data.fxTok === tok) fx.innerHTML = ''; }, 2400);
+      }
+      scope.data.cheerUntil = Math.max(scope.data.cheerUntil || 0, performance.now() / 1000 + 2.6);
+      banner(title, sub);
       try { $(scope, '.town-wrap').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {}
     };
-    paintCards(info);
-    townWalkers(scope, $(scope, '.walkers'), people, 0);
+    paintCards(info0);
+    townWalkers(scope, pan, svg);
     return scope;
   }
 
   // ── byggene (x = venstre kant for de gamle, ellers midten; y = bunnlinja) ──
-  function houses(x, y) {
-    const H = [[0, 86, '#f4a72c', '#b5562f'], [62, 108, '#3fa7f5', '#4a2f52'], [128, 80, '#1fc98e', '#b5562f']];
+  function houses(x, y, paint) {
+    const H = paint ? [[0, 86, '#ff8fb1', '#7a3fb0'], [62, 108, '#ffd35c', '#2a6fa8'], [128, 80, '#8fd8ff', '#c2561f']] : [[0, 86, '#f4a72c', '#b5562f'], [62, 108, '#3fa7f5', '#4a2f52'], [128, 80, '#1fc98e', '#b5562f']];
     return `<g class="houses">${H.map(([dx, h, wall, roof]) => {
       const X = x + dx, w = 54;
       return `<rect x="${X}" y="${y - h}" width="${w}" height="${h}" rx="3" fill="${wall}"/><path d="M${X - 6},${y - h + 2}L${X + w / 2},${y - h - 30}L${X + w + 6},${y - h + 2}Z" fill="${roof}" stroke="${roof}" stroke-width="4" stroke-linejoin="round"/>
@@ -2866,145 +3435,479 @@ export function createUI(rootEl, deps = {}) {
       <path d="M${x},${y - 98}v-10" stroke="#4a2f52" stroke-width="2"/><path class="pennant" d="M${x},${y - 108}l14,4l-14,4z" fill="#f4a72c"/></g>`;
   }
 
-  // Spaserende figurer: kommer inn fra sidene, går dit de skal (ser dit de går), stopper, ser seg rundt, går videre.
-  function townWalkers(scope, gEl, people, stage) {
-    const total = people.reduce((a, b) => a + b, 0);
-    if (!total) return;
-    const rm = reduced();
-    const n = clamp(Math.round(4 + Math.sqrt(total) * .7), 1, 16);
-    // fordel på farger etter hvor mange som er reddet (minst én per farge som har noen)
-    const colors = [];
-    const has = people.map((p, i) => [p, i]).filter(([p]) => p > 0);
-    for (const [, i] of has) colors.push(i);
-    while (colors.length < n) {
-      let best = -1, bi = 0;
-      for (const [p, i] of has) { const want = p / total * n - colors.filter(c => c === i).length; if (want > best) { best = want; bi = i; } }
-      colors.push(bi);
+  // Spaserende figurer – byens folk med navn (store.townFolk), noen med kjæledyr. To felt: bakgata og promenaden.
+  // Trykk på en gående: et lite kort med navn, hvor den ble reddet, replikken og kjæledyret.
+  function townWalkers(scope, pan, svgEl) {
+    const T = scope.data.town, total = data.totalRescued | 0;
+    const W0 = () => T.L?.W || 640;
+    const n = walkerCount(total, W0());
+    const folk = n ? folkList(n) : [];
+    T.folk = folk;
+    const newestEl = $(scope, '.newest');
+    if (newestEl && folk.some(f => f.name)) {
+      const shown = folk.filter(f => f.name).slice(0, 6);
+      newestEl.innerHTML = `<h4 class="newest-h">Newest in town</h4><ul class="newest-list">${shown.map(f => `<li><button class="nf-btn" type="button" data-folk="${f.id}">
+        <svg viewBox="24 -4 52 54" aria-hidden="true">${folkFig(f, { face: 'happy', shadow: false })}</svg><span><b>${esc(f.nick ? `${f.name} ${f.nick}` : f.name)}</b><small>${esc(shortWhere(f))}</small></span></button></li>`).join('')}</ul>`;
     }
+    if (!folk.length) return;
+    const rm = reduced();
     const hoods = S.unlockedHoods(data);
-    const Y0 = GROUND + 62, Y1 = TH - 12;                    // fotlinje-område (foran fontene/karusell – ingen går på vannet)
-    // på mobil er byen liten: figurene tegnes litt større så de syns
-    const svgW = gEl.ownerSVGElement?.getBoundingClientRect().width || TW, big = svgW < 520 ? 1.3 : svgW < 700 ? 1.15 : 1;
-    const scaleAt = y => (.44 + (y - Y0) / (Y1 - Y0) * .24) * big;
+    const BAND = { b: [GROUND + 18, GROUND + 86], f: [FRONT + 16, TH - 6] };
+    const scaleAt = w => (w.band === 'f' ? .64 : .5) + (w.y - BAND[w.band][0]) / 400;
     let rs = 7;
     const rnd = () => { rs = (rs * 1103515245 + 12345) & 0x7fffffff; return rs / 0x7fffffff; };
-    const walkers = colors.slice(0, n).map((color, i) => {
-      const y = lerp(Y0, Y1, rnd());
-      const fromLeft = rnd() < .5;
+    const walkers = folk.map((f, i) => {
+      const band = i % 3 === 2 ? 'f' : 'b', [y0, y1] = BAND[band], y = lerp(y0, y1, rnd());
+      const fromLeft = rnd() < .5, W = W0();
       const w = {
-        color, seed: 100 + i * 13, hood: hoods[(i * 5 + color) % hoods.length] || 'bear',
-        x: fromLeft ? -40 - rnd() * 60 : TW + 40 + rnd() * 60, y, dir: fromLeft ? 1 : -1,
-        state: 'wait', until: (rm ? 0 : .3 + rnd() * 4 + i * .35), tx: 0, ty: y, dist: 0, speed: 0, turnT: -1, t0: 0, look: 0,
+        f, band, color: f.color | 0, seed: 100 + ((Math.abs(f.id | 0) * 13) % 900), lk: folkLook(f, hoods, i),
+        x: fromLeft ? -40 - rnd() * 60 : W + 40 + rnd() * 60, y, dir: fromLeft ? 1 : -1,
+        state: 'wait', until: (rm ? 0 : .3 + rnd() * 4 + i * .3), tx: 0, ty: y, dist: 0, speed: 0, turnT: -1, t0: 0, look: 0,
       };
-      // omtrent halvparten er allerede i byen når du kommer, resten kommer gående inn fra sidene
-      if (i % 2 === 0) { w.x = 50 + rnd() * (TW - 100); w.state = 'idle'; w.until = .4 + rnd() * 3; w.idleT = -rnd() * 3; w.look = rnd() < .5 ? -1 : 1; }
-      if (rm) { w.x = 40 + rnd() * (TW - 80); w.state = 'idle'; w.until = 1e9; }
+      // de fleste er allerede i byen, resten kommer gående inn fra sidene
+      if (i % 3 !== 1) { w.x = 50 + rnd() * (W - 100); w.state = 'idle'; w.until = .4 + rnd() * 3; w.idleT = -rnd() * 3; w.look = rnd() < .5 ? -1 : 1; }
+      if (rm) { w.x = 40 + rnd() * (W - 80); w.state = 'idle'; w.until = 1e9; }
       return w;
     });
     const pickTarget = w => {
-      const goOut = rnd() < .14;
-      let tx = goOut ? (rnd() < .5 ? -70 : TW + 70) : 30 + rnd() * (TW - 60);
-      if (!goOut && Math.abs(tx - w.x) < 90) tx = clamp(w.x + (rnd() < .5 ? -1 : 1) * (110 + rnd() * 120), 30, TW - 30);
-      w.tx = tx; w.ty = clamp(w.y + (rnd() - .5) * 60, Y0, Y1);
+      const W = W0(), goOut = rnd() < .1, [y0, y1] = BAND[w.band];
+      let tx = goOut ? (rnd() < .5 ? -70 : W + 70) : 30 + rnd() * (W - 60);
+      if (!goOut && Math.abs(tx - w.x) < 90) tx = clamp(w.x + (rnd() < .5 ? -1 : 1) * (110 + rnd() * 160), 30, W - 30);
+      w.tx = tx; w.ty = clamp(w.y + (rnd() - .5) * 40, y0, y1);
       const ndir = Math.sign(tx - w.x) || 1;
-      w.turnT = ndir !== w.dir || w.state === 'idle' ? .18 : 0;         // snu seg først
+      w.turnT = ndir !== w.dir || w.state === 'idle' ? .18 : 0;
       w.fromAng = w.state === 'walk' ? w.dir * 90 : 0;
-      w.dir = ndir; w.state = 'walk'; w.speed = 34 + rnd() * 14; w.t0 = -1; w.out = goOut;
+      w.dir = ndir; w.state = 'walk'; w.speed = 32 + rnd() * 14; w.t0 = -1; w.out = goOut;
     };
-    let lastT = performance.now(), lastDraw = 0;
-    anim(now => {
-      const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
-      const t = now / 1000;
+    // ── kortet ──
+    const cardEl = $(scope, '.folk-card');
+    let selW = null;
+    const closeCard = () => {
+      if (selW) { selW.sel = false; selW.until = .6; selW = null; }
+      cardEl.classList.remove('on'); later(scope, () => { if (!selW) cardEl.hidden = true; }, 220);
+    };
+    const openCard = w => {
+      if (selW && selW !== w) { selW.sel = false; selW.until = .6; }
+      selW = w; w.sel = true;
+      if (w.state === 'wait') { w.x = clamp((pan.scrollLeft + pan.clientWidth / 2) / (pan.clientHeight || 300) * TH, 40, W0() - 40); }
+      w.state = 'idle'; w.turnT = 0; w.idleT = performance.now() / 1000; w.until = 1e9; w.act = 'wave'; w.pair = null;
+      const f = w.f, nm = f.name ? (f.nick ? `${f.name} ${f.nick}` : f.name) : 'A rescued friend';
+      const pet = f.pet && f.pet.name ? f.pet : null;
+      const petArt = pet && typeof F.pet === 'function' ? (() => { try { return F.pet(pet.kind, 'sit', f.id | 0); } catch (e) { return ''; } })() : '';
+      cardEl.innerHTML = `<button class="fc-x" type="button" aria-label="Close">×</button>
+        <svg class="fc-fig" viewBox="${pet && petArt ? '0 -10 150 110' : '0 -10 100 110'}" aria-hidden="true">${folkFig(f, { face: 'happy', RH: [76, 16], LH: [37, 74], thumb: null }, w.lk)}${pet && petArt ? `<g transform="translate(84,40) scale(.6)">${petArt}</g>` : ''}</svg>
+        <div class="fc-txt"><b class="fc-name">${esc(nm)}</b>${f.birthday ? `<span class="fc-bday">${PARTY_SVG}Birthday kid!</span>` : ''}${f.rare ? `<span class="fc-rare">Rare friend</span>` : ''}
+          <small class="fc-where">${esc(f.where || 'Rescued on the board')}</small>
+          ${f.line ? `<p class="fc-line">“${esc(f.line)}”</p>` : ''}
+          ${pet && !String(f.line || '').includes(pet.name) ? `<p class="fc-pet">${esc(pet.name)} the ${esc(pet.kind)} goes everywhere with them.</p>` : ''}</div>`;
+      cardEl.hidden = false; void cardEl.offsetWidth; cardEl.classList.add('on');
+      cardEl.querySelector('.fc-x').addEventListener('click', closeCard);
+      snd('clasp');
+      announce(`${nm}. ${f.where || ''} ${f.line || ''}`);
+    };
+    // trykk (ikke dra) på scenen: nærmeste gående under fingeren
+    let down = null;
+    pan.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; }, { passive: true });
+    pan.addEventListener('pointerup', e => {
+      if (!down) return; const d = down; down = null;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || performance.now() - d.t > 700) return;
+      let p;
+      try { const pt = svgEl.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; p = pt.matrixTransform(svgEl.getScreenCTM().inverse()); } catch (er) { return; }
+      let best = null, bd = 1e9;
       for (const w of walkers) {
+        if (w.state === 'wait') continue;
+        const s = scaleAt(w), top = w.y - 100 * s, half = 30 * s;
+        if (p.x < w.x - half - 10 || p.x > w.x + half + 10 || p.y < top - 8 || p.y > w.y + 10) continue;
+        const dd = Math.abs(p.x - w.x) + (w.band === 'f' ? 0 : 20);
+        if (dd < bd) { bd = dd; best = w; }
+      }
+      if (best) openCard(best); else if (selW) closeCard();
+    });
+    pan.addEventListener('pointercancel', () => { down = null; }, { passive: true });
+    for (const b of $$(scope, '[data-folk]')) b.addEventListener('click', () => {
+      const w = walkers.find(x => String(x.f.id) === b.dataset.folk); if (!w) return;
+      if (w.state === 'wait') { w.x = clamp(w.x < 0 ? 60 : W0() - 60, 40, W0() - 40); w.state = 'idle'; }
+      const h = pan.clientHeight || 300;
+      try { pan.scrollTo({ left: Math.max(0, w.x / TH * h - pan.clientWidth / 2), behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {}
+      try { $(scope, '.town-wrap').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {}
+      openCard(w);
+    });
+    const onKey = e => { if (e.key === 'Escape' && selW && !openSheets.length) { e.preventDefault(); closeCard(); } };
+    document.addEventListener('keydown', onKey); scope.cleanups.push(() => document.removeEventListener('keydown', onKey));
+
+    let gB = null, gF = null;
+    let lastT = performance.now(), lastDraw = 0;
+    const frameMs = walkers.length > 14 ? 33 : 20;
+    anim(now => {
+      if (!svgEl.isConnected) return false;
+      const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+      const t = now / 1000, W = W0();
+      for (const w of walkers) {
+        if (w.sel) continue;
         if (w.state === 'wait') { w.until -= dt; if (w.until <= 0) { w.state = 'idle'; w.until = 0; pickTarget(w); w.turnT = 0; } continue; }
         if (w.state === 'idle') { w.until -= dt; if (w.turnT > 0) w.turnT -= dt; if (w.until <= 0) pickTarget(w); continue; }
         if (w.turnT > 0) { w.turnT -= dt; continue; }
-        // går: myk start/stopp
         const dx = w.tx - w.x, remain = Math.abs(dx);
-        const total = Math.abs(w.tx - (w.sx ?? (w.sx = w.x)));
-        const ramp = Math.min(1, (total - remain + 8) / 26, (remain + 4) / 30);
+        const tot = Math.abs(w.tx - (w.sx ?? (w.sx = w.x)));
+        const ramp = Math.min(1, (tot - remain + 8) / 26, (remain + 4) / 30);
         const v = w.speed * clamp(ramp, .25, 1);
         const step = Math.min(remain, v * dt);
-        const s = scaleAt(w.y);
+        const s = scaleAt(w);
         w.x += Math.sign(dx) * step;
         w.y += (w.ty - w.y) * Math.min(1, step / Math.max(remain, 1));
-        w.dist += step / s;                                     // gangfase i figur-enheter
+        w.dist += step / s;
         if (remain - step < .5) {
           w.sx = undefined;
-          if (w.out) { // gikk ut av byen – kommer inn igjen fra andre siden senere
-            w.state = 'wait'; w.until = 2 + rnd() * 5; w.x = w.x < 0 ? TW + 50 : -50; w.dir = w.x < 0 ? 1 : -1;
-            w.y = lerp(Y0, Y1, rnd());
-          } else { w.state = 'idle'; w.until = 1.6 + rnd() * 3.6; w.turnT = .18; w.idleT = t; w.look = rnd() < .5 ? -1 : 1; }
+          if (w.out) { w.state = 'wait'; w.until = 2 + rnd() * 5; w.x = w.x < 0 ? W + 50 : -50; w.dir = w.x < 0 ? 1 : -1; w.y = lerp(...BAND[w.band], rnd()); }
+          else { w.state = 'idle'; w.until = 1.6 + rnd() * 3.6; w.turnT = .18; w.idleT = t; w.look = rnd() < .5 ? -1 : 1; }
         }
       }
-      if (now - lastDraw < 15) return; lastDraw = now;
+      if (now - lastDraw < frameMs) return; lastDraw = now;
+      if (!gB || !gB.isConnected) { gB = svgEl.querySelector('.walkers.wb'); gF = svgEl.querySelector('.walkers.wf'); if (!gB || !gF) return; }
+      // bare de som er innenfor utsnittet tegnes (byen kan være flere skjermer bred)
+      const ph = pan.clientHeight || 300, vx0 = pan.scrollLeft / ph * TH - 70, vx1 = vx0 + pan.clientWidth / ph * TH + 140;
       const vis = walkers.filter(w => w.state !== 'wait').sort((a, b) => a.y - b.y);
-      // par: to som står stille nær hverandre prater eller kaster ball; alene vinker de, hopper eller ser seg rundt
+      const cheering = t < (scope.data.cheerUntil || 0);
       for (const w of vis) {
-        if (w.state !== 'idle') { w.pair = null; w.act = null; continue; }
-        if (w.pair && (w.pair.state !== 'idle' || w.pair.pair !== w)) w.pair = null;
+        if (w.state !== 'idle' || w.sel) { w.pair = null; if (w.sel) continue; w.act = null; continue; }
+        if (w.pair && (w.pair.state !== 'idle' || w.pair.pair !== w || w.pair.sel)) w.pair = null;
         if (!w.act) {
-          const p = vis.find(o => o !== w && o.state === 'idle' && !o.pair && Math.abs(o.x - w.x) > 30 && Math.abs(o.x - w.x) < 150 && Math.abs(o.y - w.y) < 22);
+          const p = vis.find(o => o !== w && o.band === w.band && o.state === 'idle' && !o.sel && !o.pair && Math.abs(o.x - w.x) > 30 && Math.abs(o.x - w.x) < 150 && Math.abs(o.y - w.y) < 22);
           if (p) { w.pair = p; p.pair = w; w.act = p.act = (w.seed + p.seed) % 3 ? 'talk' : 'ball'; p.until = w.until = Math.max(w.until, p.until, 3.5); p.idleT = w.idleT = t; }
           else w.act = ['look', 'wave', 'hop', 'look'][(w.seed + Math.floor(t)) % 4];
         }
       }
       const bubbles = [], balls = [];
-      let out = '';
+      let outB = '', outF = '';
       for (const w of vis) {
-        const s = scaleAt(w.y);
-        const lk = { hood: w.hood };
-        let body;
+        if (w.x < vx0 || w.x > vx1) continue;
+        const s = scaleAt(w), lk = w.lk;
+        let body, lift = 0, petPose = null;
         if (w.state === 'walk' && w.turnT <= 0) {
           body = figWalk(w.color, w.dist, w.dir, w.seed, lk, { face: 'smile', lean: 2 });
+          petPose = { name: 'walk', t: w.dist / 38, dir: w.dir };
         } else if (w.state === 'walk') {
-          // snur seg mot ny retning: roterer gjennom 3/4 (snur om forfra ved helt om)
           body = figTurnTo(w.color, { face: 'smile', lx: w.dir * 1.6, hx: 50 + w.dir * 1.4 }, w.seed, lk, w.fromAng || 0, w.dir * 90, 1 - w.turnT / .18);
+          petPose = { name: 'stand', view: 'side', dir: w.dir };
         } else {
           const o = idlePose(w.color, w.seed, t);
           const it = t - (w.idleT || 0), e = rm ? 0 : smooth(seg(it, .3, .7)) * smooth(seg(w.until, 0, .4));
           const p = w.pair, restL = o.LH || [37, 74], restR = o.RH || [63, 74];
-          let lift = 0;
-          if (p && e > 0) {
-            const d = Math.sign(p.x - w.x) || 1;                 // vender seg mot den andre
+          petPose = (w.seed % 3) ? 'sit' : { name: 'sniff', dir: w.dir };
+          if (w.sel) {                                            // valgt: vinker til deg
+            o.RH = [76 + Math.sin(t * TAU_ * 2.2) * 6, 16]; o.thumb = null; o.face = 'happy'; o.lx = 0; o.hx = 50;
+            petPose = 'sit';
+          } else if (cheering) {                                  // bygg / fest: alle hopper med armene i været
+            const ck = smooth(seg((scope.data.cheerUntil || 0) - t, 0, .4)), ch = Math.max(0, Math.sin(t * 7 + w.seed));
+            lift = ch * 8 * ck; o.face = 'open'; o.LH = lerpP(restL, [26, 18], ck); o.RH = lerpP(restR, [74, 18], ck); o.straight = true;
+            if (lift > .3) { o.LF = [44, 95]; o.RF = [56, 95]; }
+            petPose = { name: 'jump', h: ch * 6 };
+          } else if (p && e > 0) {
+            const d = Math.sign(p.x - w.x) || 1;
             o.lx = 1.8 * d; o.hx = 50 + 1.6 * d;
-            if (w.act === 'talk') {                              // prater: den som snakker, gestikulerer
+            if (w.act === 'talk') {
               const me = Math.floor((t + (w.seed % 3)) / 1.6) % 2 === (w.seed < p.seed ? 0 : 1);
               const g = Math.sin(t * 7 + w.seed) * .5 + .5;
-              if (me) { o.RH = lerpP(restR, [70 + 6 * g, 52 - 8 * g], e); o.face = g > .5 ? 'open' : 'happy'; bubbles.push([w.x + d * 6 * s, w.y - 104 * s, s]); }
+              if (me) { o.RH = lerpP(restR, [70 + 6 * g, 52 - 8 * g], e); o.face = g > .5 ? 'open' : 'happy'; bubbles.push([w, w.x + d * 6 * s, w.y - 104 * s, s]); }
               else { o.face = 'happy'; o.tilt = 4 * d * e; }
-            } else if (w.act === 'ball') {                       // kaster ball: armene opp når ballen kommer
+            } else if (w.act === 'ball') {
               const ph = ((t + (w.seed < p.seed ? 0 : .7)) % 1.4) / 1.4, near = Math.max(0, 1 - Math.min(ph, 1 - ph) / .25);
               o.LH = lerpP(restL, [32, 30], near * e); o.RH = lerpP(restR, [68, 30], near * e); o.face = near > .5 ? 'open' : 'happy';
               if (w.seed < p.seed && Math.min(w.until, p.until) > .4) balls.push([w, p, t]);
             }
-          } else if (e > 0 || t < (scope.data.cheerUntil || 0)) {
-            if (t < (scope.data.cheerUntil || 0)) {          // nytt bygg: alle som står, hopper med armene i været
-              const ck = smooth(seg((scope.data.cheerUntil || 0) - t, 0, .4)), ch = Math.max(0, Math.sin(t * 7 + w.seed));
-              lift = ch * 8 * ck; o.face = 'open'; o.LH = lerpP(restL, [26, 18], ck); o.RH = lerpP(restR, [74, 18], ck); o.straight = true;
-              if (lift > .3) { o.LF = [44, 95]; o.RF = [56, 95]; }
-            } else if (w.act === 'wave') { o.RH = lerpP(restR, [76 + Math.sin(t * TAU_ * 2.4) * 6, 16], e); o.thumb = null; o.face = 'happy'; o.ly = -.6; }
+          } else if (e > 0) {
+            if (w.act === 'wave') { o.RH = lerpP(restR, [76 + Math.sin(t * TAU_ * 2.4) * 6, 16], e); o.thumb = null; o.face = 'happy'; o.ly = -.6; }
             else if (w.act === 'hop') { lift = Math.max(0, Math.sin(it * 6)) * 7 * e; if (lift > .3) { o.LF = [44, 95]; o.RF = [56, 95]; o.face = 'open'; o.LH = lerpP(restL, [28, 24], e); o.RH = lerpP(restR, [72, 24], e); } }
-            else {                                               // ser seg rundt: venstre, så høyre
+            else {
               const lookK = Math.sin(clamp(it - .5, 0, 99) * 1.3) * w.look;
               if (o.lx == null || Math.abs(o.lx) < .1) { o.lx = lookK * 1.8; o.hx = 50 + lookK * 1.4; }
             }
           }
           const k = w.turnT > 0 ? 1 - w.turnT / .18 : 1;
-          body = figTurnTo(w.color, o, w.seed, lk, w.dir * 90, 0, k);
+          body = w.sel ? F.fig(w.color, o, w.seed, lk) : figTurnTo(w.color, o, w.seed, lk, w.dir * 90, 0, k);
           if (lift > .3) body = `<g transform="translate(0,${f1(-lift)})">${body}</g>`;
         }
-        out += `<g transform="translate(${f1(w.x - 50 * s)},${f1(w.y - 96 * s)}) scale(${f1(s * 1000) / 1000})">${body}</g>`;
+        let g = '';
+        if (w.sel) g += `<ellipse class="w-ring" cx="${f1(w.x)}" cy="${f1(w.y - 1)}" rx="${f1(26 * s)}" ry="${f1(7 * s)}"/>`;
+        // kjæledyret går ved siden av (litt bak), sitter når eieren står
+        let petSvg = '';
+        if (w.f.pet && typeof F.pet === 'function' && petPose) {
+          const ps = s * .5, px = w.x - w.dir * 30 * s, py = w.y + 3;
+          try { petSvg = `<g transform="translate(${f1(px - 50 * ps)},${f1(py - 96 * ps)}) scale(${f1(ps * 1000) / 1000})">${F.pet(w.f.pet.kind, typeof petPose === 'string' ? petPose : { ...petPose }, w.f.id | 0)}</g>`; } catch (e) { petSvg = ''; }
+        }
+        g += `<g transform="translate(${f1(w.x - 50 * s)},${f1(w.y - 96 * s)}) scale(${f1(s * 1000) / 1000})">${body}</g>` + petSvg;
+        if (w.f.birthday && !w.sel) g += `<g transform="translate(${f1(w.x + 16 * s)},${f1(w.y - 104 * s)}) scale(${f1(s)})">${MINI_BALLOON}</g>`;
+        if (w.band === 'f') outF += g; else outB += g;
       }
-      for (const [x, y, sc] of bubbles) out += `<g transform="translate(${f1(x)},${f1(y)}) scale(${f1(sc * 1000) / 1000})"><rect x="-13" y="-11" width="26" height="15" rx="7" fill="#fff" opacity=".92"/><path d="M-3,3l-2,6l7,-6z" fill="#fff" opacity=".92"/>${[-6, 0, 6].map((dx, i) => `<circle cx="${dx}" cy="-3.5" r="1.8" fill="#6b5a70" opacity="${(.4 + .6 * (Math.floor(t * 3) % 3 === i)).toFixed(1)}"/>`).join('')}</g>`;
-      for (const [a, b, tt] of balls) {                          // ballen i en bue mellom hendene
+      for (const [w, x, y, sc] of bubbles) {
+        const b = `<g transform="translate(${f1(x)},${f1(y)}) scale(${f1(sc * 1000) / 1000})"><rect x="-13" y="-11" width="26" height="15" rx="7" fill="#fff" opacity=".92"/><path d="M-3,3l-2,6l7,-6z" fill="#fff" opacity=".92"/>${[-6, 0, 6].map((dx, i) => `<circle cx="${dx}" cy="-3.5" r="1.8" fill="#6b5a70" opacity="${(.4 + .6 * (Math.floor(t * 3) % 3 === i)).toFixed(1)}"/>`).join('')}</g>`;
+        if (w.band === 'f') outF += b; else outB += b;
+      }
+      for (const [a, b, tt] of balls) {
         const ph = (tt % 1.4) / 1.4, fwd = ph < .5, u = fwd ? ph * 2 : (ph - .5) * 2;
-        const A = fwd ? a : b, Bw = fwd ? b : a, sa = scaleAt(A.y), sb = scaleAt(Bw.y);
-        const x = lerp(A.x, Bw.x, u), y = lerp(A.y - 70 * sa, Bw.y - 70 * sb, u) - Math.sin(Math.PI * u) * 34;
-        out += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(5 * lerp(sa, sb, u))}" fill="#ef476f" stroke="#fff" stroke-width="1.2"/>`;
+        const A_ = fwd ? a : b, Bw = fwd ? b : a, sa = scaleAt(A_), sb = scaleAt(Bw);
+        const x = lerp(A_.x, Bw.x, u), y = lerp(A_.y - 70 * sa, Bw.y - 70 * sb, u) - Math.sin(Math.PI * u) * 34;
+        const c = `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(5 * lerp(sa, sb, u))}" fill="#ef476f" stroke="#fff" stroke-width="1.2"/>`;
+        if (a.band === 'f') outF += c; else outB += c;
       }
-      gEl.innerHTML = out;
+      gB.innerHTML = outB; gF.innerHTML = outF;
     }, scope);
+  }
+  // utseende for en fra byen: sjeldne figurer med sitt særpreg, ellers hetta de hadde (gamle kjente får variasjon)
+  function folkLook(f, hoods, i = 0) {
+    if (f.rare) { const r = rareById(f.rare); if (r) return rareLook(r); }
+    const hs = hoods && hoods.length ? hoods : ['bear'];
+    const hood = !f.old && f.hood && f.hood !== 'bear' ? f.hood : hs[(Math.abs(f.id | 0) * 5 + (f.color | 0) + i) % hs.length];
+    return { hood, ...(f.birthday ? { outfit: { head: 'partyhat' } } : {}) };
+  }
+  function folkFig(f, pose = {}, lk) { return F.fig(f.color | 0, pose, 100 + ((Math.abs(f.id | 0) * 13) % 900), lk || folkLook(f, S.unlockedHoods(data))); }
+  const shortWhere = f => String(f.where || '').replace(/^Rescued in /, '').replace(/!$/, '');
+  const PARTY_SVG = '<svg class="party-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21L11 3l8 16z" fill="#ffc43d" stroke="#b8741a" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.6 12.5l6.2 2M7.2 16.8l9 2.6" stroke="#ef476f" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="3" r="2.2" fill="#ef476f"/></svg>';
+  const MINI_BALLOON = '<path d="M0,0 q-2,10 2,20" stroke="#6b5a70" stroke-width="1.2" fill="none"/><ellipse cx="0" cy="-8" rx="7" ry="8.5" fill="#ef476f" stroke="#a42c4e" stroke-width="1.4"/><ellipse cx="-2.4" cy="-11" rx="2" ry="2.6" fill="#fff" opacity=".6"/>';
+
+  // ── pass 5 wave 2: ballonghavn, pynt og suvenirboden ──
+  function balloonPort(x, y) {
+    return `<g class="bport"><rect x="${x - 40}" y="${y - 16}" width="80" height="16" rx="3" fill="#a86c3c"/><rect x="${x - 44}" y="${y - 20}" width="88" height="6" rx="3" fill="#c98b4b"/>
+      <path d="M${x - 34},${y - 20}v-26M${x + 34},${y - 20}v-26" stroke="#6b4226" stroke-width="4" stroke-linecap="round"/><path d="M${x - 34},${y - 46}l-10,6h20zM${x + 34},${y - 46}l-10,6h20z" fill="#ef476f"/>
+      <path d="M${x - 6},${y - 20} Q${x - 10},${y - 34} ${x - 6},${y - 46} M${x + 6},${y - 20} Q${x + 10},${y - 34} ${x + 6},${y - 46}" stroke="#6b5a70" stroke-width="1.4" fill="none"/>
+      ${balloon(x, y - 46)}</g>`;
+  }
+  function statue(x, y) {
+    const fig = F.fig(0, { face: 'happy', RH: [76, 16], LH: [37, 74], thumb: null, shadow: false }, 5, { hood: data.hood || 'bear' });
+    return `<g class="statue"><rect x="${x - 30}" y="${y - 36}" width="60" height="36" rx="4" fill="#b9b2a8" stroke="#8b847a" stroke-width="2.5"/>
+      <rect x="${x - 34}" y="${y - 42}" width="68" height="9" rx="3" fill="#cfc8be" stroke="#8b847a" stroke-width="2"/>
+      <rect x="${x - 20}" y="${y - 26}" width="40" height="13" rx="3" fill="#e8c35a"/><text x="${x}" y="${y - 16}" text-anchor="middle" class="statue-t">HERO</text>
+      <g transform="translate(${x - 31},${y - 101}) scale(.62)" filter="url(#tstone)">${fig}</g></g>`;
+  }
+  function pond(x, y) {
+    let ducks = '';
+    const duck = (dx, dir, i) => {
+      if (typeof F.pet === 'function') { try { return `<g transform="translate(${x + dx - 15},${y - 41}) scale(.3)"><g class="pduck" style="--i:${i}">${F.pet('duck', { name: 'stand', view: 'side', dir }, 7 + i)}</g></g>`; } catch (e) {} }
+      return `<g class="pduck" style="--i:${i}"><ellipse cx="${x + dx}" cy="${y - 10}" rx="9" ry="5.5" fill="#ffd84a"/><circle cx="${x + dx + dir * 7}" cy="${y - 16}" r="4" fill="#ffd84a"/><path d="M${x + dx + dir * 10},${y - 16}l${dir * 5},1l${-dir * 5},2z" fill="#ff9a2e"/></g>`;
+    };
+    ducks = duck(-26, 1, 0) + duck(22, -1, 1);
+    return `<g class="pond"><ellipse cx="${x}" cy="${y - 12}" rx="80" ry="22" fill="#8a6a4a" opacity=".35"/><ellipse cx="${x}" cy="${y - 13}" rx="74" ry="18" class="water"/>
+      <path d="M${x - 40},${y - 16} q8,-3 16,0 M${x + 8},${y - 8} q10,-3 20,0" stroke="#fff" stroke-opacity=".6" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="M${x + 62},${y - 14}v-26M${x + 68},${y - 12}v-20M${x - 66},${y - 12}v-22" stroke="#3f8a4a" stroke-width="3" stroke-linecap="round"/><ellipse cx="${x + 62}" cy="${y - 40}" rx="3" ry="7" fill="#8a5a3b"/>${ducks}</g>`;
+  }
+  function clockTower(x, y) {
+    return `<g class="clock"><rect x="${x - 24}" y="${y - 140}" width="48" height="140" rx="3" fill="#e9c9a0" stroke="#b08860" stroke-width="2.5"/>
+      <path d="M${x - 30},${y - 138}L${x},${y - 184}L${x + 30},${y - 138}Z" fill="#4a6fb0" stroke="#33508a" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="${x}" cy="${y - 110}" r="18" fill="#fff6ea" stroke="#6b4226" stroke-width="3"/>
+      <path class="hand-h" style="transform-origin:${x}px ${y - 110}px" d="M${x},${y - 110}v-10" stroke="#4a2f52" stroke-width="3" stroke-linecap="round"/>
+      <path class="hand-m" style="transform-origin:${x}px ${y - 110}px" d="M${x},${y - 110}h13" stroke="#4a2f52" stroke-width="2" stroke-linecap="round"/>
+      <rect x="${x - 10}" y="${y - 70}" width="20" height="24" rx="10" class="win"/><rect x="${x - 10}" y="${y - 30}" width="20" height="30" rx="4" fill="#6b4226"/></g>`;
+  }
+  function fireworkTower(x, y) {
+    let bursts = '';
+    for (let i = 0; i < 3; i++) {
+      const bx = x + [-40, 30, -6][i], by = y - [214, 196, 236][i], col = COLOR_HEX[(i * 2 + 1) % 6];
+      bursts += `<g class="fw" style="--i:${i};transform-origin:${bx}px ${by}px">${Array.from({ length: 8 }, (_, k) => { const a = k / 8 * TAU_; return `<path d="M${f1(bx + Math.cos(a) * 6)},${f1(by + Math.sin(a) * 6)}L${f1(bx + Math.cos(a) * 18)},${f1(by + Math.sin(a) * 18)}" stroke="${col}" stroke-width="3" stroke-linecap="round"/>`; }).join('')}<circle cx="${bx}" cy="${by}" r="3" fill="#fff6c8"/></g>`;
+    }
+    return `<g class="fwtower"><path d="M${x - 24},${y}L${x - 8},${y - 130}M${x + 24},${y}L${x + 8},${y - 130}M${x - 20},${y - 40}h40M${x - 15},${y - 84}h30M${x - 22},${y - 4}L${x + 14},${y - 80}M${x + 22},${y - 4}L${x - 14},${y - 80}" stroke="#7a5a86" stroke-width="4" stroke-linecap="round"/>
+      <rect x="${x - 14}" y="${y - 140}" width="28" height="12" rx="3" fill="#a86c3c"/>
+      <path d="M${x - 8},${y - 140}v-22l8,-12l8,12v22z" fill="#ef476f" stroke="#a42c4e" stroke-width="2" stroke-linejoin="round"/><path d="M${x - 8},${y - 150}h16" stroke="#fff6ea" stroke-width="3"/>${bursts}</g>`;
+  }
+  function treehouse(x, y) {
+    return `<g class="treehouse"><path d="M${x - 10},${y}C${x - 6},${y - 60} ${x - 14},${y - 90} ${x - 4},${y - 120}h12C${x + 14},${y - 90} ${x + 8},${y - 60} ${x + 12},${y}z" fill="#8a5a3b" stroke="#5e3a22" stroke-width="2.5"/>
+      <circle cx="${x - 40}" cy="${y - 124}" r="34" class="leaf"/><circle cx="${x + 38}" cy="${y - 128}" r="32" class="leaf"/><circle cx="${x}" cy="${y - 148}" r="34" class="leaf"/>
+      <rect x="${x - 40}" y="${y - 98}" width="80" height="8" rx="3" fill="#a86c3c"/>
+      <rect x="${x - 30}" y="${y - 134}" width="52" height="36" rx="3" fill="#f4a72c" stroke="#b8741a" stroke-width="2"/><path d="M${x - 36},${y - 132}L${x - 4},${y - 160}L${x + 28},${y - 132}Z" fill="#ef476f" stroke="#a42c4e" stroke-width="2.5" stroke-linejoin="round"/>
+      <rect x="${x - 20}" y="${y - 126}" width="14" height="13" rx="2" class="win"/><rect x="${x + 2}" y="${y - 124}" width="12" height="26" rx="2" fill="#6b4226"/>
+      <path d="M${x + 30},${y - 92}v80M${x + 42},${y - 92}v80${[0, 1, 2, 3, 4].map(i => `M${x + 30},${y - 80 + i * 16}h12`).join('')}" stroke="#c98b4b" stroke-width="2.4"/></g>`;
+  }
+  function lampPost(x, y) {
+    return `<g class="lamp"><path d="M${x},${y}v-76" stroke="#4a2f52" stroke-width="4" stroke-linecap="round"/><ellipse cx="${x}" cy="${y}" rx="8" ry="3" fill="#4a2f52"/>
+      <circle class="lamp-glow" cx="${x}" cy="${y - 84}" r="13"/><rect x="${x - 7}" y="${y - 92}" width="14" height="16" rx="4" fill="#fff3a8" stroke="#4a2f52" stroke-width="2.4"/><path d="M${x - 9},${y - 92}h18l-4,-6h-10z" fill="#4a2f52"/></g>`;
+  }
+  function bench(x, y) {
+    return `<g class="bench"><rect x="${x - 34}" y="${y - 34}" width="68" height="8" rx="3" fill="#c98b4b"/><rect x="${x - 34}" y="${y - 22}" width="68" height="7" rx="3" fill="#a86c3c"/>
+      <path d="M${x - 28},${y - 15}v15M${x + 28},${y - 15}v15M${x - 28},${y - 26}v11M${x + 28},${y - 26}v11" stroke="#4a2f52" stroke-width="4" stroke-linecap="round"/></g>`;
+  }
+  function buntingArc(x0, x1, y, sag = 18) {
+    const n = Math.max(5, Math.round((x1 - x0) / 20)), m = (x0 + x1) / 2;
+    let fl = '';
+    for (let i = 0; i < n; i++) {
+      const k = (i + .5) / n, fx = x0 + k * (x1 - x0), fy = y + Math.sin(Math.PI * k) * sag;
+      fl += `<path class="flag" style="--i:${i}" d="M${f1(fx - 7)},${f1(fy)}L${f1(fx + 7)},${f1(fy)}L${f1(fx)},${f1(fy + 13)}Z" fill="${COLOR_HEX[i % 6]}"/>`;
+    }
+    return `<g class="bunting"><path d="M${f1(x0)},${y} Q${f1(m)},${f1(y + sag * 2)} ${f1(x1)},${y}" fill="none" stroke="#4a2f52" stroke-width="1.6"/>${fl}</g>`;
+  }
+  function paintPot(x, y) {
+    return `<g class="paintpot"><rect x="${x - 22}" y="${y - 34}" width="44" height="34" rx="5" fill="#9aa6bd" stroke="#5d6a85" stroke-width="2"/><path d="M${x - 22},${y - 30}q11,10 22,0t22,0v-6h-44z" fill="#ef476f"/>
+      <path d="M${x - 20},${y - 36}q20,-18 40,0" fill="none" stroke="#5d6a85" stroke-width="2"/>
+      <g transform="rotate(28 ${x + 14} ${y - 40})"><rect x="${x + 10}" y="${y - 62}" width="8" height="26" rx="2" fill="#a86c3c"/><rect x="${x + 8}" y="${y - 40}" width="12" height="12" rx="2" fill="#3fa7f5"/></g></g>`;
+  }
+  // suvenirene fra Touren, tegnet i en 24×24-rute
+  const SOUV_ART = {
+    kite: '<path d="M12 2l7 8-7 11-7-11z" fill="#ef476f" stroke="#a42c4e" stroke-width="1.2" stroke-linejoin="round"/><path d="M12 2v19M5 10h14" stroke="#fff6ea" stroke-width="1"/><path d="M12 21q-3 1-2 3" stroke="#4a2f52" fill="none"/>',
+    lantern: '<path d="M9 4h6M12 2v2" stroke="#4a2f52" stroke-width="1.4"/><ellipse cx="12" cy="12.5" rx="7" ry="8" fill="#ef476f" stroke="#a42c4e" stroke-width="1.2"/><path d="M8 7q4 5.5 0 11M16 7q-4 5.5 0 11" stroke="#ffc43d" stroke-width="1" fill="none"/><path d="M10 20.5h4v2h-4z" fill="#ffc43d"/>',
+    pumpkin: '<ellipse cx="12" cy="14" rx="9" ry="7" fill="#ff8a4c" stroke="#c2561f" stroke-width="1.2"/><path d="M12 7.5v13M8 8.5q-2 5.5 0 11M16 8.5q2 5.5 0 11" stroke="#c2561f" stroke-width="1" fill="none"/><path d="M12 7.5q0-3 3-4" stroke="#3f8a4a" stroke-width="2" fill="none" stroke-linecap="round"/>',
+    pancakes: '<ellipse cx="11" cy="15" rx="8.5" ry="4" fill="#4a4a55"/><path d="M19 15l4.5-2.5" stroke="#4a4a55" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="11" cy="13.6" rx="6.4" ry="2.6" fill="#f4c430"/><ellipse cx="11" cy="12.2" rx="5.8" ry="2.2" fill="#ffd96b"/><rect x="9.5" y="9.6" width="3" height="2" rx=".6" fill="#fff6ea"/>',
+    balloon: '<path d="M5.5 10a6.5 7 0 1 1 13 0q0 4-4.3 7.4h-4.4Q5.5 14 5.5 10z" fill="#1fc98e" stroke="#128a5f" stroke-width="1.2"/><path d="M12 3v14.4M8.5 5q-1 6 1.3 12.4M15.5 5q1 6-1.3 12.4" stroke="#fff6ea" stroke-width="1" fill="none"/><rect x="9.6" y="19" width="4.8" height="3.6" rx="1" fill="#a86c3c"/>',
+    firefly: '<rect x="6" y="6" width="12" height="15" rx="4" fill="#cfefff" stroke="#5d6a85" stroke-width="1.2" opacity=".9"/><rect x="7" y="3" width="10" height="3.4" rx="1.2" fill="#a86c3c"/><circle cx="10" cy="12" r="1.6" fill="#ffd35c"/><circle cx="14" cy="15" r="1.6" fill="#ffd35c"/><circle cx="11" cy="17.5" r="1.3" fill="#ffd35c"/>',
+    gramophone: '<rect x="4" y="16" width="12" height="6" rx="1.4" fill="#a86c3c" stroke="#6b4226" stroke-width="1"/><path d="M10 16V12" stroke="#6b4226" stroke-width="1.6"/><path d="M10 12L20 3q2 6-3 11z" fill="#f4c430" stroke="#b8741a" stroke-width="1.2" stroke-linejoin="round"/>',
+    circusflag: '<path d="M6 22V2.5" stroke="#4a2f52" stroke-width="1.8" stroke-linecap="round"/><path d="M6.8 3h12l-3 4 3 4h-12z" fill="url(#souvstripe)" stroke="#a42c4e" stroke-width="1.1" stroke-linejoin="round"/><circle cx="6" cy="2.4" r="1.6" fill="#f4a72c"/>',
+    snowglobe: '<circle cx="12" cy="10.5" r="8" fill="#d8efff" stroke="#5d6a85" stroke-width="1.2"/><path d="M12 5l3 6h-6z M12 8.5l3.5 5.5h-7z" fill="#1f9a6e"/><circle cx="8" cy="8" r=".8" fill="#fff"/><circle cx="15.5" cy="6.6" r=".8" fill="#fff"/><path d="M6 17.5h12l-1.4 4.5H7.4z" fill="#a86c3c"/>',
+    icelantern: '<rect x="5.5" y="6" width="13" height="15" rx="2" fill="#bfe6ff" stroke="#5fa8d8" stroke-width="1.2" opacity=".95"/><path d="M12 10.5q2 2.6 0 5q-2-2.4 0-5z" fill="#ffc43d"/><rect x="11.2" y="15" width="1.6" height="3" fill="#fff6ea"/><path d="M7 4.5h10" stroke="#5fa8d8" stroke-width="1.6" stroke-linecap="round"/>',
+    maypole: '<path d="M12 22V3" stroke="#a86c3c" stroke-width="2"/><circle cx="12" cy="3" r="2" fill="#1fc98e"/><path d="M12 4Q8 10 4 18M12 4q4 6 8 14M12 4q-1 8-3 15" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M12 4Q8 10 4 18" stroke="#ef476f" fill="none" stroke-width="1.6"/><path d="M12 4q4 6 8 14" stroke="#3fa7f5" fill="none" stroke-width="1.6"/><path d="M12 4q-1 8-3 15" stroke="#ffc43d" fill="none" stroke-width="1.6"/>',
+    flowercart: '<path d="M3 12h15l-1.6 6H4.6z" fill="#a86c3c" stroke="#6b4226" stroke-width="1"/><circle cx="7" cy="20" r="2" fill="#4a2f52"/><circle cx="14" cy="20" r="2" fill="#4a2f52"/><path d="M18 13l4-3" stroke="#6b4226" stroke-width="1.4"/><circle cx="6" cy="10" r="2.2" fill="#ef476f"/><circle cx="10.5" cy="9" r="2.2" fill="#ffc43d"/><circle cx="15" cy="10" r="2.2" fill="#a46cf0"/>',
+  };
+  const SOUV_DEFS = '<defs><pattern id="souvstripe" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="2" height="4" fill="#ef476f"/><rect x="2" width="2" height="4" fill="#fff6ea"/></pattern></defs>';
+  const souvSvg = (id, cls = 'souv-ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${SOUV_DEFS}${SOUV_ART[id] || '<circle cx="12" cy="12" r="8" fill="#f4a72c"/>'}</svg>`;
+  const SOUVENIRS = () => (Array.isArray(LV.TOUR_SOUVENIRS) ? LV.TOUR_SOUVENIRS : []);
+  function souvenirStall(x, y, ids) {
+    const items = ids.slice(0, 12);
+    let shelf = '';
+    items.forEach((id, i) => {
+      const row = i < 6 ? 0 : 1, col = i % 6, ix = x - 66 + col * 22, iy = y - (row ? 60 : 90);
+      shelf += `<g transform="translate(${ix},${iy}) scale(.85)">${SOUV_ART[id] || ''}</g>`;
+    });
+    return `<g class="stall">${SOUV_DEFS}<rect x="${x - 72}" y="${y - 40}" width="144" height="40" rx="4" fill="#c98b4b" stroke="#8a5a3b" stroke-width="2"/>
+      <path d="M${x - 66},${y - 40}v-84M${x + 66},${y - 40}v-84" stroke="#8a5a3b" stroke-width="5" stroke-linecap="round"/>
+      <rect x="${x - 70}" y="${y - 70}" width="140" height="6" rx="2" fill="#a86c3c"/>
+      <path d="M${x - 78},${y - 124} h156 v12 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0 q-9.75,10 -19.5,0z" fill="url(#tstripe2)" stroke="#2a6fa8" stroke-width="2" stroke-linejoin="round"/>
+      <rect x="${x - 46}" y="${y - 150}" width="92" height="22" rx="6" fill="#fff6ea" stroke="#a86c3c" stroke-width="2"/><text x="${x}" y="${y - 134}" text-anchor="middle" class="stall-t">SOUVENIRS</text>
+      ${shelf}<text x="${x}" y="${y - 14}" text-anchor="middle" class="stall-n">${items.length} from the Tour</text></g>`;
+  }
+
+  // ═══════════════════════════════════════════ COMBO BOOK (pass 5 wave 2) ═══════════════════════════════════════════
+  const COMBO_KEYS = () => (Array.isArray(S.COMBO_BOOK) && S.COMBO_BOOK.length ? S.COMBO_BOOK : Object.keys(deps.engine?.COMBOS || {}));
+  const comboName = k => deps.engine?.COMBOS?.[k]?.name || k.split('+').map(x => SPECIAL_NAME[x] || x).join(' + ');
+  const comboSeen = k => Math.max(0, data.combosSeen?.[k] | 0);
+  const combosCount = () => { try { return fnS('combosSeenCount') ? S.combosSeenCount(data) | 0 : COMBO_KEYS().filter(k => comboSeen(k) > 0).length; } catch (e) { return 0; } };
+  const COMBO_TEXT = {
+    'bearer+bearer': 'Clears three whole columns.',
+    'acrobat+acrobat': 'Clears three whole rows.',
+    'acrobat+bearer': 'A big cross – a row, a column and everything around the middle.',
+    'bearer+circus': 'Three rows and three columns at once.',
+    'acrobat+circus': 'Three rows and three columns at once.',
+    'circus+circus': 'A huge blast – nine by nine!',
+    'bearer+conductor': 'Everyone in the Conductor’s colour turns into a Lifter – and they all go off.',
+    'acrobat+conductor': 'Everyone in the Conductor’s colour turns into an Acrobat – and they all go off.',
+    'circus+conductor': 'Everyone in the Conductor’s colour turns into a Circus – and they all go off.',
+    'conductor+conductor': 'Every single figure on the board dances away.',
+  };
+  // de to spesialene (små figurer) og området komboen treffer (5×5-rutenett, midten = der de møtes)
+  function comboRecipe(k, i = 0) {
+    const [a, b] = k.split('+'), ca = (i * 2 + 1) % 6, cb = (i * 2 + 3) % 6;
+    const tile = (kind, color, seed) => { try { return F.tileSvg({ color, kind, id: seed }, { face: 'happy' }, 0, { look: look() }); } catch (e) { return F.fig(color, { face: 'happy' }, seed, look()); } };
+    let cells = '';
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const dr = Math.abs(r - 2), dc = Math.abs(c - 2);
+      let hit = false, star = false;
+      switch (k) {
+        case 'bearer+bearer': hit = dc <= 1; break;
+        case 'acrobat+acrobat': hit = dr <= 1; break;
+        case 'acrobat+bearer': hit = !dr || !dc || (dr <= 1 && dc <= 1); break;
+        case 'bearer+circus': case 'acrobat+circus': hit = dr <= 1 || dc <= 1; break;
+        case 'circus+circus': case 'conductor+conductor': hit = true; break;
+        default: star = hash(r * 5 + c, 77) % 3 === 0 || (r === 2 && c === 2);
+      }
+      cells += `<rect x="${c * 10 + .8}" y="${r * 10 + .8}" width="8.4" height="8.4" rx="2.2" class="${hit ? 'hit' : star ? 'col' : 'off'}" ${star ? `fill="${COLOR_HEX[ca]}"` : ''}/>`;
+      if (star) cells += `<path d="M${c * 10 + 5} ${r * 10 + 2.4}l.9 1.8 2 .3-1.45 1.4.35 2L${c * 10 + 5} ${r * 10 + 6.6}l-1.8.9.35-2-1.45-1.4 2-.3z" fill="#fff"/>`;
+    }
+    cells += '<rect x="20.8" y="20.8" width="8.4" height="8.4" rx="2.2" class="mid"/>';
+    return `<span class="cb-recipe" aria-hidden="true"><svg class="cb-tile" viewBox="0 -14 100 114">${tile(a, ca, 11 + i)}</svg><b class="cb-plus">+</b><svg class="cb-tile" viewBox="0 -14 100 114">${tile(b, cb, 23 + i)}</svg><b class="cb-eq">=</b><svg class="cb-area" viewBox="0 0 50 50">${cells}</svg></span>`;
+  }
+  function comboBookHtml(fresh = []) {
+    const keys = COMBO_KEYS(); if (!keys.length) return '';
+    const seenN = combosCount();
+    return `<section class="card combo-book" aria-labelledby="cb-h">
+      <h3 class="sub-h" id="cb-h">Combo Book <small>${seenN}/${keys.length} found</small></h3>
+      <p class="cb-intro">Two specials side by side – or in the same match – fuse into a <b>super combo</b>.</p>
+      <ul class="cb-list">${keys.map((k, i) => {
+        const n = comboSeen(k), [a, b] = k.split('+'), nm = comboName(k);
+        const how = a === b ? `two ${(SPECIAL_NAME[a] || a).replace(/s$/, 'se')}s` : `${aOrAn(SPECIAL_NAME[a] || a)} and ${aOrAn(SPECIAL_NAME[b] || b)}`;
+        return `<li class="cb-item ${n ? 'seen' : 'unseen'} ${fresh.includes(k) ? 'new' : ''}" style="--i:${i}">
+          ${comboRecipe(k, i)}
+          <div class="cb-txt"><b>${n ? esc(nm) : '???'}</b>${fresh.includes(k) ? '<em class="cb-new">New!</em>' : ''}
+            <small>${n ? esc(COMBO_TEXT[k] || '') : `Put ${esc(how)} together to find out!`}</small>
+            ${n ? `<span class="cb-n">Seen ×${fmt(n)}</span>` : ''}</div></li>`;
+      }).join('')}</ul></section>`;
+  }
+  function birthdayBookHtml() {
+    const B = Array.isArray(data.birthdays) ? data.birthdays : [];
+    if (!B.length) return '';
+    const tot = Math.max(B.length, data.birthdaysTotal | 0);
+    return `<section class="card bday-book"><h3 class="sub-h">${PARTY_SVG}Birthday book <small>${fmt(tot)} celebrated</small></h3>
+      <ul class="bday-list">${B.slice(-8).reverse().map(b => `<li><b>${esc(b.name)}</b><small>${esc(b.levelName || (b.levelId != null ? `Level ${b.levelId}` : ''))}${b.date ? ` · ${esc(b.date)}` : ''}</small></li>`).join('')}</ul></section>`;
+  }
+
+  // ═══════════════════════════════════════════ TOUREN SOM REISE ═══════════════════════════════════════════
+  const REGION_COL = { seaside: '#3fa7f5', orchard: '#ff8a4c', mountains: '#7a8bb0', oldtown: '#a46cf0', frost: '#5fb4e6', meadows: '#1fc98e' };
+  const regionAt = n => { try { return typeof LV.tourRegion === 'function' ? LV.tourRegion(n) : null; } catch (e) { return null; } };
+  const REGIONS = () => (Array.isArray(LV.TOUR_REGIONS) ? LV.TOUR_REGIONS : []);
+  const souvOf = id => SOUVENIRS().find(s => s.id === id) || null;
+  const twistLine = R => (R?.twistText ? R.twistText : 'No twist here – just sea breeze and friendly stops.');
+  // stripe med regionens 10 stopp: vunnet / neste / foran; festivalene viser suveniren
+  function regionStrip(n, o = {}) {
+    const R = regionAt(n); if (!R) return '';
+    const best = tourBest(), col = REGION_COL[R.id] || '#ef476f';
+    let dots = '';
+    for (let k = R.first; k <= R.last; k++) {
+      const fest = k % 5 === 0, won = k <= best, cur = k === best + 1;
+      const fi = fest ? R.festivals[(k - R.first) >= 5 ? 1 : 0] : null;
+      const got = fi && (data.souvenirs?.[fi.souvenir] | 0) > 0;
+      dots += `<li class="rg-dot ${won ? 'done' : ''} ${cur ? 'cur' : ''} ${fest ? 'fest' : ''} ${got ? 'got' : ''}" title="Stop ${k}${fi ? ` · ${esc(fi.name)}` : ''}">${fest ? souvSvg(fi.souvenir) : won ? ICON.check : `<span>${k}</span>`}</li>`;
+    }
+    return `<div class="region-strip ${o.cls || ''}" style="--rg:${col}">
+      ${o.head === false ? '' : `<p class="rs-head"><b>${esc(R.name)}</b><small>Stops ${R.first}–${R.last}${R.twist ? ` · ${esc(twistShort(R.twist))}` : ''}</small></p>`}
+      <ol class="rg-dots" aria-label="${esc(R.name)}: stops ${R.first} to ${R.last}, ${Math.max(0, Math.min(best, R.last) - R.first + 1)} won">${dots}</ol></div>`;
+  }
+  const twistShort = tw => ({ piggy: 'Piggy bank', long: 'Long slides', short: 'Short slides', snow: 'Snow everywhere', windy: 'Windy doors' }[tw] || tw);
+  // regionens lille landskap (banner på kort): bakker, sol og et par kjennetegn
+  function regionArt(id, w = 320, h = 90) {
+    const col = REGION_COL[id] || '#3fa7f5';
+    const base = `<rect width="${w}" height="${h}" class="ra-sky"/><circle cx="${w - 40}" cy="26" r="14" class="ra-sun"/>`;
+    const hills = (c1, c2) => `<path d="M0,${h - 30} Q${w * .25},${h - 62} ${w * .5},${h - 34} T${w},${h - 40} V${h} H0Z" fill="${c1}"/><path d="M0,${h - 16} Q${w * .3},${h - 36} ${w * .6},${h - 18} T${w},${h - 20} V${h} H0Z" fill="${c2}"/>`;
+    let extra = '';
+    switch (id) {
+      case 'seaside': extra = `<path d="M0,${h - 22} Q${w / 4},${h - 30} ${w / 2},${h - 22} T${w},${h - 22} V${h} H0Z" fill="#3fa7f5"/><path d="M${w * .7},${h - 22}l8,-40h10l8,40z" fill="#fff6ea"/><rect x="${w * .7 + 6}" y="${h - 72}" width="14" height="10" fill="#ef476f"/><path d="M40,${h - 50}l12,-14l12,14l-12,18z" fill="#ffc43d"/>`; break;
+      case 'orchard': extra = [60, 110, 170, 230].map((x, i) => `<path d="M${x},${h - 18}v-18" stroke="#8a5a3b" stroke-width="4"/><circle cx="${x}" cy="${h - 44}" r="14" fill="#3f9a52"/><circle cx="${x - 5}" cy="${h - 46}" r="2.6" fill="#ef476f"/><circle cx="${x + 6}" cy="${h - 40}" r="2.6" fill="#ef476f"/>`).join(''); break;
+      case 'mountains': extra = `<path d="M20,${h - 20}L90,${h - 78}L160,${h - 20}Z" fill="#8f9bbd"/><path d="M76,${h - 66}L90,${h - 78}L104,${h - 66}Z" fill="#fff"/><path d="M130,${h - 20}L210,${h - 70}L290,${h - 20}Z" fill="#7a8bb0"/><path d="M196,${h - 61}L210,${h - 70}L224,${h - 61}Z" fill="#fff"/>`; break;
+      case 'oldtown': extra = [40, 90, 140, 190, 240].map((x, i) => `<rect x="${x}" y="${h - 30 - (i % 3) * 12}" width="38" height="${30 + (i % 3) * 12}" fill="${['#e9c9a0', '#c98b4b', '#d9a5a0'][i % 3]}"/><path d="M${x - 3},${h - 30 - (i % 3) * 12}l22,-14l22,14z" fill="#7a4a8a"/>`).join('') + `<rect x="${w - 70}" y="${h - 76}" width="16" height="56" fill="#b08860"/><circle cx="${w - 62}" cy="${h - 62}" r="6" fill="#fff6ea"/>`; break;
+      case 'frost': extra = `<path d="M0,${h - 26} Q${w * .3},${h - 50} ${w * .6},${h - 28} T${w},${h - 30} V${h} H0Z" fill="#f4fbff"/>` + [50, 120, 220].map(x => `<path d="M${x},${h - 26}l12,-30l12,30z" fill="#2f8a6a"/><path d="M${x + 6},${h - 40}l6,-16l6,16z" fill="#fff"/>`).join(''); break;
+      case 'meadows': extra = Array.from({ length: 14 }, (_, i) => `<circle cx="${12 + i * 22}" cy="${h - 10 - (i % 2) * 5}" r="3.4" fill="${['#ffc43d', '#ef476f', '#fff6ea'][i % 3]}"/>`).join('') + `<path d="M${w * .55},${h - 20}v-36" stroke="#8a5a3b" stroke-width="3"/><path d="M${w * .55},${h - 56}l16,6l-16,6z" fill="${col}"/>`; break;
+    }
+    const hc = { seaside: ['#f1d8a0', '#e8c98a'], orchard: ['#9dd477', '#7cc35a'], mountains: ['#9dd477', '#86c46a'], oldtown: ['#b5e08e', '#9dd477'], frost: ['#e6f3fb', '#d4eaf6'], meadows: ['#a9e07a', '#8fd16a'] }[id] || ['#9dd477', '#86c46a'];
+    return `<svg class="region-art" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${base}${id === 'seaside' ? hills(hc[0], hc[1]) + extra : hills(hc[0], hc[1]) + extra}</svg>`;
+  }
+  function tourJourney(opts = {}) {
+    const n = tourNext(), R = regionAt(n), best = tourBest();
+    const back = opts.from === 'town' ? 'town' : opts.from === 'map' ? 'map' : 'home';
+    const nextL = tourUnlocked() ? tourLevelAt(n) : null;
+    const lap = R?.lap || 1, regs = REGIONS(), size = R ? R.last - R.first + 1 : 10;
+    const souv = SOUVENIRS(), have = id => (data.souvenirs?.[id] | 0);
+    const nSouv = souv.filter(s => have(s.id) > 0).length;
+    const scope = mount('tour', `${topbar('The Tour', back, `<span class="pill">${FLAG_SVG}<b>${best}</b>&nbsp;${best === 1 ? 'stop' : 'stops'}</span>`)}
+      ${R ? `<section class="card tj-now" style="--rg:${REGION_COL[R.id] || '#ef476f'}">
+        ${regionArt(R.id)}
+        <p class="eyebrow">Now travelling through</p>
+        <h1 class="tj-name">${esc(R.name)}</h1>
+        <p class="tj-twist">${R.twist ? `<b>Twist:</b> ` : ''}${esc(twistLine(R))}</p>
+        ${regionStrip(n, { head: false })}
+        ${nextL ? `<button class="btn go big play-btn" data-act="tour"><span class="play-ico">${ICON.play}</span><span class="play-txt"><b>${best ? 'Next stop' : 'Start the Tour'}</b><small>Stop ${n} · ${esc(nextL.name || '')}</small></span></button>`
+          : `<p class="tj-lock">${ICON.lock}<span>Clear level ${S.TOUR_UNLOCK_LEVEL || 42} to set off on the Tour.</span></p>`}
+      </section>` : ''}
+      ${regs.length ? `<section class="card tj-map" aria-label="Journey"><h3 class="sub-h">The journey${lap > 1 ? ` <small>lap ${lap}</small>` : ''}</h3>
+        <ol class="tj-regions">${regs.map((rg, i) => {
+          const first = ((lap - 1) * regs.length + i) * size + 1, last = first + size - 1;
+          const won = Math.max(0, Math.min(best, last) - first + 1), state = best >= last ? 'done' : n >= first && n <= last ? 'cur' : n < first ? 'ahead' : 'done';
+          return `<li class="tj-reg ${state}" style="--rg:${REGION_COL[rg.id] || '#ef476f'}">
+            <span class="tj-pin" aria-hidden="true">${state === 'done' ? ICON.check : i + 1}</span>
+            <div class="tj-rt"><b>${esc(rg.name)}</b><small>Stops ${first}–${last}${rg.twist ? ` · ${esc(twistShort(rg.twist))}` : ''}</small>
+              <span class="mini-bar" aria-hidden="true"><i style="transform:scaleX(${f1(won / size * 100) / 100})"></i></span></div>
+            <span class="tj-souv">${(rg.festivals || []).map(fv => `<span class="${have(fv.souvenir) ? 'got' : 'miss'}" title="${esc(fv.item)} – ${esc(fv.name)}">${souvSvg(fv.souvenir)}</span>`).join('')}</span></li>`;
+        }).join('')}</ol></section>` : ''}
+      ${souv.length ? `<section class="card tj-souvs" id="souvenirs" aria-labelledby="tj-sv-h"><h3 class="sub-h" id="tj-sv-h">Souvenirs <small>${nSouv}/${souv.length}</small></h3>
+        <p class="cb-intro">Win a festival stop (every 5th) to bring its souvenir home – it goes on the stall in town.</p>
+        <ul class="souv-grid">${souv.map(sv => { const c = have(sv.id), rg = regs.find(r => r.id === sv.region);
+          return `<li class="souv ${c ? 'got' : 'miss'}">${souvSvg(sv.id)}<b>${c ? esc(sv.item) : '???'}</b><small>${esc(sv.festival)}${rg ? ` · ${esc(rg.name)}` : ''}</small>${c > 1 ? `<span class="souv-n">×${c}</span>` : ''}</li>`; }).join('')}</ul></section>` : ''}`, opts);
+    wireBack(scope, back);
+    $(scope, '[data-act=tour]')?.addEventListener('click', () => { const l = tourLevelAt(tourNext()); if (l) play(l); });
+    if (opts.focus === 'souvenirs') later(scope, () => { try { $(scope, '#souvenirs')?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {} }, 380);
+    return scope;
   }
 
   // ═══════════════════════════════════════════ GARDEROBE ═══════════════════════════════════════════
@@ -3025,14 +3928,23 @@ export function createUI(rootEl, deps = {}) {
           <span class="hood-state">${un ? (data.hood === h.id ? 'Selected' : 'Select') : `${ICON.lock}${starSvg(true, 'tiny')}${h.unlockStars}`}</span></button></li>`;
       }).join('')}</ul>
       ${OUT.length ? `<h3 class="wr-h">Outfits</h3>
-      <p class="wr-note">${medalSvg(true)}<span>Earn medals with the three mastery tasks on each level. You have <b>${med}</b>.</span></p>
+      ${(() => {
+        const nx = OUT.filter(o => !outUn.includes(o.id)).sort((a, b) => (a.medals | 0) - (b.medals | 0))[0];
+        const prevAt = Math.max(0, ...OUT.filter(o => (o.medals | 0) <= med && outUn.includes(o.id)).map(o => o.medals | 0));
+        return `<div class="wr-next">${medalSvg(true)}<div class="wr-next-txt">${nx
+          ? `<b>Next outfit: ${esc(nx.name)}</b><small>${fmt(Math.max(0, (nx.medals | 0) - med))} more ${(nx.medals | 0) - med === 1 ? 'medal' : 'medals'} – at ${nx.medals | 0}. You have <b>${med}</b>.</small>
+            <span class="mini-bar" aria-hidden="true"><i style="transform:scaleX(${f1(clamp((med - prevAt) / Math.max(1, (nx.medals | 0) - prevAt), 0, 1) * 100) / 100})"></i></span>`
+          : `<b>Every outfit unlocked!</b><small>You have <b>${med}</b> medals. Dashing.</small>`}</div></div>
+        <p class="wr-note"><span>Medals are the three bonus tasks on each level (from level 4).</span></p>`;
+      })()}
       <ul class="hoods outfits">${OUT.map((o, i) => {
         const un = outUn.includes(o.id), on = outOn(o);
         return `<li><button class="hood-card outfit-card ${un ? '' : 'locked'} ${on ? 'sel' : ''}" data-outfit="${esc(o.id)}" ${un ? '' : 'aria-disabled="true"'}
           aria-pressed="${on}" aria-label="${esc(o.name)}${un ? '' : `, unlocks at ${o.medals | 0} medals`}">
           <svg viewBox="0 -24 100 124" aria-hidden="true">${F.fig((i + 2) % 6, { face: 'happy' }, 21 + i, { hood: data.hood || 'bear', outfit: { [o.slot]: o.id } })}</svg>
           <span class="hood-name">${esc(o.name)}</span>
-          <span class="hood-state">${un ? (on ? 'Wearing' : 'Wear') : `${ICON.lock}${medalSvg(true, 'tiny')}${o.medals | 0}`}</span></button></li>`;
+          <span class="hood-state">${un ? (on ? 'Wearing' : 'Wear') : `${ICON.lock}${medalSvg(true, 'tiny')}${o.medals | 0}`}</span>
+          ${un ? '' : `<span class="of-prog" aria-hidden="true"><i style="transform:scaleX(${f1(clamp(med / Math.max(1, o.medals | 0), 0, 1) * 100) / 100})"></i></span>`}</button></li>`;
       }).join('')}</ul>` : ''}`, opts);
     wireBack(scope, 'home');
     const nameEl = $(scope, '.wardrobe-name');
@@ -3120,6 +4032,7 @@ export function createUI(rootEl, deps = {}) {
         <p class="album-name" aria-live="polite"></p><p class="album-title"></p></div>`
         : `<div class="card album-empty"><svg class="album-figs" viewBox="0 -24 300 124" aria-hidden="true"></svg><p><b>Folk in town</b>Rare folk sometimes turn up on the board – look for the sparkle. Rescue one in a match to meet them!</p></div>`}
       ${known.length ? '<p class="album-intro">Rare folk sometimes turn up on the board – look for the sparkle. Rescue one in a match to add them here.</p>' : ''}
+      ${COMBO_KEYS().length ? `<button class="btn small album-jump" data-act="to-combos"><i class="cb-mini" aria-hidden="true"></i><span>Combo Book · ${combosCount()}/${COMBO_KEYS().length} found</span></button>` : ''}
       <ul class="album-grid">${R.map((r, i) => {
         const n = albumCount(r.id);
         return n ? `<li><button class="al-card known ${r.id === sel ? 'sel' : ''}" data-rare="${esc(r.id)}" aria-pressed="${r.id === sel}" aria-label="${esc(r.name)}${r.title ? `, ${esc(r.title)}` : ''}, met ${n} ${n === 1 ? 'time' : 'times'}">
@@ -3128,8 +4041,12 @@ export function createUI(rootEl, deps = {}) {
           : `<li><div class="al-card unknown" aria-label="Not met yet. ${esc(r.hint || '')}">
             <svg viewBox="0 -24 100 124" aria-hidden="true">${rareFig(r, { face: 'smile' }, 11 + i)}</svg>
             <b class="al-name">???</b><small class="al-hint">${esc(r.hint || 'Keep an eye out!')}</small></div></li>`;
-      }).join('')}</ul>`, opts);
+      }).join('')}</ul>
+      ${comboBookHtml(opts.fresh || [])}
+      ${birthdayBookHtml()}`, opts);
     wireBack(scope, back);
+    $(scope, '[data-act=to-combos]')?.addEventListener('click', () => { try { $(scope, '.combo-book')?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {} });
+    if (opts.section === 'combos') later(scope, () => { try { $(scope, '.combo-book')?.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch (e) {} }, 380);
     const nameEl = $(scope, '.album-name'), titleEl = $(scope, '.album-title');
     const setName = () => { const r = rareById(sel); if (nameEl && r) { nameEl.textContent = r.name; titleEl.textContent = [r.title, `met ${albumCount(r.id)}×`].filter(Boolean).join(' · '); } };
     setName();
@@ -3221,13 +4138,14 @@ export function createUI(rootEl, deps = {}) {
   // ═══════════════════════════════════════════ offentlig ═══════════════════════════════════════════
   const ui = {
     home, map, intro, daily, town, wardrobe, album, play, game, updateHud, setBusy: b => setBusy(b), result, toast, look,
-    speak, isNewFriend, rareInfo: id => rareById(id),
+    speak, isNewFriend, rareInfo: id => rareById(id), birthday, tour: tourJourney,
     get settings() { return { ...settings() }; },
-    reload() { data = S.load(); return data; },
+    reload() { data = S.load(); paintCb(); return data; },
     get data() { return data; },
     get current() { return cur?.name || null; },
     boosterCount, spendBooster, setBoosterActive, offerContinue, showSkip, rescueFly, hint,
     roundSummary, hintButton, setHints, announce, goalTarget, goalPulse,
+    comment, commentLine, quip, canContinue: st => continueReachable(st), commentator: () => commentatorFor(gameScope?.data?.level),
     destroy() {
       if (cur) for (const f of cur.cleanups.splice(0)) try { f(); } catch (e) {}
       anims.clear(); if (raf) cancelAnimationFrame(raf); raf = 0;

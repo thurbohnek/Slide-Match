@@ -18,7 +18,7 @@ const CSS = `
 .fx-canvas{position:absolute;pointer-events:none;display:block}
 .fx-float{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;font-weight:800;
   font-size:clamp(17px,5.4cqw,28px);line-height:1;color:#fff;text-shadow:0 2px 0 #0009,0 0 10px #0006;will-change:transform,opacity}
-.fx-float small{display:block;font-size:.6em;color:#f4a72c;margin-top:.18em;text-shadow:0 1.5px 0 #000a}
+.fx-float small{display:table;margin:.2em auto 0;font-size:.6em;color:#ffd36e;padding:.16em .55em .2em;border-radius:99px;background:#2a1d2ee6;box-shadow:0 0 0 1.5px #f4a72c99;text-shadow:none}
 .fx-bubble{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity}
 .fx-title{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;font-weight:800;
   font-size:clamp(28px,11cqw,60px);line-height:.95;color:#fff3c4;letter-spacing:.01em;will-change:transform,opacity;

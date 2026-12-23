@@ -20,6 +20,37 @@ const audio = createAudio();
 const root = document.getElementById('app');
 // sjeldne figurer: figures må vite hvilket utseende hver id har
 try { if (Array.isArray(levels.RARES)) figures.setRares?.(levels.RARES); } catch (e) { console.warn(e); }
+// navn: én kilde (store.nameFor) – figures.nameFor bruker den også (byen, bursdager)
+try { if (typeof store.nameFor === 'function') figures.setNamer?.(store.nameFor); } catch (e) { console.warn(e); }
+
+// ---- bakgrunnsmusikk: én stemning per kapittelgruppe (audio.music); ui-skjermene setter 'home' / 'town'
+const GAME_MOODS = new Set(['meadow', 'circus', 'night', 'market', 'stroll', 'snow']);
+function moodFor(level) {
+  if (!level) return 'home';
+  if (level.winter) return 'snow';
+  if (level.tour) return 'stroll';
+  if (level.daily) return 'meadow';
+  const ch = level.chapter | 0;
+  return ch <= 2 ? 'meadow' : ch === 3 || ch === 8 ? 'circus' : ch <= 5 ? 'night' : ch <= 7 ? 'market' : ch <= 10 ? 'stroll' : 'snow';
+}
+function musicSettings() { try { audio.music?.enable?.(settings().music !== false); } catch (e) {} }
+
+// ---- bursdag: store.birthdayFor (≈1 av 8 starter, egen tilfeldighet – rører aldri brettets) velger navn og figur
+function birthdayFor(level, attempt, state, tut) {
+  let b = null;
+  try {
+    if (typeof store.birthdayFor === 'function') b = store.birthdayFor(level.tour ? 'tour' + level.tour : level.id, attempt);
+    else if (!level.daily && (level.id | 0) > 3 && Math.random() < 1 / 8) b = { name: null, pick: Math.random() };
+  } catch (e) { b = null; }
+  if (!b || level.daily || tut) return null;
+  const cand = [];
+  state.grid.forEach(row => row.forEach(t => { if (t && (!t.kind || t.kind === 'normal') && !t.sleep && !t.crate && !t.guard && !t.stubborn && !t.snowman && !t.home && !t.umbrella && !t.rare) cand.push(t); }));
+  if (!cand.length) return null;
+  const t = cand[Math.min(cand.length - 1, Math.floor((+b.pick || 0) * cand.length))];
+  let name = b.name;
+  if (!name) { try { name = figures.nameFor?.(`${level.id}:${t.id}`) || 'Pip'; } catch (e) { name = 'Pip'; } }
+  return { id: t.id, name };
+}
 
 // innstillinger (ui.data.settings): fargeblind-symboler og rask avspilling
 const settings = () => { try { return ui.data?.settings || {}; } catch (e) { return {}; } };
@@ -56,6 +87,8 @@ function endSession() {
   try { hint(s, null); } catch (e) {}
   try { s.board?.destroy(); } catch (e) { console.warn(e); }
   try { s.fx?.destroy?.(); } catch (e) { console.warn(e); }
+  for (const an of s.flyAnims) { try { an.cancel(); } catch (e) {} }
+  try { s.flyEl?.remove(); } catch (e) {}
 }
 
 // Tidtakere for en økt står stille mens spillet er pauset (menyen er åpen, fanen er skjult) og fortsetter derfra.
@@ -79,6 +112,7 @@ function setPaused(s, reason, on) {
   for (const t of s.timers) { if (want) { clearTimeout(t.id); t.remain = Math.max(0, t.remain - (performance.now() - t.t0)); } else t.arm(); }
   try { s.board?.pause?.(want); } catch (e) { console.warn(e); }
   try { s.fx?.pause?.(want); } catch (e) { console.warn(e); }
+  for (const an of s.flyAnims) { try { want ? an.pause() : an.play(); } catch (e) {} }
   try { audio.pause?.(want); } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (session) setPaused(session, 'hidden', document.hidden); });
@@ -128,6 +162,14 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// Esc mens hammeren venter på et mål: avbryt hammeren (ikke åpne menyen) – uansett hvor fokus står
+document.addEventListener('keydown', e => {
+  const s = session;
+  if (e.key !== 'Escape' || !s || s.dead || !s.board?.picking || document.querySelector('.sheet.on')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  s.board.cancelPick();
+}, true);
+
 // ---- små beskjeder over brettet: ui.hint (fra ui.js) hvis den finnes, ellers brettets eget banner
 function hint(s, text, ms = 3600, opts = {}) {
   if (s) s.hintKind = text ? (opts.kind || null) : null;
@@ -160,15 +202,97 @@ function explainSpecial(s, kind) {
 // forklaringer i kø: to nye spesialer i samme runde vises etter hverandre, ikke oppå hverandre
 function infoHint(s, text, ms = 4200) {
   (s.infoQ || (s.infoQ = [])).push([text, ms]);
-  if (s.infoQ.length === 1) nextInfo(s);
+  if (s.infoQ.length === 1 && !s.infoWait) nextInfo(s);
 }
 function nextInfo(s) {
   const q = s.infoQ; if (!q || s.dead) return;
+  // én tekst om gangen: står rundeoppsummeringen, venter forklaringen til den er borte
+  const hold = (s.sumShown ? s.feedHoldUntil || 0 : 0) - performance.now();
+  if (q.length && hold > 0) { if (!s.infoWait) s.infoWait = later(s, () => { s.infoWait = null; nextInfo(s); }, hold + 120); return; }
   if (!q.length) { if (s.coached) { s.coachKey = null; updateCoach(s); } return; }
   const [text, ms] = q[0];
   s.hintBusyUntil = performance.now() + ms;
   hint(s, text, ms, { kind: 'info' });
   later(s, () => { q.shift(); nextInfo(s); }, ms + 150);
+}
+
+// ---- replikker knyttet til hendelser (vekket, sta som gir seg, dør, rundt kanten, snømann …)
+// Under avspillingen: høyst én per runde, og sjelden nok til å holde seg frisk (første gang per type: ofte, siden sjelden).
+// Tekstene kommer fra ui.quip (C) når den finnes; ellers egne reserver.
+const QUIP_FALLBACK = {
+  wake: ['Five more minutes …', 'I’m up! I’m up!'], stubborn: ['FINE.', 'Okay, okay!'], guard: ['Shift’s over!', 'Lunch break!'],
+  home: ['Bye, Mum!', 'Home sweet home!'], snowman: ['Tell my carrot I loved it …', 'I’m melting!'], crate: ['Free at last!', 'Ta-da!'],
+  umbrella: ['My umbrella!'], wrap: ['Wheee!', 'Again! Again!'], door: ['Not again!', 'Out I go!'], undo: ['Make up your mind!', 'Back again?'],
+  dizzy: ['I’m dizzy …', 'Make it stop!', 'Which way is up?'],
+};
+function quipText(s, kind) {
+  const seed = ((s.state?.round | 0) * 97 + (s.quipN = (s.quipN | 0) + 1) * 31 + (s.level?.id | 0)) | 0;
+  let t = '';
+  if (kind !== 'dizzy') { try { t = ui.quip?.(kind, seed) || ''; } catch (e) { t = ''; } }
+  if (!t) { const a = QUIP_FALLBACK[kind] || []; t = a.length ? a[seed % a.length] : ''; }
+  return t;
+}
+// boble over figuren i (r, c) (id: følg figuren hvis den fortsatt står på brettet)
+function quipAt(s, kind, r, c, id, delay = 380) {
+  const text = quipText(s, kind); if (!text) return false;
+  later(s, () => {
+    if (s.dead || session !== s || s.state.over && !s.board.busy) return;
+    const rc = id != null ? s.board.cellOfId?.(id) : null, rr = rc ? rc[0] : r, cc = rc ? rc[1] : c;
+    if (rr == null || cc == null) return;
+    const p = s.board.cellCenter(rr, cc), cell = s.board.el.getBoundingClientRect().width / s.state.N;
+    s.fx?.bubble?.(p.x, p.y - cell * 0.44, text, 1500, { below: p.y });
+    s.lastQuipAt = performance.now();
+  }, delay * PACE());
+  return true;
+}
+const QUIP_EVENTS = { wake: 1, stubborn: 1, guard: 1, home: 1, snowman: 1, crate: 1, umbrella: 1 };
+function eventQuip(s, ev) {
+  if (!QUIP_EVENTS[ev.type] || s.roundQuip || s.level.tutorial || reducedMo()) return;
+  let k = 0, id = null, r = null, c = null;
+  if (ev.type === 'snowman') { k = (ev.left || []).findIndex(x => (x | 0) <= 0); if (k < 0) return; }   // bare når den smelter
+  const ids = ev.tileIds || [], cells = ev.cells || [];
+  if (cells[k]) [r, c] = cells[k];
+  else if (ids[k] != null) { const rc = s.board.cellOfId?.(ids[k]); if (rc) [r, c] = rc; }
+  if (r == null) return;
+  // de som blir stående på brettet (vekket, sta, kasse, paraply) følges; de som går (hjem, vakt, snømann) snakker der de sto
+  if (ev.type === 'wake' || ev.type === 'stubborn' || ev.type === 'crate' || ev.type === 'umbrella') id = ids[k] ?? null;
+  const seenK = (s.quipSeen || (s.quipSeen = {}));
+  const first = !seenK[ev.type]; seenK[ev.type] = true;
+  if (Math.random() > (first ? .75 : .3)) return;
+  if (quipAt(s, ev.type === 'snowman' ? 'snowman' : ev.type, r, c, id)) s.roundQuip = true;
+}
+// skyv: rundt kanten (sjelden), samme linje tre ganger på rad («svimmel»), dør-linje
+function shiftQuip(s, sh) {
+  if (!sh || s.level.tutorial || reducedMo()) return;
+  const st = s.state, N = st.N, same = s.lastLine && s.lastLine.axis === sh.axis && s.lastLine.idx === sh.idx;
+  s.lastLine = { axis: sh.axis, idx: sh.idx, n: same ? s.lastLine.n + 1 : 1 };
+  const now = performance.now();
+  if (now - (s.lastQuipAt || 0) < 4000) return;
+  const door = sh.axis === 'row' ? st.doors?.rows?.has?.(sh.idx) : st.doors?.cols?.has?.(sh.idx);
+  // figuren som nettopp kom rundt (eller inn gjennom døra): i den enden linja beveget seg fra
+  const end = sh.steps > 0 ? 0 : N - 1;
+  const t = sh.axis === 'row' ? st.grid[sh.idx]?.[end] : st.grid[end]?.[sh.idx];
+  if (!t) return;
+  const [r, c] = sh.axis === 'row' ? [sh.idx, end] : [end, sh.idx];
+  const q = (s.shiftQuips = s.shiftQuips || { n: 0 });
+  let kind = null;
+  if (s.lastLine.n >= 3 && !q.dizzy) { kind = 'dizzy'; q.dizzy = true; }
+  else if (q.n < 2 && door && Math.random() < (q.door ? .15 : .45)) { kind = 'door'; q.door = true; }
+  else if (q.n < 2 && !door && Math.random() < .07) kind = 'wrap';
+  if (!kind) return;
+  q.n++;
+  quipAt(s, kind, r, c, t.id, 260);
+}
+function undoQuip(s) {
+  const now = performance.now();
+  s.undoTimes = (s.undoTimes || []).filter(t => now - t < 9000); s.undoTimes.push(now);
+  if (s.undoTimes.length < 3 || s.undoQuipped || s.level.tutorial || reducedMo()) return;
+  s.undoQuipped = true;
+  const N = s.state.N, cands = [];
+  for (let r = 1; r < N; r++) for (let c = 0; c < N; c++) { const t = s.state.grid[r]?.[c]; if (t && !t.sleep && !t.crate && !t.snowman) cands.push([r, c, t]); }
+  if (!cands.length) return;
+  const [r, c, t] = cands[(Math.random() * cands.length) | 0];
+  quipAt(s, 'undo', r, c, t.id, 420);
 }
 
 // ---- trykk under avspillingen: første trykk ×2, neste hopper over (motoren har alt regnet ut alt)
@@ -223,7 +347,12 @@ function updateCoach(s) {
   const off = stack.length > k;
   const done = s.gameEl?.querySelector('[data-act=run]');
   let spec;
-  if (k >= tut.length && !off) spec = { text: tut.doneText || 'Now tap *Done*!', target: done, key: 'done' };
+  if (k >= tut.length) {
+    // alle viste skyv er gjort: «trykk Ferdig» først når skyvene er brukt opp – ellers: finn et treff selv
+    const n = st.movesLeft | 0;
+    spec = n > 0 ? { text: tut.freeText || `${n === 1 ? 'One slide' : n + ' slides'} left – find another match yourself, then tap *Done*`, key: 'free' + n }
+      : { text: tut.doneText || 'Now tap *Done*!', target: done, key: 'done' };
+  }
   else if (st.movesLeft <= 0) spec = { text: 'Out of slides – *Undo* to try the shown slide, or tap *Done*', target: done, key: 'out' + k };
   else {
     const step = tut[k];
@@ -239,11 +368,15 @@ function updateCoach(s) {
   } else s.board.coach(spec);
 }
 
+const attempts = {};                    // bane -> antall starter i denne økta (0 = første forsøk)
 function startLevel(level) {
   endSession();
   const startSpecial = startSpecialFor(level);
-  const state = engine.newGame(level, { continueAfterWin: !!level.continueAfterWin, ...(startSpecial ? { startSpecial } : {}) });
-  const s = { level, state, startSpecial, friends: new Set(), board: null, fx: null, timers: new Set(), dead: false, running: false, near: null, pauseWhy: new Set(), paused: false };
+  // nytt forsøk på samme bane (Again / Restart): samme startbrett, men nye påfyll (engine: opts.attempt)
+  const key = level.daily ? 'daily:' + (level.date || level.id) : level.tour ? 'tour:' + level.tour : 'lv:' + level.id;
+  const attempt = attempts[key] = attempts[key] == null ? 0 : attempts[key] + 1;
+  const state = engine.newGame(level, { continueAfterWin: !!level.continueAfterWin, attempt, ...(startSpecial ? { startSpecial } : {}) });
+  const s = { level, state, startSpecial, friends: new Set(), board: null, fx: null, timers: new Set(), dead: false, running: false, near: null, pauseWhy: new Set(), paused: false, flyAnims: new Set() };
   session = s;
   const g = ui.game(level, state);
   const { boardEl } = g;
@@ -252,8 +385,16 @@ function startLevel(level) {
   const tut = Array.isArray(level.tutorial) && level.tutorial.length ? level.tutorial : null;
   const cleared = (() => { try { return (ui.data?.levels?.[level.id]?.stars | 0) > 0; } catch (e) { return false; } })();
   s.tutorial = tut && !cleared ? tut : null;
+  try { audio.music?.set?.(moodFor(level)); } catch (e) {}
   s.board = createBoard(boardEl, {
     audio,
+    // kjæledyr: store.petFor(seed) -> {kind, name}|null (pets.js har en reserve)
+    ...(typeof store.petFor === 'function' ? { petFor: id => store.petFor(id) } : {}),
+    // bursdagsfiguren er reddet: ui gir bonusen og husker den (feature-detect)
+    onBirthday(b) {
+      if (session !== s) return;
+      try { ui.birthday?.({ name: b.name, levelId: level.id, levelName: level.name || '', color: s.birthday?.color }); } catch (e) { console.warn(e); }
+    },
     look: lookNow(),
     fast: fastOn(),
     // sjelden figur reddet: navnet, og om den er ny i albumet (ui.isNewFriend hvis den finnes, ellers albumet i lagringen)
@@ -266,7 +407,7 @@ function startLevel(level) {
       }
       return { name: r?.name || null, title: r?.title || null, isNew };
     },
-    onShift(sh) { if (session === s) { ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); } },
+    onShift(sh) { if (session === s) { ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); try { shiftQuip(s, sh); } catch (e) { console.warn(e); } } },
     onChange() { if (session === s) { ui.updateHud(s.state); updateCoach(s); armAutoHint(s); } },
     // låst linje: første gang per bane forklares kassene / vaktene; tom for skyv: si hva man gjør nå
     onRefuse(r) {
@@ -302,6 +443,7 @@ function startLevel(level) {
       }
       // målikoner flyr til HUD (alle måltyper); tallene teller opp når de lander
       if (live) { try { if (goalEvent(s, ev)) return; } catch (e) { console.warn(e); } }
+      try { eventQuip(s, ev); } catch (e) { console.warn(e); }
       if (ev.type === 'specialCreated') { explainSpecial(s, ev.kind); return; }
       if (ev.type === 'bank') { s.lastBank = ev; return; }
       if (ev.type !== 'score') return;
@@ -314,6 +456,15 @@ function startLevel(level) {
   s.board.setWinter?.(!!level.winter);
   s.board.setLook(lookNow());
   s.board.setState(state);
+  // bursdag: festhatt og ballong på én figur, og en kort beskjed når brettet har landet
+  s.birthday = birthdayFor(level, attempt, state, s.tutorial);
+  if (s.birthday) {
+    // fargen huskes nå – brikken er borte når den reddes (byens liste viser riktig farge)
+    try { for (const row of state.grid) for (const t of row) if (t && t.id === s.birthday.id) s.birthday.color = t.color; } catch (e) {}
+    try { s.board.setBirthday?.(s.birthday); } catch (e) { console.warn(e); }
+    later(s, () => infoHint(s, `It’s ${s.birthday.name}’s birthday! Rescue the one in the party hat.`, 3400), 1400);
+  }
+  try { s.board.dropIn?.(); } catch (e) { console.warn(e); }          // figurene faller inn (brettet «vokser» ikke fram)
   ui.updateHud(state, { instant: true });
   updateCoach(s);
   // streak-bonus: kort beskjed og et glimt på spesialen som står klar
@@ -339,7 +490,18 @@ function startLevel(level) {
 function onHint(auto = false) {
   const s = session;
   if (!s || s.dead || s.running || s.state.over || s.board.busy || s.paused) return false;
-  if (s.tutorial && s.state.round === 1) return false;
+  if (s.tutorial && s.state.round === 1 && !(s.state.extraRounds | 0)) return false;
+  const now = performance.now();
+  // raske gjentak (dobbelttrykk): ignoreres og koster ingenting
+  if (!auto && now - (s.hintAt || 0) < 700) { try { ui.setHints?.(s.hintsLeft); } catch (e) {} return true; }
+  // hintet vises allerede: vis det igjen gratis (samme skyv)
+  if (!auto && s.hinted && s.board.hinting) {
+    s.hintAt = now;
+    s.board.showHint?.(s.hinted.shift);
+    if (s.hinted.reason) hint(s, s.hinted.reason, 0, { kind: 'hint' });
+    try { ui.setHints?.(s.hintsLeft); } catch (e) {}
+    return true;
+  }
   if (!auto && s.hintsLeft <= 0) { ui.toast?.('No hints left on this level'); return false; }
   s.board.finishDrag?.();
   let h = null;
@@ -349,7 +511,8 @@ function onHint(auto = false) {
     return false;
   }
   // grunnen (engine.hint gir reason) i banneret over brettet mens hånda viser; neste skyv (followUp) vises etterpå
-  s.hinted = { shift: { axis: h.axis, idx: h.idx, steps: h.steps }, followUp: h.followUp && h.followUp.axis ? h.followUp : null };
+  s.hintAt = now;
+  s.hinted = { shift: { axis: h.axis, idx: h.idx, steps: h.steps }, followUp: h.followUp && h.followUp.axis ? h.followUp : null, reason: h.reason ? String(h.reason) : '' };
   if (h.reason && performance.now() > (s.hintBusyUntil || 0)) hint(s, String(h.reason), 0, { kind: 'hint' });
   audio.ui?.();
   if (!auto) { s.hintsLeft--; try { ui.setHints?.(s.hintsLeft); } catch (e) {} }
@@ -372,7 +535,8 @@ function armAutoHint(s) {
   if (!s || s.dead) return;
   if (s.autoT) { s.autoT.cancel(); s.autoT = null; }
   const lv = s.level;
-  if (lv.daily || lv.tutorial || !((lv.chapter | 0) >= 1 && (lv.chapter | 0) <= 3)) return;
+  if (lv.daily || !((lv.chapter | 0) >= 1 && (lv.chapter | 0) <= 3)) return;
+  if (lv.tutorial && s.tutorial && s.state.round === 1) return;         // opplæringsrunden: hånda viser allerede veien
   const idle = () => !s.dead && session === s && !s.running && !s.state.over && !s.board.busy && (s.state.undoStack || []).length === 0;
   if (!idle()) return;
   s.autoT = later(s, () => {
@@ -388,6 +552,18 @@ function armAutoHint(s) {
 const LIVE_KEYS = ['painted', 'home', 'guards', 'umbrellas', 'woken', 'crates', 'chains', 'squares', 'specials', 'snow', 'snowmen'];
 const GOAL_KEY = { paint: 'painted', home: 'home', guard: 'guards', umbrella: 'umbrellas', wake: 'woken', crate: 'crates', chain: 'chains', square: 'squares', special: 'specials', snow: 'snow', snowman: 'snowmen' };
 const reducedMo = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+// eget lag for målikonene: i spill-skjermen, under arkene (meny, fortsett: z 40) – aldri oppå pausemenyen
+function flyLayer(s) {
+  let l = s.flyEl;
+  if (!l || !l.isConnected) {
+    l = s.flyEl = document.createElement('div');
+    l.className = 'goalfly-layer'; l.setAttribute('aria-hidden', 'true');
+    Object.assign(l.style, { position: 'fixed', inset: '0', zIndex: '38', pointerEvents: 'none', overflow: 'hidden' });
+    const host = s.gameEl && s.gameEl.isConnected ? s.gameEl : document.body;
+    host.insertBefore(l, host.querySelector(':scope > .sheet'));
+  }
+  return l;
+}
 function goalFly(s, type, pts, apply) {
   // pts: [{r, c, n}] – n enheter per punkt; apply(n) teller dem i den levende HUD-en
   const goals = s.state.goals || s.level.goals || [];
@@ -411,9 +587,9 @@ function goalFly(s, type, pts, apply) {
       const el = target.cloneNode(true);
       el.removeAttribute('id'); el.setAttribute('aria-hidden', 'true');
       const w = Math.max(22, tr.width), h = Math.max(22, tr.height);
-      Object.assign(el.style, { position: 'fixed', left: (tx - w / 2) + 'px', top: (ty - h / 2) + 'px', width: w + 'px', height: h + 'px', margin: '0', zIndex: '60', pointerEvents: 'none',
+      Object.assign(el.style, { position: 'absolute', left: (tx - w / 2) + 'px', top: (ty - h / 2) + 'px', width: w + 'px', height: h + 'px', margin: '0', pointerEvents: 'none',
         filter: 'drop-shadow(0 3px 2px #0005)', willChange: 'transform' });
-      document.body.appendChild(el);
+      flyLayer(s).appendChild(el);
       const dx = x0 - tx, dy = y0 - ty, side = (k % 2 ? 1 : -1) * 24, arc = -Math.min(90, 40 + Math.abs(dy) * .15);
       const kf = [];
       for (let j = 0; j <= 12; j++) {
@@ -423,7 +599,9 @@ function goalFly(s, type, pts, apply) {
         kf.push({ transform: `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${sc.toFixed(3)})`, opacity: j === 0 ? 0 : 1, offset: u });
       }
       const an = el.animate(kf, { duration: 640 + Math.min(240, Math.hypot(dx, dy) * .3), easing: 'linear', fill: 'both' });
-      const land = () => { el.remove(); apply(n); hudLive(s); try { ui.goalPulse?.(gi); } catch (e) {} if (k === 0) audio.pop?.(); };
+      s.flyAnims.add(an);
+      if (s.paused) an.pause();
+      const land = () => { s.flyAnims.delete(an); el.remove(); if (s.dead) return; apply(n); hudLive(s); try { ui.goalPulse?.(gi); } catch (e) {} if (k === 0) audio.pop?.(); };
       an.onfinish = land; an.oncancel = land;
     }, 90 + k * 90);
   });
@@ -507,6 +685,7 @@ async function runRound() {
   if (s.autoT) { s.autoT.cancel(); s.autoT = null; }
   if (s.sumShown) { s.sumShown = false; try { ui.roundSummary?.(null); } catch (e) {} }
   s.lastBank = null;
+  s.roundQuip = false; s.lastLine = null;
   board.setInputEnabled(false);
   ui.setBusy(true);
   audio.whoosh?.();
@@ -547,8 +726,14 @@ async function runRound() {
     fx.clear?.();
   }
 
-  // replikker fra figurene på brettet
-  const lines = finale ? [] : ui.speak(state, res);
+  // Én tilbakemeldingskø ved rundeslutt: brettets effekter først (skjer i avspillingen), så oppsummeringen.
+  // Forklaringsbannere venter til oppsummeringen er borte, og høyst én snakkeboble mens banner/oppsummering står
+  // (ingen hendelsesreplikk etterpå hvis en figur allerede sa noe under avspillingen).
+  const willSum = !finale && !state.over && typeof ui.roundSummary === 'function';
+  const bannerUp = performance.now() < (s.hintBusyUntil || 0);
+  const maxLines = s.roundQuip ? (state.over ? 1 : 0) : willSum || bannerUp ? 1 : 2;
+  let lines = [];
+  if (!finale && maxLines > 0) { try { lines = (ui.speak(state, res, { max: maxLines, ...(s.roundQuip ? { eventChance: 0 } : {}) }) || []).slice(0, maxLines); } catch (e) { console.warn(e); lines = []; } }
   const cell = board.el.getBoundingClientRect().width / state.N;
   for (const l of lines) {
     later(s, () => {
@@ -571,7 +756,7 @@ async function runRound() {
   }, 30);
 
   // tapt: et ærlig tilbud om å fortsette, bare hvis man har tjent et «+1 skyv»
-  if (state.over && !state.won && !s.level.daily && !s.continued && ui.boosterCount('plus') > 0) {
+  if (state.over && !state.won && !s.level.daily && !s.continued && ui.boosterCount('plus') > 0 && (ui.canContinue ? ui.canContinue(state) !== false : true)) {
     await swait(s, (700 + lines.length * 420) * PACE());
     if (s.dead || session !== s) return;
     setPaused(s, 'sheet', true);
@@ -588,6 +773,7 @@ async function runRound() {
     }
   }
 
+  if (state.over && !state.won && !s.level.daily) lossComment(s, state);
   if (state.over) {
     later(s, () => {
       const won = !!state.won;
@@ -598,15 +784,38 @@ async function runRound() {
     board.setInputEnabled(true);
     s.running = false;
     updateCoach(s);
-    // rundeoppsummering (ikke når spillet er over – da dekker resultatskjermen)
-    if (!finale && typeof ui.roundSummary === 'function') {
+    // opplæringsbaner: etter opplæringsrunden kommer lyspæra (og auto-hint) fram
+    if (s.tutorial && !s.hintBtnOn) { s.hintBtnOn = true; try { ui.hintButton?.({ left: s.hintsLeft, onHint: () => onHint() }); } catch (e) { console.warn(e); } }
+    // rundeoppsummering (ikke når spillet er over – da dekker resultatskjermen). Står et forklaringsbanner
+    // («New: the Lifter …»), venter oppsummeringen til det er borte (høyst ~2,5 s), så de aldri står samtidig.
+    if (willSum) {
       try {
         const sum = typeof engine.summarizeRound === 'function' ? engine.summarizeRound(res, before, state) : null;
-        if (sum) { if (s.lastBank && s.lastBank.n > 0 && sum.banked == null) sum.banked = s.lastBank.n; ui.roundSummary(sum); s.sumShown = true; announce(roundSpeech(sum, state)); }
+        if (sum) {
+          if (s.lastBank && s.lastBank.n > 0 && sum.banked == null) sum.banked = s.lastBank.n;
+          const show = () => {
+            if (s.dead || session !== s || s.running || s.state.over || s.board.dragging) return;
+            ui.roundSummary(sum); s.sumShown = true; s.feedHoldUntil = performance.now() + 2600;
+          };
+          const wait0 = Math.min(2500, Math.max(0, (s.hintBusyUntil || 0) - performance.now()));
+          if (wait0 > 60 && s.hintKind === 'info') later(s, show, wait0 + 120); else show();
+          announce(roundSpeech(sum, state));
+        }
       } catch (e) { console.warn(e); }
     }
     armAutoHint(s);
   }
+}
+// tapt: kommentatoren sier noe som passer (ikke jubel) – «nesten» bare når det faktisk var nært
+function lossComment(s, state) {
+  if (typeof ui.comment !== 'function') return;
+  let frac = 0;
+  try { const gp = engine.goalProgress(state); frac = gp.length ? gp.reduce((a, g) => a + Math.min(1, (g.have || 0) / Math.max(1, g.n || 1)), 0) / gp.length : 0; } catch (e) {}
+  const near = frac >= .8;
+  const pool = near ? ['Ooh, so nearly! The next try brings new figures.', 'Nearly there! Again – it’ll play out differently.']
+    : ['Tough one! Next try, new figures drop in.', 'Not this time. Fresh refills on the next try!', 'Chin up – every try plays out differently.'];
+  const text = pool[((state.score | 0) + (s.level.id | 0)) % pool.length];
+  later(s, () => { try { ui.comment(text, near ? 'near' : 'sad'); } catch (e) {} }, 500 * PACE());
 }
 const starsOf = st => { try { return engine.starsFor(st); } catch (e) { return 0; } };
 
@@ -614,10 +823,18 @@ function undoMove() {
   const s = session; if (!s || s.running || s.board.busy) return;
   s.board.finishDrag?.();
   if (!s.board.undo()) { engine.undo(s.state) && s.board.setState(s.state); }
+  // angret hammer/stokking: hjelpemiddelet kommer tilbake
+  const lu = s.state.lastUndo;
+  if (lu && (lu.kind === 'hammer' || lu.kind === 'shuffle') && !lu.refunded) {
+    lu.refunded = true;
+    try { if (typeof store.addBooster === 'function' && ui.data) { store.addBooster(ui.data, lu.kind, 1); store.save(ui.data); } ui.setBusy?.(false, s.state); } catch (e) { console.warn(e); }
+    hint(s, lu.kind === 'hammer' ? 'Hammer undone – you got it back' : 'Shuffle undone – you got it back', 2000, { kind: 'info' });
+  }
   audio.whoosh?.();
   ui.updateHud(s.state);
   updateCoach(s);
   armAutoHint(s);
+  try { undoQuip(s); } catch (e) { console.warn(e); }
 }
 
 // ---- hjelpemidler
@@ -660,7 +877,7 @@ async function useBooster(kind) {
     ui.setBoosterActive('hammer', false);
     if (!cell || s.running || s.state.over) return;
     const pre = engine.cloneState(s.state);
-    const res = engine.useHammer(s.state, cell.r, cell.c);
+    const res = engine.useHammer(s.state, cell.r, cell.c, { undoable: true });   // kan angres (gir hammeren tilbake)
     if (res) trackStart(s, pre);
     if (!res) return;
     ui.spendBooster('hammer');
@@ -668,7 +885,7 @@ async function useBooster(kind) {
     return;
   }
   if (kind === 'shuffle') {
-    const res = engine.shuffleBoard(s.state);
+    const res = engine.shuffleBoard(s.state, { undoable: true });
     if (!res) return;
     ui.spendBooster('shuffle');
     await playExtra(s, res.events);
@@ -681,16 +898,24 @@ const ui = createUI(root, {
   onRun: runRound,
   onUndo: undoMove,
   onBooster: useBooster,
-  onLeaveGame: endSession,
+  onLeaveGame() {
+    endSession();
+    // tilbake til menyene: hjemmemusikken (med mindre ui allerede har valgt f.eks. 'town')
+    setTimeout(() => { try { if (!session && GAME_MOODS.has(audio.music?.mood?.())) audio.music.set('home'); } catch (e) {} }, 0);
+  },
+  // «Reset everything»: glem det som er husket i minnet her
+  onReset() { seenMem = null; for (const k in attempts) delete attempts[k]; },
   onHint: () => onHint(false),
   onPause(on) { if (session) setPaused(session, 'menu', !!on); },
   onLook(look) { session?.board?.setLook(look && look.colorblind == null ? { ...look, colorblind: !!settings().colorblind } : look); },
   // innstillinger endret (ui kaller den hvis den finnes): nytt utseende og avspillingsfart med en gang
-  onSettings() { const b = session?.board; if (b) { b.setLook(lookNow()); b.setFast?.(fastOn()); } },
+  onSettings() { const b = session?.board; if (b) { b.setLook(lookNow()); b.setFast?.(fastOn()); } musicSettings(); },
   onMute(m) { audio.setMuted?.(m); },
 });
 
 ui.home();
+musicSettings();
+try { if (!audio.music?.mood?.()) audio.music?.set?.('home'); } catch (e) {}
 
 // for testing i konsollen
 window.__skyv = { engine, ui, get session() { return session; }, audio, wait };

@@ -26,7 +26,7 @@
 //    skyv), og når «Done» trykkes etter siste trinn blir det treff – i nøyaktig ett treff-steg (ingen kaskade som
 //    forvirrer). Bane 1–3 har faste brett (ingen «.»).
 //  - Bane 1 kan ikke vinnes i første runde (ikke «vunnet ved et uhell» med ett skyv).
-//  - `noSpecials` på alle baner før kapittel 3 (spesialfigurer introduseres der).
+//  - `noSpecials` på alle baner før den første Lifter-banen (teach 'bearer', bane 4) – spesialfigurer introduseres der.
 //
 // Pass 3:
 //  - masteryFor(level) gir nøyaktig 3 gyldige, ulike oppgaver ({id, text}) for alle baner og Tour-stopp 1–40;
@@ -135,12 +135,13 @@ export function visibleValue(st, goals) {
 }
 
 // «Menneske»: ett skyv om gangen, grådig med støy og feilgrep
-export function humanRound(s, rnd, { noise = 0.25, blunder = 0.1 } = {}) {
+export function humanRound(s, rnd, { noise = 0.25, blunder = 0.1, axis = null } = {}) {
   const goals = remainingOf(s);
   let cur = s;
   while (cur.movesLeft > 0) {
     const v0 = visibleValue(cur, goals), cands = [];
     for (const [ax, i, k] of shiftsFor(cur)) {
+      if (axis && ax !== axis) continue;              // pass 5: «bare rader/kolonner»-oppgaven
       const c = E.cloneState(cur);
       if (!E.applyShift(c, ax, i, k)) continue;
       const v = visibleValue(c, goals);
@@ -207,10 +208,10 @@ export function playTime(events) {
   return t + 0.12;
 }
 
-export function play(level, seed, kind, rseed = 1) {
+export function play(level, seed, kind, rseed = 1, attempt = 0) {
   const rnd = mulberry(rseed * 7919 + 13);
   const cont = !!level.continueAfterWin;
-  let s = E.newGame(level, { seed, continueAfterWin: cont });
+  let s = E.newGame(level, { seed, continueAfterWin: cont, attempt });
   const rounds = [];
   let winRound = null, finalePts = 0;
   while (!s.over) {
@@ -274,7 +275,10 @@ function verifyLevel(level, K = K_SEEDS) {
   const human = [], good = [];
   for (let k = 0; k < K; k++) human.push(play(level, altSeed(level, k), 'human', k + 1));
   for (let k = 0; k < Math.ceil(K / 2); k++) good.push(play(level, altSeed(level, k), 'good', k + 1));
-  return { id: level.id, human, good, ms: Date.now() - t0 };
+  // pass 5: det ekte brettet (banens eget frø) med nytt påfyll per forsøk (attempt 0, 1, 2 …), som en spiller som prøver igjen
+  const tries = [];
+  for (let k = 0; k < Math.ceil(K / 2); k++) tries.push(play(level, level.seed, 'human', 1000 + k, k));
+  return { id: level.id, human, good, tries, ms: Date.now() - t0 };
 }
 
 function judge(level, r) {
@@ -288,11 +292,14 @@ function judge(level, r) {
   if (gr < (hard ? 0.7 : 0.85)) errs.push(`God spiller vinner bare ${Math.round(gr * 100)} %`);
   const sr = level.starRounds;
   if (!Array.isArray(sr) || sr.length !== 2 || !(sr[1] < sr[0] && sr[0] <= level.rounds && sr[1] >= 1)) errs.push('starRounds må være [r2, r3] med 1 ≤ r3 < r2 ≤ rounds');
+  // forsøk på det ekte brettet (nytt påfyll per forsøk): ikke mye tyngre enn snittet over frø
+  const tr = r.tries?.length ? r.tries.filter(x => x.won).length / r.tries.length : null;
+  if (tr != null && tr < lo - 0.2) errs.push(`det ekte brettet er for tungt: Menneske vinner ${Math.round(tr * 100)} % av forsøkene`);
   const g3 = gw.length ? gw.filter(x => x.stars === 3).length / gw.length : 0;
   const g2 = gw.length ? gw.filter(x => x.stars >= 2).length / gw.length : 0;
   if (g3 < 0.12 || g3 > 0.48) errs.push(`3★ i ${Math.round(g3 * 100)} % av God spillers seire (ønsket 20–40 %)`);
   if (g2 < 0.35) errs.push(`2★ i bare ${Math.round(g2 * 100)} % av God spillers seire`);
-  return { errs, hr, gr, g2, g3, hw, gw };
+  return { errs, hr, gr, g2, g3, hw, gw, tr };
 }
 
 // ------------------------------------------------------------------ dagens brett
@@ -328,17 +335,18 @@ if (!isMainThread && workerData === 'levels.verify') {
   const dataErr = [];
   if (LEVELS.length !== 48) dataErr.push(`forventet 48 baner, fant ${LEVELS.length}`);
   const TEACH = ['shift', 'match', 'long', 'cascade', 'unused', 'square', 'chain', 'bearer', 'acrobat', 'conductor', 'circus', 'sleep',
-    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard', 'snow', 'snowman'];
+    'stubborn', 'crate', 'door', 'mix', 'paint', 'home', 'umbrella', 'bank', 'void', 'guard', 'snow', 'snowman', 'combo'];
   const idSet = new Set(); let lastCh = 1;
-  const specialCh = CHAPTERS.find(c => /special/i.test(c.name))?.id ?? 3;
+  // pass 5: spesialfigurer kommer med den første «teach: 'bearer'»-banen (Lifteren, bane 4); alt før er noSpecials
+  const specialFrom = LEVELS.find(l => l.teach === 'bearer')?.id ?? 4;
   for (const l of LEVELS) {
     if (idSet.has(l.id)) dataErr.push(`dobbel id ${l.id}`); idSet.add(l.id);
     if (l.chapter < lastCh) dataErr.push(`bane ${l.id}: kapitler ikke i rekkefølge`); lastCh = l.chapter;
     for (const k of ['id', 'chapter', 'name', 'intro', 'N', 'C', 'moves', 'maxLen', 'rounds', 'seed', 'goals', 'starRounds'])
       if (l[k] == null) dataErr.push(`bane ${l.id}: mangler ${k}`);
     if (l.N < 5 || l.N > 8 || l.C > 6) dataErr.push(`bane ${l.id}: N/C utenfor grensene`);
-    if (l.chapter < specialCh && !l.noSpecials) dataErr.push(`bane ${l.id}: spesialfigurer før kapittel ${specialCh} (sett noSpecials)`);
-    if (l.chapter >= specialCh && l.noSpecials) dataErr.push(`bane ${l.id}: noSpecials etter at spesialfigurer er introdusert`);
+    if (l.id < specialFrom && !l.noSpecials) dataErr.push(`bane ${l.id}: spesialfigurer før bane ${specialFrom} (sett noSpecials)`);
+    if (l.id >= specialFrom && l.noSpecials) dataErr.push(`bane ${l.id}: noSpecials etter at spesialfigurer er introdusert`);
     if (l.noSpecials && l.goals.some(g => g.type === 'special')) dataErr.push(`bane ${l.id}: special-mål med noSpecials`);
     if (l.layout && l.layout.some(row => /(^|\s)[0-9][BDAC]/.test(row)) && l.noSpecials) dataErr.push(`bane ${l.id}: spesial i layout med noSpecials`);
     if (l.id <= 3 && (!l.layout || l.layout.some(row => row.split(/\s+/).includes('.')))) dataErr.push(`bane ${l.id}: opplæringsbane må ha fast brett (ingen «.»)`);
@@ -378,12 +386,15 @@ if (!isMainThread && workerData === 'levels.verify') {
   const tours = Array.from({ length: tourN }, (_, i) => tourLevel(i + 1));
   for (const l of [...LEVELS, ...Array.from({ length: 40 }, (_, i) => tourLevel(i + 1))]) {
     const m = masteryFor(l), m2 = masteryFor(l);
+    if (l.noMastery) { if (m.length) dataErr.push(`bane ${l.id}: noMastery, men masteryFor gir oppgaver`); continue; }
+    if (l.chapter === 1 && l.id <= 3 && !l.noMastery) dataErr.push(`bane ${l.id}: opplæringsbane uten noMastery (ingen medaljer på bane 1–3)`);
     if (!Array.isArray(m) || m.length !== 3) { dataErr.push(`bane ${l.id}: masteryFor gir ${m?.length} oppgaver`); continue; }
     if (JSON.stringify(m) !== JSON.stringify(m2)) dataErr.push(`bane ${l.id}: masteryFor er ikke deterministisk`);
     if (new Set(m.map(t => t.id)).size !== 3) dataErr.push(`bane ${l.id}: masteryFor har like oppgaver`);
     for (const t of m) {
       if (!MASTERY_IDS.includes(t.id) || typeof t.text !== 'string' || !t.text || t.text.length > 34) dataErr.push(`bane ${l.id}: ugyldig oppgave ${JSON.stringify(t)}`);
-      if (l.noSpecials && ['superCombo', 'conductor', 'specials'].includes(t.id)) dataErr.push(`bane ${l.id}: ${t.id} uten spesialfigurer`);
+      if (l.noSpecials && ['superCombo', 'conductor', 'specials', 'parade', 'combo2'].includes(t.id)) dataErr.push(`bane ${l.id}: ${t.id} uten spesialfigurer`);
+      if (t.id === 'noBoosters') dataErr.push(`bane ${l.id}: noBoosters er en gratis oppgave (tatt ut i pass 5)`);
     }
   }
   if (RARES.length !== 12 || new Set(RARES.map(r => r.id)).size !== 12) dataErr.push('RARES: forventet 12 med unike id-er');
@@ -451,7 +462,7 @@ if (!isMainThread && workerData === 'levels.verify') {
 
   if (levels.length) {
     console.log(`\nBaneverifisering: Menneske ${K_SEEDS} frø, God spiller ${Math.ceil(K_SEEDS / 2)} frø. ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
-    console.log(pad('id', 3) + pad('navn', 21) + pad('kap', 4) + pad('N/C/s/L/r', 12) + pad('Menneske', 14) + pad('God', 12) + pad('★ God 1/2/3', 13) + pad('★rundr', 8) + pad('kask p50/90', 12) + pad('tid p50/90', 11) + 'status');
+    console.log(pad('id', 3) + pad('navn', 21) + pad('kap', 4) + pad('N/C/s/L/r', 12) + pad('Menneske', 14) + pad('God', 12) + pad('★ God 1/2/3', 13) + pad('★rundr', 8) + pad('forsøk', 7) + pad('kask p50/90', 12) + pad('tid p50/90', 11) + 'status');
     for (const l of levels) {
       const r = res.level.get(l.id), j = judge(l, r);
       rate.set(l.id, j.hr);
@@ -463,7 +474,7 @@ if (!isMainThread && workerData === 'levels.verify') {
       j.errs.length ? bad++ : ok++;
       console.log(pad(l.id, 3) + pad(l.name + (l.hard ? ' ▲' : ''), 21) + pad(l.chapter, 4) + pad(`${l.N}/${l.C}/${l.moves}/${l.maxLen}/${l.rounds}`, 12)
         + pad(`${Math.round(j.hr * 100)}% r~${pct(j.hw.map(x => x.winRound), 0.5)}`, 14) + pad(`${Math.round(j.gr * 100)}% r~${pct(j.gw.map(x => x.winRound), 0.5)}`, 12)
-        + pad(sd, 13) + pad((l.starRounds || []).join('/'), 8) + pad(`${pct(rc, 0.5)}/${pct(rc, 0.9)}`, 12) + pad(`${pct(rt, 0.5).toFixed(1)}/${pct(rt, 0.9).toFixed(1)}`, 11) + st);
+        + pad(sd, 13) + pad((l.starRounds || []).join('/'), 8) + pad(j.tr == null ? '-' : Math.round(j.tr * 100) + '%', 7) + pad(`${pct(rc, 0.5)}/${pct(rc, 0.9)}`, 12) + pad(`${pct(rt, 0.5).toFixed(1)}/${pct(rt, 0.9).toFixed(1)}`, 11) + st);
     }
     // kurve: toppbaner vanskeligere enn naboene, pustepause etter
     if (!ids.length) {
@@ -490,7 +501,23 @@ if (!isMainThread && workerData === 'levels.verify') {
       const tasks = masteryFor(l);
       const rates = tasks.map(t => [t.id, wins.length ? wins.filter(x => x.mastery.includes(t.id)).length / wins.length : 0]);
       lines.push(`${pad(l.id, 8)}` + rates.map(([id, p]) => pad(`${id} ${Math.round(p * 100)}%`, 19)).join(''));
-      for (const [id, p] of rates) if (wins.length >= 8 && p === 0 && !['noUndo', 'noBoosters'].includes(id)) merr.push(`${l.id}: «${id}» klares aldri av botene (${wins.length} seire)`);
+      // pass 5: en bragd skal være en bragd: ikke gratis (> 95 % av bot-seirene), og ikke nesten umulig (< 4 %)
+      for (const [id, p] of rates) {
+        if (wins.length < 8 || l.tour || ['noUndo', 'noBoosters'].includes(id)) continue;   // Tour-medaljer vises ikke (ui)
+        if (id === 'onlyRows' || id === 'onlyCols') {   // et bevisst valg botene aldri tar: sjekk at det går an
+          const axis = id === 'onlyRows' ? 'row' : 'col'; let w = 0;
+          for (let k = 0; k < 24; k++) {
+            const rnd = mulberry(k * 7919 + 13); let s = E.newGame(l, { seed: altSeed(l, k) });
+            while (!s.over) { const r = E.cloneState(humanRound(s, rnd, { axis })); E.resolveRound(r); s = r; }
+            if (s.won && E.masteryDone(s).includes(id)) w++;
+          }
+          lines[lines.length - 1] += ` (${id}-bot ${Math.round(w / 24 * 100)}%)`;
+          if (w / 24 < 0.15) merr.push(`${l.id}: «${id}» er for tung (Menneske som bare skyver ${axis === 'row' ? 'rader' : 'kolonner'} vinner ${Math.round(w / 24 * 100)} %)`);
+          continue;
+        }
+        if (p < 0.04) merr.push(`${l.id}: «${id}» klares nesten aldri av botene (${Math.round(p * 100)} % av ${wins.length} seire)`);
+        if (p > 0.95) merr.push(`${l.id}: «${id}» er gratis (${Math.round(p * 100)} % av ${wins.length} seire)`);
+      }
     }
     console.log('\nMestring (andel av bot-seire som klarer oppgaven; botene bruker aldri angre/hjelpemidler):');
     for (let i = 0; i < lines.length; i += 2) console.log('  ' + pad(lines[i], 66) + (lines[i + 1] ?? ''));

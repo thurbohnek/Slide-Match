@@ -11,6 +11,7 @@
 //     (setRares(list) registrerer dem; tileSvg bruker tile.rare). outfit: {slot: id} – skjerf, solbriller, festhatt,
 //     stjernemerke, kappe, gullsko gjenkjennes på id-en. colorblind: stort svart symbol på hvit plate på magen.
 //   rareKey(idOrLook) -> utseende-nøkkel | null
+//   pet(kind, pose, seed, opts?) kjæledyr (hund/katt/and), petLook, nameFor(seed), setNamer(fn), petNameFor – se nederst
 
 export const COLS=['#ef476f','#ffc43d','#1fc98e','#3fa7f5','#a46cf0','#ff8a4c'];
 export const GLYPH=['●','▲','■','◆','★','✚'];
@@ -122,6 +123,15 @@ const topHat=(cx,cy,tilt,p)=>`<g transform="rotate(${tilt} ${f1(cx)} ${f1(cy)})"
 const baton=(H,dir)=>{const E=[H[0]+dir[0],H[1]+dir[1]];return `<path d="M${P(H)}L${P(E)}" stroke="#3b2a1a" stroke-width="3.6" stroke-linecap="round"/><path d="M${P(lerpP(H,E,.4))}L${P(E)}" stroke="#fffaf0" stroke-width="2.4" stroke-linecap="round"/><circle cx="${f1(H[0])}" cy="${f1(H[1])}" r="2.2" fill="#3b2a1a"/>`};
 const ring=(H)=>`<circle cx="${f1(H[0])}" cy="${f1(H[1]+6.4)}" r="6.4" fill="none" stroke="#b07a10" stroke-width="3.4"/><circle cx="${f1(H[0])}" cy="${f1(H[1]+6.4)}" r="6.4" fill="none" stroke="${GOLD}" stroke-width="2"/>`;
 const liftBadge=(x,y)=>`<g transform="translate(${f1(x)},${f1(y)})"><circle r="7.6" fill="${HONEY}" stroke="#2a1700" stroke-opacity=".35" stroke-width="1.2"/><path d="M0,4.6V-4M-3.8,-.4L0,-4.4L3.8,-.4" stroke="#2a1700" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+// spesialmerke (pass 5): alle fire spesialene har et tydelig merke i hjørnet – farge og symbol sier hva de rydder
+// Lifter ↕ (kolonnen), Acrobat ↔ (raden), Conductor ★ (hele fargen), Circus ✸ (rundt seg)
+const SP_COL={bearer:HONEY,acrobat:'#ff6fae',conductor:'#a77bff',circus:'#3fc4e8'};
+const spBadge=(kind,x,y)=>{const c=SP_COL[kind];if(!c)return '';const st='stroke="#2a1700" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"';
+  const sym=kind==='bearer'?`<path d="M0,-5.6V5.6M-3.4,-2.6L0,-6L3.4,-2.6M-3.4,2.6L0,6L3.4,2.6" ${st}/>`
+    :kind==='acrobat'?`<path d="M-5.6,0H5.6M-2.6,-3.4L-6,0L-2.6,3.4M2.6,-3.4L6,0L2.6,3.4" ${st}/>`
+    :kind==='conductor'?star(0,.4,5.4,'#2a1700')
+    :`<circle r="2" fill="#2a1700"/><path d="M0,-6.2V-3.8M0,6.2V3.8M-6.2,0H-3.8M6.2,0H3.8M-4.4,-4.4L-2.7,-2.7M4.4,4.4L2.7,2.7M-4.4,4.4L-2.7,2.7M4.4,-4.4L2.7,-2.7" stroke="#2a1700" stroke-width="2" stroke-linecap="round"/>`;
+  return `<g transform="translate(${f1(x)},${f1(y)})"><circle r="9.6" fill="#2a1d2e" opacity=".35" cy="1.2"/><circle r="9.2" fill="${c}" stroke="#fffaf0" stroke-width="1.6"/>${sym}</g>`};
 // ── tilbehør for vakt (tile.guard), reisende (tile.home) og paraply (tile.umbrella) ──
 const CAP='#2c3557',CAPD='#1b2240',PACK='#c98b4b',PACKD='#8a5a2b',SHAFT='#4a3426';
 const accOf=t=>t&&(t.guard||t.home||t.umbrella)?{guard:!!t.guard,trav:!!t.home,umb:!!t.umbrella}:null;
@@ -546,7 +556,7 @@ function drawFront(ci,o={},seed=0,look={},kind){
   let topDeco='';
   if(kind==='conductor')topDeco+=baton(RH,RH[1]<36?[8,-15]:[13,-13]);
   if(kind==='acrobat')topDeco+=ring(LH)+ring(RH);
-  if(kind==='bearer')topDeco+=liftBadge(85,17);
+  if(kind)topDeco+=spBadge(kind,84,16);
   let umbB='';
   if(acc&&acc.umb){umbB=umbShaft(53.4,10.6+by*.8,RH)+`<circle cx="${f1(RH[0])}" cy="${f1(RH[1])}" r="4.8" fill="${skin}"/>`;topDeco+=umbrellaArt(ci,seed,by,o.umbSpin||0)}
   const lo=`${shadowSvg(o,17,3.2)}${D.cape?capeSvg(0,by):''}
@@ -702,7 +712,7 @@ function drawSide(ci,o={},seed=0,look={},kind){
   <path d="M42,${f1(42+by)}Q38,${f1(58+by)} 41,${f1(73+by)}Q45,${f1(76+by)} 47,${f1(76+by)}Q43,${f1(58+by)} 46,${f1(41+by)}Z" fill="${dk}" opacity=".45"/>
   ${(tail3D(look.hood||'bear',0,1,by,p)||{svg:''}).svg}
   <rect x="53.6" y="${f1(61+by)}" width="8.8" height="8" rx="4" fill="${dk}" opacity=".45"/>
-  ${D.r==='baby'?'':bellyMark(ci,D.cb?60:61,56+by,dk,D.cb?.5:.3,D.cb)}
+  ${D.r==='baby'||D.cb?'':bellyMark(ci,61,56+by,dk,.3,false)}
   ${bodyDeco}${sd.pre}${acc&&acc.guard?guardSide(by):''}
   ${acc&&acc.trav?`<path d="M46.4,${f1(43.4+by)}Q48.6,${f1(52+by)} 47.6,${f1(62+by)}" stroke="${PACKD}" stroke-width="3" fill="none" stroke-linecap="round"/>`:''}
   ${line(SH,NH,dk,12.5+aw)}${line(SH,NH,col,9+aw)}<circle cx="${f1(NH[0])}" cy="${f1(NH[1])}" r="${f1(4.8+aw*.3)}" fill="${skin}"/>
@@ -722,7 +732,7 @@ function drawSide(ci,o={},seed=0,look={},kind){
   ${kind==='conductor'?topHat(48,hy-14,-12,p):''}${rh.front}${(()=>{const w=winterWear(look,kind,D,o.__acc&&o.__acc.guard,seed,look.hood);return w==='beanie'?beanieSvg(49,hy,p,0,1):w==='muff'?muffSvg(48,hy,p,0,1):''})()}
   </g>${neckDeco}${acc&&acc.guard?whistleG(55,51+by,80):''}
   ${D.scarf?'':`<path d="M57,${f1(44+by)}l.8,7" stroke="#fffc" stroke-width="1.3" stroke-linecap="round"/><circle cx="57.9" cy="${f1(51.5+by)}" r="1.4" fill="#fff"/>`}
-  ${topDeco}`;
+  ${topDeco}${D.cb&&D.r!=='baby'?bellyMark(ci,52,58+by,dk,.8,true):''}`;   // fargeblind: symbolet øverst (armer, kappe og merke dekker det aldri)
   return assemble(tr,lo,hi,o.__parts);
 }
 export function figSide(color,pose={},seed=0,look={}){return drawSide(color,pose||{},seed,look||{},look&&look.kind)}
@@ -994,7 +1004,7 @@ function drawTurn(ci,o={},seed=0,look={},kind,ang){
   // tilbehør i hendene
   let topDeco='';
   if(kind==='conductor'){const a=as>.5&&sa>0?arms[0]:arms[1],H=a.Hp;topDeco+=baton(H,[13*ca+13*sa,H[1]<36?-15:-13])}
-  if(kind==='bearer')topDeco+=liftBadge(85,17);
+  if(kind)topDeco+=spBadge(kind,84,16);
   const tr=[o.lean?`rotate(${f1(o.lean)} 50 96)`:'',o.rot?`rotate(${f1(o.rot[0])} ${f1(o.rot[1])} ${f1(o.rot[2])})`:''].join(' ').trim();
   const lo=`${shadowSvg(o,17-as,3.2-.2*as)}${D.cape&&!capeBack?capeSvg(a2,by):''}${loItems.map(x=>x.svg).join('')}`;
   const front=arms.filter(a=>!a.behind);
@@ -1086,7 +1096,7 @@ export function tileSvg(tile,pose={},t=0,opts={}){
     if(acc)o=accSide(o,acc,raw);
     let s=drawSide(ci,o,seed,look,kind);
     s=dir<0?mirror(s):s;
-    if(kind==='bearer')s+=liftBadge(85,17);
+    if(kind)s+=spBadge(kind,84,16);
     if(tile.crate&&!raw)s+=crate();
     if(tile.sleep&&!raw)s+=zzz(t,seed,dir<0?30:70,22+(o.by||0));
     if(tile.stubborn&&!raw)s+=cloud(t,seed);
@@ -1155,6 +1165,8 @@ function tileParts(tile,pose,opts){
   const side=opts.side??pose.side,dir=opts.dir??pose.dir??1;
   const deco={};let ov='';
   if(tile.rare&&!opts.noSparkle)deco.rare=1;
+  if(kind&&SP_COL[kind])deco.sp=kind;
+  else if(tile.guard)deco.sp='guard';                    // vakta: gul ring på bakken, så den synes på mørkt brett                     // brettet: myk glød i spesialens farge under figuren
   if(side){
     let o={...pose,__parts:true};
     if(dir<0)o.__flip=1;
@@ -1164,7 +1176,7 @@ function tileParts(tile,pose,opts){
     if(acc)o=accSide(o,acc,raw);
     let s=drawSide(ci,o,seed,look,kind);
     if(dir<0)s={lo:mirror(s.lo),hi:mirror(s.hi)};
-    if(kind==='bearer')ov+=liftBadge(85,17);
+    if(kind)ov+=spBadge(kind,84,16);
     if(tile.crate&&!raw)ov+=crate();
     if(tile.sleep&&!raw)deco.zzz=[dir<0?30:70,22+(o.by||0)];
     if(tile.stubborn&&!raw)deco.cloud=1;
@@ -1208,8 +1220,8 @@ function tileParts(tile,pose,opts){
 // Pynt-SVG-er til brettets CSS-animerte lag (tegnes én gang): én «z», skya med regn, et glimt, sirkusringen.
 export const DECO={
   z:`<svg viewBox="-5 -5 10 10" aria-hidden="true"><path d="M-3.4,-3.4h6.8l-6.8,6.8h6.8" stroke="#2a1d2e" stroke-opacity=".55" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M-3.4,-3.4h6.8l-6.8,6.8h6.8" stroke="#eef4ff" stroke-width="2.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  cloud:`<svg viewBox="-11 -9 22 13" aria-hidden="true"><path d="M-9,3.4a4.4,4.4 0 0 1 1.4,-8.4a6,6 0 0 1 11,-1.6a4.6,4.6 0 0 1 5.8,6a3.6,3.6 0 0 1 -1.2,4Z" fill="#8f8a9c" stroke="#2a1d2e" stroke-opacity=".35" stroke-width="1.1"/><path d="M-5.4,-1q1.6,-1.4 3.2,0t3.2,0t3.2,0" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".85"/></svg>`,
-  rain:`<svg viewBox="-11 4 22 8" aria-hidden="true"><path d="M-3,6.6l-1.2,3M2.4,6.6l-1.2,3" stroke="#9fc6ff" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  cloud:`<svg viewBox="-11 -9 22 13" aria-hidden="true"><path d="M-9,3.4a4.4,4.4 0 0 1 1.4,-8.4a6,6 0 0 1 11,-1.6a4.6,4.6 0 0 1 5.8,6a3.6,3.6 0 0 1 -1.2,4Z" fill="#6f6a88" stroke="#fffaf0" stroke-opacity=".95" stroke-width="1.5" stroke-linejoin="round"/><path d="M-5.4,-1q1.6,-1.4 3.2,0t3.2,0t3.2,0" stroke="#fff" stroke-width="1.2" fill="none" stroke-linecap="round" opacity=".85"/></svg>`,
+  rain:`<svg viewBox="-11 4 22 8" aria-hidden="true"><path d="M-3,6.6l-1.2,3M2.4,6.6l-1.2,3M7.4,6.2l-1,2.6" stroke="#bfe0ff" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   twinkle:c=>`<svg viewBox="-6 -6 12 12" aria-hidden="true">${twinkle(0,0,6,c,1)}</svg>`,
   ring:`<svg viewBox="-23 -23 46 46" aria-hidden="true"><circle r="20.6" fill="none" stroke="#ffe27a" stroke-width="1.8" stroke-dasharray="1.6 4.2" stroke-linecap="round" opacity=".9"/></svg>`,
   // ballong i snor: (0,0) = hånda nederst i midten av elementet (viewBox 30 × 62)
@@ -1338,3 +1350,243 @@ export function poses(g,t,A,extra,opts){
     return o;
   }));
 }
+
+// ───────────────────────── kjæledyr (hund, katt, and) ─────────────────────────
+// pet(kind, pose, seed, opts?) -> SVG-streng i 100×100-ruta (føtter ved y≈96), fra siden mot høyre eller forfra.
+//   kind: 'dog' | 'cat' | 'duck'.  pose: 'sit' | 'stand' | 'walk' | 'sniff' | 'sleep' | 'jump' – eller et objekt
+//   {name, t (sekunder: gangsyklus/logring), view: 'side'|'front', dir: 1|-1 (side: -1 = mot venstre), look: [lx, ly]
+//   (-1..1, blikket forfra), face: 'happy'|'sleep'|'alert', wag (0..1), h (løft i ruteenheter, legges til hoppet)}.
+//   Forfra finnes sit/stand/sleep/jump (walk/sniff tegnes alltid fra siden). Farge/rase/halsbånd følger seed.
+// petLook(kind, seed) -> {body, dark, light, collar} (byen kan bruke fargene til navneskilt o.l.)
+// nameFor(seed) -> kort, vennlig navn (deterministisk; seed = tall eller streng). petNameFor(seed, kind) for dyr.
+export const PET_KINDS=['dog','cat','duck'];
+export const PET_POSES=['sit','stand','walk','sniff','sleep','jump'];
+const PET_PAL={
+  dog:[{b:'#d9a25b',d:'#a8692c',l:'#f6e2c0'},{b:'#8a5a3b',d:'#5e3a22',l:'#e8c9a4'},{b:'#f3ece2',d:'#7a5236',l:'#ffffff',sp:'#7a5236'},
+    {b:'#3b3233',d:'#1e1819',l:'#c98b4b'},{b:'#c9c2b8',d:'#8b8178',l:'#f4f0ea'},{b:'#e8b77a',d:'#c47a3a',l:'#fff3dd'}],
+  cat:[{b:'#f0a04b',d:'#c46a1e',l:'#ffe3c2',st:1},{b:'#9aa0ad',d:'#666c7a',l:'#e6e8ee',st:1},{b:'#3a3236',d:'#1e1a1c',l:'#6b5f66'},
+    {b:'#f6f1ea',d:'#c9bcae',l:'#ffffff'},{b:'#f6f1ea',d:'#3a3236',l:'#ffffff',sp:'#f0a04b'},{b:'#e2cfb0',d:'#a88f6a',l:'#fff6e6',st:1}],
+  duck:[{b:'#ffd84a',d:'#e0a91a',l:'#fff3a8',k:'#ff9a2e'},{b:'#f8f6f0',d:'#cfc8bc',l:'#ffffff',k:'#ff9a2e'},{b:'#c08a55',d:'#7a5532',l:'#e9caa2',k:'#f2b23a',hd:'#2f8a5a'}],
+};
+const COLLARS=['#e94f4f','#2d6cdf','#1fc98e','#a46cf0','#ffb703'];
+const OL_DARK='stroke="#2a1d2e" stroke-opacity=".62" stroke-width="2.2" stroke-linejoin="round"',OL_LIGHT='stroke="#d9cfe0" stroke-opacity=".75" stroke-width="2" stroke-linejoin="round"';
+let OLP=OL_DARK,OLC='#2a1d2e',OLO='.62';     // mørke dyr (svart katt/hund) får lys kant, så de synes på det mørke brettet
+export function petLook(kind,seed=0){const L=PET_PAL[kind]||PET_PAL.dog,h=strHash('look'+kind+seed);const c=L[(h>>>3)%L.length];return {body:c.b,dark:c.d,light:c.l,collar:COLLARS[(h>>>11)%COLLARS.length],...c}}
+const pc=(x,y,r,f,ol=1)=>`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${f}"${ol?' '+OLP:''}/>`;
+const pe=(x,y,rx,ry,f,ol=1,rot=0)=>`<ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${f1(rx)}" ry="${f1(ry)}" fill="${f}"${ol?' '+OLP:''}${rot?` transform="rotate(${f1(rot)} ${f1(x)} ${f1(y)})"`:''}/>`;
+// tykk avrundet linje med mørk kant (bein, hale)
+const pl=(d,w,col)=>`<path d="${d}" fill="none" stroke="${OLC}" stroke-opacity="${OLO}" stroke-width="${f1(w+4.4)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="${f1(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const pEye=(x,y,r,closed,dir=1)=>closed?`<path d="M${f1(x-r*1.1)},${f1(y)}q${f1(r*1.1)},${f1(r*.9)} ${f1(r*2.2)},0" stroke="${INK}" stroke-width="1.5" fill="none" stroke-linecap="round"/>`
+  :`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${INK}"/><circle cx="${f1(x+dir*r*.35)}" cy="${f1(y-r*.4)}" r="${f1(r*.38)}" fill="#fff"/>`;
+function petPose(pose){
+  if(typeof pose==='string')return {name:pose};
+  return pose||{name:'sit'};
+}
+export function pet(kind='dog',pose='sit',seed=0,opts={}){
+  const o={...petPose(pose),...opts};
+  let name=PET_POSES.includes(o.name)?o.name:'sit';
+  const view=(name==='walk'||name==='sniff')?'side':(o.view||(name==='sit'||name==='stand'?'front':'side'));
+  const C=petLook(kind,seed),dark=rgb(C.b).reduce((a,b)=>a+b,0)<300;
+  if(dark){OLP=OL_LIGHT;OLC='#d9cfe0';OLO='.75'}
+  let s;try{s=view==='front'?petFront(kind,name,o,C):petSide(kind,name,o,C)}finally{OLP=OL_DARK;OLC='#2a1d2e';OLO='.62'}
+  return view==='side'&&(o.dir||1)<0?mirror(s):s;
+}
+function petShadow(h,rx=22){const k=Math.max(.3,1-h/30);return `<ellipse cx="50" cy="96.4" rx="${f1(rx*k)}" ry="${f1(3*k)}" fill="#000" opacity="${f1(.2*k*100)/100}"/>`}
+function petSide(kind,name,o,C){
+  const t=o.t||0,closed=name==='sleep'||o.face==='sleep';
+  const ph=name==='walk'?t*2.2:name==='sniff'?t*.7:0;
+  const wagA=(o.wag??(name==='sleep'?0:.6))*Math.sin(t*14)*22;
+  const jump=name==='jump',h=(o.h||0)+(jump?14:0);
+  const down=name==='sniff'?1:0;
+  if(kind==='duck')return duckSide(name,o,C,t,ph,h,closed);
+  const cat=kind==='cat';
+  let s=petShadow(h,name==='sleep'?27:22);
+  if(name==='sleep'){
+    const br=Math.sin(t*1.6)*.8;
+    // sammenkrøllet: kropp, halen rundt potene, hodet på potene
+    s+=pe(48,85-br*.3,28,11.5+br*.4,C.b);
+    if(C.st)s+=`<path d="M36,76q3,6 0,12M46,74q3,7 0,13M56,75q3,6 0,12" stroke="${C.d}" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>`;
+    if(C.sp)s+=pe(42,80,7,4,C.sp,0);
+    s+=pl(`M22,88Q26,96 48,95Q66,94 72,92`,cat?5:6,C.b);
+    s+=pe(78,92,7,3.4,C.l);
+    const hy=82;
+    if(cat)s+=`<path d="M66,${hy-8}L68,${hy-19}L75,${hy-10}Z" fill="${C.b}" ${OLP}/><path d="M75,${hy-10}L81,${hy-19}L83,${hy-7}Z" fill="${C.b}" ${OLP}/>`;
+    s+=pc(75,hy,11.5,C.b);
+    if(!cat)s+=pe(68,hy+1,4.4,8.6,C.d,1,25);
+    s+=cat?`<path d="M84,${hy+2.4}l2.6,-1.2l-.2,2.8Z" fill="#ff8fa3"/>`:pe(84.5,hy+3,6.5,5,C.l)+pe(89.6,hy+1.6,2.4,1.9,INK,0);
+    s+=pEye(77.6,hy-1,2.2,true);
+    return s;
+  }
+  // bein: hofte/skulder -> fot; gange: fram/tilbake + løft
+  const legW=cat?5.6:7,by=-h,bodyY=64+by-(name==='sit'?0:0);
+  const leg=(x0,y0,phase,far,front)=>{
+    let fx=x0+(front?2:-1),fy=95+by,lift=0;
+    if(name==='walk'||name==='sniff'){const a=TAU*(ph+phase);fx+=Math.sin(a)*(name==='walk'?6.5:2.2);lift=Math.max(0,Math.cos(a))*(name==='walk'?3.4:1)}
+    if(jump){fx=front?x0+9:x0-9;fy=y0+16;}
+    const col=far?C.d:C.b;
+    return pl(`M${f1(x0)},${f1(y0)}L${f1(fx)},${f1(fy-lift)}`,legW,col)+pe(fx+(front?1.4:0),fy-lift+.6,legW*.62,legW*.38,far?C.d:C.l,0);
+  };
+  if(name==='sit'){
+    // sittende fra siden: lår, bryst opp, forbein strake
+    s+=pl(cat?`M30,90Q16,92 18,80Q20,72 26,74`:`M30,86Q20,82 18,${f1(74-wagA*.2)}`,cat?5:6,C.b);
+    s+=pl(`M61,74L61,95`,legW,C.d)+pe(62,95.4,legW*.62,legW*.38,C.d,0);
+    s+=pe(44,82,17,13,C.b);
+    if(C.st)s+=`<path d="M38,72q4,7 0,14M48,71q4,7 0,14" stroke="${C.d}" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>`;
+    s+=pe(46,93.6,10,3.6,C.l);
+    s+=pe(59,68,11,16,C.b,1,-18)+pe(62,72,6,9,C.l,0,-18);
+    s+=pl(`M66,74L66,95`,legW,C.b)+pe(67.4,95.4,legW*.62,legW*.38,C.l,0);
+    return s+petHeadSide(cat,C,66,40,o,closed,0);
+  }
+  // stå/gå/snuse/hoppe
+  const tilt=jump?-14:0;
+  let g='';
+  const tailBase=[29,bodyY-4];
+  const tail=cat?`M${tailBase[0]},${tailBase[1]}Q16,${f1(bodyY-6)} 16,${f1(bodyY-20)}Q16,${f1(bodyY-30)} 24,${f1(bodyY-32)}`:`M${tailBase[0]},${tailBase[1]}Q20,${f1(bodyY-8)} 17,${f1(bodyY-20)}`;
+  g+=`<g transform="rotate(${f1(-wagA*(down?1.4:1))} ${tailBase[0]} ${f1(tailBase[1])})">${pl(tail,cat?5:6,C.b)}</g>`;
+  g+=leg(36,bodyY+4,.5,1,0)+leg(64,bodyY+4,0,1,1);
+  g+=pe(50,bodyY,cat?21:23,cat?10.5:12.5,C.b);
+  if(C.st)g+=`<path d="M40,${f1(bodyY-10)}q3,7 0,13M50,${f1(bodyY-11)}q3,7 0,14M59,${f1(bodyY-10)}q3,6 0,12" stroke="${C.d}" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/>`;
+  if(C.sp)g+=pe(44,bodyY-3,7,5,C.sp,0);
+  g+=pe(52,bodyY+5,14,5,C.l,0);
+  g+=leg(40,bodyY+4,0,0,0)+leg(60,bodyY+4,.5,0,1);
+  const hx=73+down*6,hy=bodyY-18+down*22;
+  if(down)g+=pl(`M64,${f1(bodyY-4)}L${f1(hx-4)},${f1(hy)}`,11,C.b);
+  else g+=pe(66,bodyY-9,8,11,C.b,1,30);
+  g+=petHeadSide(cat,C,hx,hy,o,closed,down);
+  if(down)g+=`<path d="M${f1(hx+16)},${f1(hy+6)}q3,-3 6,-1M${f1(hx+17)},${f1(hy+10)}q3,-2 6,0" stroke="#fffaf0" stroke-width="1.4" fill="none" stroke-linecap="round" opacity=".8"/>`;
+  s+=tilt?`<g transform="rotate(${tilt} 50 ${f1(bodyY)})">${g}</g>`:g;
+  return s;
+}
+function petHeadSide(cat,C,hx,hy,o,closed,down){
+  let s='';
+  const happy=o.face==='happy'||(!o.face&&!closed);
+  if(cat){
+    s+=`<path d="M${f1(hx-9)},${f1(hy-6)}L${f1(hx-7)},${f1(hy-18)}L${f1(hx-1)},${f1(hy-10)}Z" fill="${C.b}" ${OLP}/><path d="M${f1(hx)},${f1(hy-10)}L${f1(hx+6)},${f1(hy-19)}L${f1(hx+9)},${f1(hy-6)}Z" fill="${C.b}" ${OLP}/><path d="M${f1(hx+1.6)},${f1(hy-10)}L${f1(hx+5.4)},${f1(hy-15.4)}L${f1(hx+7)},${f1(hy-8)}Z" fill="#ff9fb2"/>`;
+    s+=pc(hx,hy,11.5,C.b);
+    s+=pe(hx+8.5,hy+3.5,5,4,C.l,0);
+    s+=`<path d="M${f1(hx+11.6)},${f1(hy+1.6)}l2.4,-.6l-.6,2.4Z" fill="#ff8fa3" stroke="#c4546c" stroke-width=".6"/>`;
+    s+=`<path d="M${f1(hx+9)},${f1(hy+5)}l9,-1.4M${f1(hx+9)},${f1(hy+6.4)}l8.6,1.4" stroke="#fffaf0" stroke-width=".9" stroke-linecap="round" opacity=".9"/>`;
+    s+=pEye(hx+5,hy-1.6,2.1,closed);
+    if(happy&&!closed)s+=`<path d="M${f1(hx+9.4)},${f1(hy+5.6)}q1.4,1.6 3,0" stroke="${INK}" stroke-width="1" fill="none" stroke-linecap="round"/>`;
+    return s;
+  }
+  s+=pc(hx,hy,12.5,C.b);
+  s+=pe(hx+10,hy+4,8.6,6.4,C.l);
+  s+=pe(hx+17.4,hy+1.4,2.8,2.2,INK,0);
+  if(happy&&!closed&&!down)s+=`<path d="M${f1(hx+9)},${f1(hy+8.4)}q3,2.4 6.6,0" stroke="${INK}" stroke-width="1.2" fill="none" stroke-linecap="round"/>`+pe(hx+12.4,hy+10.6,2,2.6,'#ff7d9a',0);
+  s+=pEye(hx+4.6,hy-3,2.3,closed);
+  s+=pe(hx-5,hy+1.6,4.6,9,C.d,1,22);
+  if(o.collar!==false&&!down)s+=`<path d="M${f1(hx-8)},${f1(hy+9)}l5,6" stroke="${C.collar}" stroke-width="4" stroke-linecap="round"/><circle cx="${f1(hx-3.6)}" cy="${f1(hy+16.6)}" r="2" fill="${GOLD}" stroke="#8a6a12" stroke-width=".6"/>`;
+  return s;
+}
+function duckSide(name,o,C,t,ph,h,closed){
+  let s=petShadow(h,20);
+  const by=-h,sit=name==='sit'||name==='sleep',bodyY=(sit?82:70)+by;
+  const flap=name==='jump'?Math.sin(t*22)*30:name==='walk'?Math.sin(t*8)*4:0;
+  if(!sit){
+    for(const [x,p] of [[44,.5],[54,0]]){
+      let fx=x,lift=0;
+      if(name==='walk'||name==='sniff'){const a=TAU*(ph+p);fx+=Math.sin(a)*5;lift=Math.max(0,Math.cos(a))*3}
+      const fy=name==='jump'?bodyY+20:95-lift;
+      s+=`<path d="M${x},${f1(bodyY+10)}L${f1(fx)},${f1(fy)}" stroke="${C.k}" stroke-width="2.6" stroke-linecap="round"/><path d="M${f1(fx-2)},${f1(fy)}l9,-.4l-3,1.8Z" fill="${C.k}" stroke="#b5641a" stroke-width=".8" stroke-linejoin="round"/>`;
+    }
+  }
+  // kropp: dråpe med halespiss bak
+  s+=`<path d="M${f1(24)},${f1(bodyY-10)}Q34,${f1(bodyY-6)} 46,${f1(bodyY-12)}Q70,${f1(bodyY-16)} 70,${f1(bodyY+2)}Q70,${f1(bodyY+15)} 48,${f1(bodyY+15)}Q28,${f1(bodyY+15)} 27,${f1(bodyY)}Q26,${f1(bodyY-6)} 24,${f1(bodyY-10)}Z" fill="${C.b}" ${OLP}/>`;
+  s+=`<g transform="rotate(${f1(-flap)} 40 ${f1(bodyY-4)})">${pe(46,bodyY,14,7.5,C.d,1,-8)}</g>`;
+  if(name==='sleep'){
+    s+=pc(56,bodyY-12,9.5,C.hd||C.b);
+    s+=`<path d="M48,${f1(bodyY-10)}q-4,1 -8,4l6,1Z" fill="${C.k}" ${OLP}/>`;
+    s+=pEye(58,bodyY-13,1.9,true);
+    return s;
+  }
+  const down=name==='sniff'?1:0,hx=68+down*10,hy=(sit?bodyY-22:bodyY-24)+down*20;
+  s+=pl(`M62,${f1(bodyY-6)}L${f1(hx-2)},${f1(hy+4)}`,8,C.hd||C.b);
+  s+=pc(hx,hy,10,C.hd||C.b);
+  s+=`<path d="M${f1(hx+6)},${f1(hy+1)}Q${f1(hx+16)},${f1(hy-1)} ${f1(hx+18)},${f1(hy+3)}Q${f1(hx+14)},${f1(hy+7)} ${f1(hx+6)},${f1(hy+5)}Z" fill="${C.k}" stroke="#b5641a" stroke-width="1"/>`;
+  s+=pEye(hx+3,hy-2.6,2.1,closed);
+  if(C.hd)s+=`<path d="M${f1(hx-7)},${f1(hy+9)}q7,3 13,0" stroke="#fff" stroke-width="2" fill="none"/>`;
+  else s+=`<path d="M${f1(hx-2)},${f1(hy-10)}q2,-5 5,-3" stroke="${C.d}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
+  return s;
+}
+function petFront(kind,name,o,C){
+  const t=o.t||0,closed=name==='sleep'||o.face==='sleep';
+  const lx=Math.max(-1,Math.min(1,(o.look&&o.look[0])||0)),ly=Math.max(-1,Math.min(1,(o.look&&o.look[1])||0));
+  const jump=name==='jump',h=(o.h||0)+(jump?14:0),by=-h;
+  const wag=(o.wag??(name==='sleep'?0:.6))*Math.sin(t*14)*20;
+  let s=petShadow(h,name==='sleep'?26:20);
+  if(kind==='duck'){
+    const bY=(name==='sleep'?82:74)+by;
+    if(name!=='sleep')s+=pe(43,95+by*.2,6.4,2.6,C.k)+pe(57,95+by*.2,6.4,2.6,C.k);
+    const fl=jump?Math.sin(t*22)*25:0;
+    s+=`<g transform="rotate(${f1(20+fl)} 34 ${f1(bY-6)})">${pe(32,bY,6,11,C.d)}</g><g transform="rotate(${f1(-20-fl)} 66 ${f1(bY-6)})">${pe(68,bY,6,11,C.d)}</g>`;
+    s+=pe(50,bY,19,name==='sleep'?14:17,C.b);
+    s+=pe(50,bY+4,11,9,C.l,0);
+    const hy=(name==='sleep'?66:46)+by,hx=50+lx*3;
+    s+=pc(hx,hy,13,C.hd||C.b);
+    s+=`<path d="M${f1(hx-2)},${f1(hy-13)}q2,-6 6,-4" stroke="${C.d}" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+    s+=pEye(hx-5+lx*1.6,hy-2+ly,2.3,closed)+pEye(hx+5+lx*1.6,hy-2+ly,2.3,closed);
+    s+=pe(hx+lx*1.2,hy+6.4,8,3.8,C.k)+`<path d="M${f1(hx-6+lx)},${f1(hy+6.6)}h${f1(12)}" stroke="#b5641a" stroke-width="1" stroke-linecap="round"/>`;
+    if(name==='sleep')s+=`<path d="M${f1(hx+9)},${f1(hy-10)}" />`;
+    return s;
+  }
+  const cat=kind==='cat';
+  const hx=50+lx*2.4,hy=(name==='sleep'?72:45)+by;
+  if(name==='sleep'){
+    s+=pl(`M74,90Q84,84 80,76`,cat?5:6,C.b);
+    s+=pe(50,86,27,10.5,C.b);
+    if(C.st)s+=`<path d="M34,79q3,5 0,10M66,79q-3,5 0,10" stroke="${C.d}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".7"/>`;
+    s+=pe(40,93,7,3.4,C.l)+pe(60,93,7,3.4,C.l);
+  }else{
+    // hale som stikker fram på siden, bakbein, bryst
+    s+=`<g transform="rotate(${f1(wag)} 62 88)">${pl(cat?`M62,88Q80,88 78,72Q77,64 82,60`:`M62,88Q74,84 76,72`,cat?5:6,C.b)}</g>`;
+    s+=pe(37,87+by*.3,11,8.5,C.b)+pe(63,87+by*.3,11,8.5,C.b);
+    s+=pe(50,73+by,15,18,C.b);
+    if(C.sp)s+=pe(58,68+by,5,6,C.sp,0);
+    s+=pe(50,76+by,8,11,C.l,0);
+    if(C.st)s+=`<path d="M38,66q-3,5 0,9M62,66q3,5 0,9" stroke="${C.d}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".7"/>`;
+    if(jump){s+=pl(`M44,${f1(70+by)}L38,${f1(60+by)}`,cat?5.6:7,C.b)+pl(`M56,${f1(70+by)}L62,${f1(60+by)}`,cat?5.6:7,C.b)}
+    else{const lw=cat?5.6:7;s+=pl(`M44,${f1(76+by)}L44,94`,lw,C.b)+pl(`M56,${f1(76+by)}L56,94`,lw,C.b)+pe(44,94.6,4.6,2.6,C.l)+pe(56,94.6,4.6,2.6,C.l)}
+    if(!cat&&o.collar!==false)s+=`<path d="M38.6,${f1(58+by)}Q50,${f1(65+by)} 61.4,${f1(58+by)}" stroke="${C.collar}" stroke-width="3.6" fill="none" stroke-linecap="round"/><circle cx="50" cy="${f1(63.6+by)}" r="2.3" fill="${GOLD}" stroke="#8a6a12" stroke-width=".6"/>`;
+  }
+  // hode
+  if(cat){
+    s+=`<path d="M${f1(hx-14)},${f1(hy-4)}L${f1(hx-12)},${f1(hy-21)}L${f1(hx-3)},${f1(hy-12)}Z" fill="${C.b}" ${OLP}/><path d="M${f1(hx+14)},${f1(hy-4)}L${f1(hx+12)},${f1(hy-21)}L${f1(hx+3)},${f1(hy-12)}Z" fill="${C.b}" ${OLP}/>`+
+      `<path d="M${f1(hx-11.4)},${f1(hy-8)}L${f1(hx-10.6)},${f1(hy-16.4)}L${f1(hx-5.6)},${f1(hy-11.6)}Z" fill="#ff9fb2"/><path d="M${f1(hx+11.4)},${f1(hy-8)}L${f1(hx+10.6)},${f1(hy-16.4)}L${f1(hx+5.6)},${f1(hy-11.6)}Z" fill="#ff9fb2"/>`;
+    s+=pe(hx,hy,15.5,14,C.b);
+    if(C.sp)s+=pe(hx-7,hy-6,5,4,C.sp,0);
+    if(C.st)s+=`<path d="M${f1(hx-4)},${f1(hy-13)}v5M${f1(hx)},${f1(hy-14)}v6M${f1(hx+4)},${f1(hy-13)}v5" stroke="${C.d}" stroke-width="2" stroke-linecap="round" opacity=".75"/>`;
+    s+=pe(hx+lx*1.4,hy+5,7,5,C.l,0);
+    s+=`<path d="M${f1(hx-1.8+lx*1.4)},${f1(hy+2.4)}h3.6l-1.8,2.2Z" fill="#ff8fa3" stroke="#c4546c" stroke-width=".6" stroke-linejoin="round"/>`;
+    if(!closed)s+=`<path d="M${f1(hx-3.4+lx*1.4)},${f1(hy+6)}q1.7,1.8 3.4,0q1.7,1.8 3.4,0" stroke="${INK}" stroke-width="1" fill="none" stroke-linecap="round"/>`;
+    s+=`<path d="M${f1(hx-6)},${f1(hy+4)}l-10,-1.6M${f1(hx-6)},${f1(hy+6)}l-9.6,1.6M${f1(hx+6)},${f1(hy+4)}l10,-1.6M${f1(hx+6)},${f1(hy+6)}l9.6,1.6" stroke="#fffaf0" stroke-width=".9" stroke-linecap="round" opacity=".9"/>`;
+    s+=pEye(hx-6+lx*2,hy-2.4+ly*1.4,2.5,closed)+pEye(hx+6+lx*2,hy-2.4+ly*1.4,2.5,closed);
+    return s;
+  }
+  s+=pe(hx-14,hy+2,5.4,11,C.d,1,18)+pe(hx+14,hy+2,5.4,11,C.d,1,-18);
+  s+=pc(hx,hy,15.5,C.b);
+  if(C.sp)s+=pe(hx+6,hy-6,5.5,5,C.sp,0);
+  s+=pe(hx+lx*1.6,hy+7,8.6,6.6,C.l);
+  s+=pe(hx+lx*2,hy+3.4,3.8,2.7,INK,0);
+  if(!closed)s+=`<path d="M${f1(hx-4+lx*2)},${f1(hy+8.6)}q2,2.4 4,0q2,2.4 4,0" stroke="${INK}" stroke-width="1.1" fill="none" stroke-linecap="round"/>`+(o.face==='happy'?pe(hx+lx*2,hy+11.6,2.2,2.8,'#ff7d9a',0):'');
+  s+=pEye(hx-6+lx*2,hy-3.4+ly*1.4,2.6,closed)+pEye(hx+6+lx*2,hy-3.4+ly*1.4,2.6,closed);
+  return s;
+}
+
+// ───────────────────────── navn ─────────────────────────
+// Korte, vennlige og varierte navn (byens innbyggere, bursdagsbarn). Deterministisk: samme seed gir samme navn.
+const NAMES=['Pip','Lulu','Bo','Nina','Otto','Milo','Tess','Juno','Remy','Ivy','Kit','Bea','Hugo','Lena','Fynn','Mira','Theo','Zola','Arlo','Elsa',
+  'Rudi','Pia','Noor','Taro','Wren','Ollie','Suki','Max','Ada','Leo','Nell','Ravi','Yuki','Dot','Gus','Hana','Iggy','Joss','Kira','Lou',
+  'Mabel','Nico','Opal','Pablo','Quinn','Rosa','Sami','Tilly','Uma','Vik','Willa','Xavi','Yara','Ziggy','Alma','Benny','Cleo','Dex','Edie','Flo',
+  'Gigi','Hal','Ines','Jazz','Kai','Lotta','Momo','Nils','Olive','Pepe','Rue','Sid','Toto','Ulla','Vera','Wally','Ziva','Abe','Bibi','Coco',
+  'Dino','Effie','Fritz','Greta','Hope','Indy','Jules','Kofi','Lark','Mika','Nana','Oskar','Polly','Rex','Sunny','Tove','Vito','Winnie','Zeke','Amos',
+  'Bree','Cosmo','Daisy','Enzo','Fern','Gil','Hattie','Ike','June','Kemi','Lumi','Moss','Nova','Oona','Penny','Rafa','Sol','Tag','Una','Viggo'];
+const PETNAMES={dog:['Biscuit','Waffles','Pickles','Scout','Rolo','Muffin','Barkley','Noodle','Peanut','Pretzel','Sausage','Bingo'],
+  cat:['Mittens','Whiskers','Pudding','Socks','Tofu','Marmalade','Pebble','Mochi','Velvet','Purrcy','Sardine','Nimbus'],
+  duck:['Quackers','Puddles','Dumpling','Waddles','Bubbles','Ducky','Splash','Nugget','Paddle','Sunny']};
+const strHash=x=>{if(typeof x==='number')return hash(x|0,(x*1000)%1000|0);let h=2166136261;for(const ch of String(x)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return hash(h,0x9e37)};
+// setNamer(fn): store.nameFor (én kilde for navn i hele spillet); fn(seed) -> {name} | string. Uten den: egen liste.
+let namer=null;
+export function setNamer(fn){namer=typeof fn==='function'?fn:null}
+export function nameFor(seed){if(namer){try{const r=namer(seed);const n=typeof r==='string'?r:r&&r.name;if(n)return n}catch(e){}}return NAMES[strHash(seed)%NAMES.length]}
+export function petNameFor(seed,kind='dog'){const L=PETNAMES[kind]||PETNAMES.dog;return L[strHash('pet'+seed)%L.length]}

@@ -571,3 +571,131 @@ goal), no void shape, no snow in the corners, two-layer snow only inside the edg
 snowmen next to visible matches (220 for a melting hit, 130 for a first hit). `levels.verify.mjs` now expects 48 levels,
 checks snow/snowman goals against the layout, `winter` on chapter 11 / snowy levels, and Tour stops 1–160 (no snow
 before 41, `winter` ⇔ snow, valid & deterministic).
+
+## Pass 5 (English): honest hint, fresh refills per attempt, re-paced chapters, drag preview, medals, wave-2 data
+
+Supersedes the older sections where they disagree (hint, mastery, outfits thresholds, chapter 1–3 order, Tour names).
+
+### Honest hint – engine `hint(state)`, `blindState(state)`, `BLIND_DEPTH`
+- The hint (and its 2-slide lookahead, `reason`, `followUp`) only uses what the player can see. Every candidate is
+  simulated on `blindState(state)`: a clone with `blind: true` where `fillBoard` spawns neutral placeholders
+  (`{color: null, blind: true}`; never match, no RNG draws, no new travellers, no rares) and `runCascades` stops after
+  `BLIND_DEPTH = 1` match step (travellers already in the bottom row still go home). So hidden refills and lucky
+  cascades never count. `nearMiss` uses the same blind simulation (and says "a cascade ×N", never "combo").
+- Return shape unchanged plus `now`: `{axis, idx, steps, gains, points, delta, goalScore, reason, followUp, now:{gains,
+  points, cascades}}` (`now` = what the shown slide gives by itself).
+- `reason` describes exactly the shown slide ("Rescues 4 reds", "Makes a Lifter", "Wakes 2 sleepers", "Makes a chain
+  ×2", "+120 points"), or, only when `followUp` is needed, "Sets up <noun> with your next slide" ("Sets up a rescue of
+  7 reds with your next slide", "Sets up a 2×2 square with your next slide"). Never "combo ×N".
+- Measured (sim over all 48 levels, 12 seeds; bots in review5/gd/sim.mjs): hint on every slide — before 99.7 % win /
+  74 % 3★ / 62 % of removals from cascades; after 98.8 % / 37 % / 9 % (good beam bot: 96 % / 26 %). Real budget
+  (3 hints per attempt, then the human bot): win 86.6 % → 86.6 %, 3★ 28.8 % → 18.9 % (human bot alone 79 % / 8.5 %).
+
+### Fresh refills per attempt – `newGame(level, {attempt})`
+`attempt` (integer ≥ 0, default 0) keeps the starting board but reseeds the refill stream (`rng`, from
+`"<seed>:refill:<attempt>"`), the door stream and the rare stream. `attempt: 0` is exactly the old behaviour.
+`state.attempt` echoes it. main.js passes 0 on the first play and 1, 2, … on Again/Restart. `levels.verify.mjs` plays
+the real board over attempts 0..K/2−1 (column "forsøk"); FEIL when the real board's win rate is > 20 points below the
+level's lower bound.
+
+### Drag preview – engine `dragPreview(state)`
+Cheap, visible-only analysis of the current (already shifted) board, following the engine's first match step:
+`{matches: [[r,c]…]…, specials: [{r, c, kind}] (specials the matches will create, same cell the engine picks),
+superCombos: [{cells: [[r,c],[r,c]], key, name}] (a special in a match with another special in the same group or a live
+special next to it), hits: [{r, c, type}]}` with `type` ∈ `wake | crate | guard | snowman` (neighbours of removed
+cells), `stubborn | umbrella` (in the match) and `snow` (snowy cell under a match). ≈ 0.04 ms on 8×8 (test: < 4 ms).
+
+### "So close" honesty – `goalFraction(state)`, `soClose(state, near)`, `SO_CLOSE = 0.6`
+`goalFraction` = average fraction of the goals reached (0..1; use for the continue offer, e.g. ≥ 0.5). `soClose` is true
+only for a lost game where every unmet goal is ≥ 90 % done, or the near miss (`near.gains`) covers ≥ 60 % of what is
+missing (weighted per goal). Show "So close!" only when `soClose` is true.
+
+### Undoable boosters – `useHammer(state, r, c, {undoable: true})`, `shuffleBoard(state, {undoable: true})`
+Default (no opts) is unchanged: the undo stack is cleared. With `undoable` the booster pushes a full snapshot; `undo()`
+then restores everything before the booster (grid, score, stats, RNG, …; the earlier slides stay undoable) and sets
+`state.lastUndo = {kind: 'hammer' | 'shuffle' | 'slide'}` so the caller can refund the booster.
+
+### Chapters 1–3 re-paced (ids and count unchanged: 48 levels)
+| id | chapter | level | notes |
+|---|---|---|---|
+| 1–3 | 1 The Basics | First Slide, Two Slides, Long Rows | tutorials, `noSpecials`, `noMastery`, `hintAfterTutorial`; L3 tutorial now has 2 steps (= its 2 slides) so "Now tap Done" only comes when both slides are used |
+| 4 | 1 | The Lifter | specials start here (was L10) |
+| 5 | 1 | One Big Slide | 1×3 slides, specials on |
+| 6 | 2 Squares and Specials | The Acrobat | squares → Acrobat |
+| 7 | 2 | Save Your Slides | no longer a crown |
+| 8 | 2 | The Conductor | 1×4 |
+| 9 | 2 | The Plaza ▲ | first crown: squares + yellows (visible goals) |
+| 10 | 3 Chains and the Circus | Hand in Hand | chain tutorial (`hintAfterTutorial`) |
+| 11 | 3 | Conga Line | 4×1 |
+| 12 | 3 | Circus! | |
+| 13 | 3 | Best Friends ▲ | new `teach: 'combo'`: pre-placed special pairs, super combos, 5×1 |
+`level.hintAfterTutorial: true` = the hint button and auto-hint come back after the tutorial round. Chapter 2 is now
+"Squares and Specials", chapter 3 "Chains and the Circus" (stories updated). verify: `noSpecials` exactly before the
+first `teach: 'bearer'` level.
+Chapter 11 is no longer easier than chapter 2 (human 79/69/83/73/75 %, crown 46 %), and the slide resource varies in
+the late game: 27 4×1, 33 2×3, 35 4×1 + bank 2, 38 bank 1, 39 2×3, 43 2×2, 44 4×1 + bank 1, 45 2×3, 46 2×3, 47 4×1.
+
+### Medals (mastery) – `masteryFor`, `masteryDone`
+- No medals on levels 1–3 (`level.noMastery` → `[]`). Otherwise exactly 3: one style task (`noUndo` or `fastWin`), one
+  task that fits the level when it has the feature, and general feats. `noBoosters` is no longer offered (old medals stay
+  in saves and still count); `perfectRound` only with 4+ slides.
+- New ids (engine `masteryCheck`): `wakeRound` (wake n sleepers in one round), `crateRound`, `homeRound`, `meltRound`,
+  `guardRound` (2 in one round), `doorOut` (n figures out through doors), `onlyRows` / `onlyCols` (win sliding only one
+  axis), `parade` (Victory Parade with n+ specials), `combo2` (n super combos; Best Friends).
+- New stats: `stats.doorOut`, `stats.axes = {row, col}` (both restored by undo), `stats.roundBest = {woken, home,
+  crates, snowmen, guards}` (most in one round), `stats.combosSeen = {comboKey: count}`.
+- Thresholds scale with the level: `wakeRound` n = all sleepers when ≤ 6, else half; `crateRound` all crates when ≤ 3,
+  else ⌈⅔⌉; `meltRound` / `guardRound` 3 with 4+ on the board, else 2; `doorOut` 0.3 × door lines × rounds (3–20);
+  `specials` 0.17 × slides × maxLen × rounds (≥ 4; not on square/special-goal levels); `bigRound` 0.65 × cells with ≤ 4
+  colours, else 0.5 × cells; `combo2` 3; `parade`, `onlyRows`/`onlyCols` never on ▲ levels; `chain3` only with ≤ 5 colours.
+- verify: a feat is FEIL when bots manage it in > 95 % ("free") or < 4 % of their wins (levels; Tour medals aren't shown).
+  `onlyRows`/`onlyCols` are a deliberate choice the bots never make, so instead a human bot restricted to that axis must
+  win ≥ 15 % (currently 33–79 %).
+
+### Tour as a journey – `tourRegion(n)`, `TOUR_REGIONS`, `TOUR_SOUVENIRS`, `TOUR_SLIDES`
+- Regions of 10 stops (8 ordinary + festivals at 5 and 10), cycling every 60 stops (`lap` 2, 3 …):
+  Seaside (no twist), Orchard Valley (`piggy`: bank 2, festivals bank 1), Misty Mountains (`long`: 2×3 / 1×4),
+  Old Town (`short`: 4×1 on special/paint/score/square stops), Frosty Hills (`snow`: every stop snowy, stops 41–50,
+  101–110 …), Sunny Meadows (`windy`: a door line on ordinary stops). Twists start at stop 11.
+  `tourRegion(n)` → `{id, name, twist, twistText, index, lap, first, last, places, festivals}`.
+- Names: each region has 8 places and 2 festivals; names never repeat inside a region. "Snow Carnival" belongs to
+  Frosty Hills, so it is always snowy; festivals elsewhere never have snow.
+- Level additions: `region`, `twist?`, `bank?` (piggy), `souvenir: {id, item}` on festivals.
+- Twist draws use their own RNG (`"tourtwist:<n>"`), so the rest of each stop is generated as before; stops 11–40 are
+  re-calibrated (`TOUR_TUNE[n] = [goalFactor, starShift, [r2, r3]?, rounds?]`): ordinary human ≈ 80 %, festivals ≈ 57 %.
+
+### store.js (wave-2 data)
+- Combo Book: `COMBO_BOOK` (10 keys), `data.combosSeen = {key: count}`, `recordCombos(data, state.stats.combosSeen)` →
+  keys new to the book, `combosSeenCount(data)`.
+- Souvenirs: `data.souvenirs = {id: count}`; `recordTour(...)` result gets `souvenir: {id, item, isNew} | null` (first win
+  of a festival stop). Old saves get the souvenirs of festivals they already won. `souvenirCount(data)`.
+- Helper sink after the town is complete: `DECORATIONS` (10 one-time items, 300–1200 helpers), `decorState(data)` →
+  `{open, helpers, owned, available:[{…, canBuy}], festivals, festivalCost}`, `buyDecoration(data, id)` → bool;
+  `FESTIVAL_COST = 500`, `throwFestival(data)` → `{booster, count} | null` (repeatable, gives one booster in rotation).
+  Stored as `data.town.decor = [ids]`, `data.town.festivals`. Both only when every project is built.
+- Outfits re-paced to the new medal supply (135 medals on levels 4–48): scarf 2, sunglasses 8, badge 18, party hat 32,
+  cape 50, sneakers 72. `data.outfitsOwned` remembers every outfit ever unlocked; old saves keep what the old thresholds
+  (3/9/18/30/45/64) gave them, so nothing is taken away.
+- Sanitize: level records only for real level ids (no stars from id 999); `tour.best` = highest stop actually won.
+
+## Pass 5 wave 2 (English): names of the rescued, pets, birthdays, music setting – store.js
+All pure and deterministic from string seeds with store's own hash (FNV-1a + avalanche → mulberry32); never the board
+RNG, so no level outcome changes.
+- `nameFor(seed)` → `{name, nick: 'the Brave'|null, full}` (78 short names, ≈1 in 4 has a nickname). `FOLK_NAMES`, `FOLK_NICKS`.
+- `petFor(seed)` → `{kind: 'dog'|'cat'|'duck', name} | null` (≈1 in 5; dog 45 %, cat 40 %, duck 15 %). `PET_KINDS`, `PET_NAMES`.
+- `placeLabel(levelId, levelName)` → "Level 12, Circus" / "Tour stop 7, Mossy Mill".
+- `recordRoster(data, {levelId, levelName, byColor, rares, seed, hood?, birthday?: {name, color?}})` → new entries.
+  Adds the birthday figure (if given), one entry per rare id, and `min(ROSTER_PER_LEVEL = 3, rescued)` named figures
+  (colour weighted by `byColor`). Seeds mix in `data.rosterN`, so replays bring new names. Entry:
+  `{id, name, nick, color, hood (data.hood by default), levelId, levelName, where: 'Rescued in Level 12, Circus!',
+  line: 'Loves hot cocoa. Sneezes in threes.', pet, date, rare?, birthday?}`. Lines: favourite thing + quirk (pet owners
+  get a pet quirk). `data.roster` keeps the last `ROSTER_MAX = 60`; `data.rosterN` counts all ever.
+- `townFolk(data, n = 8)` → newest n entries first (+ `full`); if the roster is short but the town has people, filled
+  with deterministic "old friends" (`old: true`, where "One of the first folk you rescued!"). Empty town → [].
+- `birthdayFor(levelId, attempt, seed?)` → `{name, pick ∈ [0,1)} | null`: ≈1 in 8 (`BIRTHDAY_ONE_IN`), never on levels 1–3;
+  `pick` chooses the birthday figure deterministically. Single source of truth for board and UI.
+- `recordBirthday(data, {name, levelId, levelName?})` → `{booster, name, count}`: +1 booster rotating hammer → plus →
+  shuffle; `data.birthdays = [{name, levelId, levelName, date}]` (last 40), `data.birthdaysTotal`; marks the newest
+  roster entry with that name+level as `birthday: true`.
+- Settings: `data.settings.music` (default true; old saves migrate to true; false is remembered).
+- Sanitize: roster/birthdays are validated (unknown pets/hoods/rares dropped, colours clamped, strings capped).
