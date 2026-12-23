@@ -929,6 +929,7 @@ async function runRound() {
     later(s, () => {
       const p = board.cellCenter(l.r, l.c);
       fx.bubble(p.x, p.y - cell * 0.44, l.text, 1700, { below: p.y });     // øverste rad: under hodet
+      try { audio.babble?.(state.grid?.[l.r]?.[l.c] || null, l.text); } catch (e) {}   // figuren «prater» med sin stemme
     }, (80 + (l.delay | 0)) * PACE());
   }
 

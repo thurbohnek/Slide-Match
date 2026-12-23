@@ -159,7 +159,7 @@ export const LEVELS = [
     id: 5, chapter: 1, name: 'One Big Slide', teach: 'long',
     intro: 'Just one slide per round here – but it can go up to three steps. Pick it well!',
     N: 6, C: 4, moves: 1, maxLen: 3, rounds: 7, seed: 'kombo-1',
-    goals: [{ type: 'rescue', color: 3, n: 15 }], starRounds: [4, 3],
+    goals: [{ type: 'rescue', color: 3, n: 17 }], starRounds: [4, 3],
   },
 
   // ------------------------------------------------------------------ 2 Kvadrater og spesialer
@@ -202,7 +202,7 @@ export const LEVELS = [
     id: 9, chapter: 2, name: 'The Plaza', hard: true, teach: 'square',
     intro: 'Two long slides per round – up to three steps each. The bigger the square, the bigger the bonus!',
     N: 7, C: 4, moves: 2, maxLen: 3, rounds: 6, seed: 'torget',
-    goals: [{ type: 'square', n: 9 }, { type: 'rescue', color: 1, n: 30 }], starRounds: [5, 4],
+    goals: [{ type: 'square', n: 9 }, { type: 'rescue', color: 1, n: 31 }], starRounds: [5, 4],
   },
 
   // ------------------------------------------------------------------ 3 Kjeder og sirkus
@@ -244,7 +244,7 @@ export const LEVELS = [
       '. . . . . . .',
       '. . . . . . .',
     ],
-    goals: [{ type: 'special', kind: 'circus', n: 2 }, { type: 'rescue', color: 4, n: 29 }], starRounds: [6, 5],
+    goals: [{ type: 'special', kind: 'circus', n: 2 }, { type: 'rescue', color: 4, n: 31 }], starRounds: [6, 5],
   },
   {
     id: 13, chapter: 3, name: 'Best Friends', hard: true, teach: 'combo', noStreakBonus: true,
@@ -633,7 +633,7 @@ export const LEVELS = [
       '. . . . . . g',
       '. . . . . . .',
     ],
-    goals: [{ type: 'guard', n: 4 }, { type: 'rescue', color: 3, n: 22 }], starRounds: [6, 5],
+    goals: [{ type: 'guard', n: 4 }, { type: 'rescue', color: 3, n: 24 }], starRounds: [6, 5],
   },
   {
     id: 40, chapter: 10, name: 'Hourglass', teach: 'void',

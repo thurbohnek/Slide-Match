@@ -388,6 +388,10 @@ export function createBoard(rootEl, opts = {}) {
   let baseLook = opts.look || { hood: 'bear' }, winter = false, look = baseLook;
   const applyLook = () => { look = winter ? { ...baseLook, winter: 1 } : baseLook; };
   const A_ = () => audio || NOOP_AUDIO;
+  // stemmen til en figur (audio.voiceOf): id, farge, type og sjelden-utseende
+  const who_ = t => (t ? { id: t.id, color: t.color, kind: t.kind, rare: t.rare ? rareKey(t.rare) : null } : null);
+  // figuren «prater» (tullespråk) når den får en snakkeboble – lyden er pynt, aldri en feilkilde
+  const talk_ = (t, text) => { try { if (t) A_().babble?.(who_(t), text); } catch (e) {} };
 
   // DOM
   const wrap = document.createElement('div'); wrap.className = 'sb-wrap';
@@ -476,7 +480,9 @@ export function createBoard(rootEl, opts = {}) {
     if (!fx || !fx.bubble || busy || reduced) return null;
     const sp = sprites.get(id), rc = cellOf.get(id); if (!sp || !rc) return null;
     const [x, y] = fxPt(rc[1] + .5 + (sp.ox || 0), rc[0] + .1 + (sp.oy || 0)), [, y2] = fxPt(0, rc[0] + .5 + (sp.oy || 0));
-    return fx.bubble(x, y, text, ms, { below: y2, queue: false }) || null;     // gagens replikker er en samtale: ikke i køen
+    const h = fx.bubble(x, y, text, ms, { below: y2, queue: false }) || null;     // gagens replikker er en samtale: ikke i køen
+    if (h) talk_((view[rc[0]] && view[rc[0]][rc[1]]) || sp.tile, text);
+    return h;
   }
   // spilleren gjør noe / brettet endres: pågående gag glir mykt tilbake (~150 ms), og ingen ny med en gang
   function hushGags(ms = 3000) { life.gagAbort(T); life.defer(T, ms); }
@@ -2403,7 +2409,17 @@ export function createBoard(rootEl, opts = {}) {
     if (ctx.slow) { const all = ev.groups.flatMap(g => g.cells); const [x, y] = centroid(all); setZoom(1.035, x, y); }
     await wait(ctx.casc === 1 ? 150 : 180);         // de ser treffet og tar tak
     const total = ev.groups.reduce((a, g) => a + g.cells.length, 0);
-    A_().hei(ctx.casc);
+    {   // én eller to figurer fra treffet roper – med sine egne stemmer
+      const reps = [];
+      for (const g of [...ctx.groups].sort((a, b) => b.cells.length - a.cells.length)) {
+        const ts = g.cells.map(([r, c]) => view[r] && view[r][c]).filter(Boolean);
+        const t = ts.find(x => x.rare) || ts[ts.length >> 1];
+        if (t) reps.push(t);
+        if (reps.length === 1 && ctx.groups.length === 1 && ts.length > 1) reps.push(ts.find(x => x !== t));
+        if (reps.length >= 2) break;
+      }
+      A_().hei(ctx.casc, reps.filter(Boolean).map(who_));
+    }
     if (total >= 6 || ev.groups.length >= 3) A_().cheer(Math.min(12, total));
     try { if (total >= 8 && navigator.vibrate) navigator.vibrate(18); } catch (e) {}
     mood = { focus: ctx.groups.map(g => g.ctr), t0: T, t1: 0 };
@@ -2516,7 +2532,7 @@ export function createBoard(rootEl, opts = {}) {
   // Dirigenten: dirigerer, og hele fargen marsjerer ut til nærmeste sidekant i takt
   async function conductor(ev, sp, cells) {
     const { r, c } = ev, CON = 400, SPD = 7;
-    A_().hei(4);
+    A_().hei(4, sp && sp.tile ? [who_(sp.tile)] : null);
     anim(sp, CON + 520, (k, s, local) => {
       s.x = c; s.y = r; s.z = 310;
       const w = local / 1000 * TAU * 2.4;
@@ -2781,7 +2797,7 @@ export function createBoard(rootEl, opts = {}) {
     // sakte film: navnet på komboen
     setSlow(true, fam ? .6 : .35);
     if (fx && fx.title) fx.title(ev.name + '!', `+${fmtN(ev.points)}`, reduced ? 1100 : fam ? 1200 : 1800);
-    A_().hei(6);
+    A_().hei(6, [a && a.tile, b && b.tile].filter(Boolean).map(who_));
     await wait(SLOWPH);
     setSlow(false);
     // smell
@@ -2936,6 +2952,7 @@ export function createBoard(rootEl, opts = {}) {
       ctx.labelDone = true;
       const text = events ? specialLabel(events, idx) : `${NAMES[ev.kind] || 'Special'}!`;
       FX.bubble(c + .5, r + .05, text, 1300);
+      talk_(t, text);
       try { opts.onTalk && opts.onTalk({ kind: 'label', text, ms: 1300 }); } catch (e) {}
     }
     anim(sp, 560, (k, s, local) => {
@@ -2970,7 +2987,7 @@ export function createBoard(rootEl, opts = {}) {
     for (const id of ev.tileIds) {
       const rc = cellOf.get(id); if (!rc) continue; const [r, c] = rc, t = view[r][c], sp = sprites.get(id); if (!sp) continue;
       t.sleep = false; sp.tile = t;
-      if (few) FX.bubble(c + .5, r + .08, 'Whoa!', 900);
+      if (few) { FX.bubble(c + .5, r + .08, 'Whoa!', 900); talk_(t, 'Whoa!'); }
       anim(sp, 440, (k, s, local) => {
         s.x = c; s.y = r - Math.sin(Math.PI * clamp01((local - 60) / 300)) * .2;
         const u = smooth(local / 140), dn = smooth((local - 300) / 140);
@@ -3055,7 +3072,7 @@ export function createBoard(rootEl, opts = {}) {
       const dir = c + .5 < N / 2 ? -1 : 1, dist = dir < 0 ? c + 1.1 : N - c + .1;
       const SAL = 460, WALK = 230 * dist, delay = j * 120;
       sp.dying = true;
-      if (j < 2 && (ev.tileIds || []).length <= 2) later(DUR(delay + 60), () => FX.bubble(c + .5, r + .06, ['Carry on!', 'Off duty!', 'As you were!'][id % 3], 1100));
+      if (j < 2 && (ev.tileIds || []).length <= 2) later(DUR(delay + 60), () => { const line = ['Carry on!', 'Off duty!', 'As you were!'][id % 3]; FX.bubble(c + .5, r + .06, line, 1100); talk_(t, line); });
       anim(sp, SAL + WALK, (k, s, local) => {
         s.z = 260; s.y = r;
         if (local < SAL) {
@@ -3217,6 +3234,7 @@ export function createBoard(rootEl, opts = {}) {
     const lines = QUIPS[pick[2].color] || QUIPS[0];
     const text = lines[((ctx.round || 0) + pick[2].id) % lines.length];
     FX.bubble(pick[1] + .5, pick[0] + .06, text, 1700);
+    talk_(pick[2], text);
   }
 
   // finn ut om visningen passer med hendelsene (main kan ha kalt setState etter resolveRound)

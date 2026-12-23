@@ -1662,7 +1662,7 @@ test('newGame attempt: samme startbrett, nytt påfyll; attempt 0 = som før', ()
     assert.notEqual(a.rng.s, b.rng.s); assert.notEqual(b.rng.s, c.rng.s);
     assert.deepEqual(colorsOf(E.newGame(lv, { attempt: 1 })), colorsOf(b));         // deterministisk per forsøk
     // samme skyv → samme treff, men (som regel) annet påfyll
-    const runs = [a, b, c].map(s => { const sh = E.hint(s); if (sh) E.applyShift(s, sh.axis, sh.idx, sh.steps); E.resolveRound(s); return JSON.stringify(colorsOf(s)); });
+    const runs = [a, b, c].map(s => { for (let k = 0; k < 2; k++) { const sh = E.hint(s); if (sh) E.applyShift(s, sh.axis, sh.idx, sh.steps); E.resolveRound(s); } return JSON.stringify(colorsOf(s)); });   // to runder: målfarge-garantien kan gjøre ett lite påfyll likt
     assert.ok(new Set(runs).size >= 2, `bane ${id}: påfyllet er likt i alle forsøk`);
     assert.ok(full(a) && full(b) && noMatches(b));
   }
@@ -2226,5 +2226,24 @@ test('Town Gazette: tre overskrifter fra spillerens egne rekorder, deterministis
   delete globalThis.localStorage;
 });
 }
+const LG = await import('./levels.js');
+test('målfarge-garanti: et uoppnådd rescue-mål har alltid noen av fargen på brettet', () => {
+  for (const id of [17, 2, 9]) {
+    const lv = LG.LEVELS.find(l => l.id === id); if (!lv || !lv.goals.some(g => g.type === 'rescue' && g.color != null)) continue;
+    for (let att = 0; att < 6; att++) {
+      const s = E.newGame(lv, { attempt: att });
+      for (let r = 0; r < lv.rounds; r++) {
+        // en «dårlig» spiller: skyver tilfeldig
+        for (let m = 0; m < s.movesLeft + 2 && s.movesLeft > 0; m++) { const N = s.N, ax = (m + r) % 2 ? 'row' : 'col'; E.applyShift(s, ax, (m * 3 + r) % N, 1 + (m % 2)); }
+        E.resolveRound(s);
+        if (E.isWon(s) || E.isOver(s)) break;
+        for (const gp of E.goalProgress(s)) if (gp.type === 'rescue' && gp.color != null && !gp.done) {
+          const have = s.grid.flat().filter(t => t && t.color === gp.color).length;
+          assert.ok(have >= Math.min(3, gp.n - gp.have), `bane ${id} forsøk ${att} runde ${r}: bare ${have} av målfargen`);
+        }
+      }
+    }
+  }
+});
 console.log(`\n${passed} ok, ${failed} feil`);
 process.exit(failed ? 1 : 0);

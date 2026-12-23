@@ -714,7 +714,35 @@ function fillBoard(state, events, calm = false) {
     events.push({ type: 'fillStep', moves: st.moves, spawns: st.spawns });
   }
   if (pending.length) calmColors(state, pending);
+  if (spawned.length && !blind) ensureGoalColors(state, spawned);
   if (spawned.length && !blind) rollRares(state, spawned);
+}
+// Målfarge-garanti: et «Rescue N gule»-mål skal aldri stå fast fordi fargen er borte fra brettet. Har brettet færre
+// enn et gulv av en målfarge som ennå ikke er nådd, blir nye brikker fra dette påfyllet (i rekkefølge, uten nye
+// RNG-trekk) målfargen – men bare der det ikke gir et treff av seg selv.
+export const GOAL_COLOR_FLOOR_DIV = 1.6;
+function ensureGoalColors(state, spawned) {
+  const goals = (state.goals ?? state.level?.goals ?? []).filter(gl => gl.type === 'rescue' && gl.color != null);
+  if (!goals.length) return;
+  const N = state.N, g = state.grid;
+  const where = new Map(); let cells = 0;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const t = g[r][c]; if (t) { where.set(t.id, [r, c]); cells++; } }
+  const cg = matchColors(g);
+  for (const gl of goals) {
+    const need = gl.n - (state.stats.removedByColor[gl.color] ?? 0);
+    if (need <= 0) continue;
+    const floor = Math.min(need, Math.max(3, Math.round(cells / (state.C * GOAL_COLOR_FLOOR_DIV))));
+    let have = 0;
+    for (const row of g) for (const t of row) if (t && t.color === gl.color && !unmatchable(t)) have++;
+    for (const { t, sp } of spawned) {
+      if (have >= floor) break;
+      if (t.kind !== 'normal' || t.home || t.color === gl.color || unmatchable(t)) continue;
+      if (goals.some(o => o !== gl && o.color === t.color)) continue;      // ta ikke fra et annet mål
+      const at = where.get(t.id); if (!at) continue;
+      if (makesMatch(cg, N, at[0], at[1], gl.color)) continue;
+      t.color = gl.color; sp.tile.color = gl.color; cg[at[0]][at[1]] = gl.color; have++;
+    }
+  }
 }
 function calmColors(state, pending) {
   const N = state.N, g = state.grid;
