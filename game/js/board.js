@@ -1165,7 +1165,7 @@ export function createBoard(rootEl, opts = {}) {
     if (btop !== (sp.btop || '')) { sp.btop = btop; sp.el.classList.toggle('sb-btop', btop === 'r'); sp.el.classList.toggle('sb-btopl', btop === 'l'); spend(1); }
     const op0 = sp.op * (sp.dim ?? 1), op = op0 >= 0.999 ? '' : Math.max(0, op0).toFixed(3);
     if (op !== sp.ops) { sp.ops = op; sp.el.style.opacity = op; spend(1); }
-    const z = String(Math.round(sp.z || (10 + sp.y * 2)));
+    const z = String(Math.round(sp.z || (10 + sp.y * 2 + (sp.over || 0))));   // over: holder i naboens fot (figures.js)
     if (z !== sp.zs) { sp.zs = z; sp.el.style.zIndex = z; spend(1); }
     setBreath(sp);
     if (sp.ghost) paintGhost(sp);
@@ -1708,7 +1708,7 @@ export function createBoard(rootEl, opts = {}) {
   const q1 = v => (v == null ? '' : Math.round(v * 10));
   const qp = p => (p ? q1(p[0]) + ',' + q1(p[1]) : '');
   function poseKey(t, o) {
-    return `${t.color}${t.kind || ''}${t.snowman ? 'm' + t.snowman : ''}${t.sleep ? 's' : ''}${t.crate ? 'k' : ''}${t.stubborn ? 'b' : ''}${t.umbrella ? 'u' : ''}${t.guard ? 'g' : ''}${t.home ? 'h' : ''}${o.whistle > .5 ? 'W' : ''}${o.umbSpin ? 'U' + Math.round(o.umbSpin * 40) : ''}|${qp(o.LH)}|${qp(o.RH)}|${qp(o.LF)}|${qp(o.RF)}|${q1(o.by)}|${q1(o.hx)}|${q1(o.lx)}|${q1(o.ly)}|${o.face || ''}|${o.blink ? 1 : 0}${o.wink ? 1 : 0}${o.thumb || ''}${o.straight ? 1 : 0}|${q1(o.tilt)}|${q1(o.lean)}|${o.rot ? q1(o.rot[0]) : ''}|${o.shadow === false ? 'n' : q1(o.shadowK)}|${q1(o.mouth)}|${q1(o.nod)}|${q1(o.cby)}|${o.vsign || ''}${o.hoodDown > .01 ? q1(o.hoodDown) : ''}${o.startle > .005 ? 's' + q1(o.startle) : ''}|${o.back || ''}${o.pouch ? 'p' : ''}${o.fr || ''}${o.watch || ''}${o.gum > .3 ? q1(o.gum) : ''}${o.elb != null && o.elb !== 1 ? 'e' + q1(o.elb) : ''}${o.ang ? 'a' + (((Math.round(o.ang / 22.5) % 16) + 16) % 16) + 'w' + Math.round(o.swing || 0) : ''}`;
+    return `${t.color}${t.kind || ''}${t.snowman ? 'm' + t.snowman : ''}${t.sleep ? 's' : ''}${t.crate ? 'k' : ''}${t.stubborn ? 'b' : ''}${t.umbrella ? 'u' : ''}${t.guard ? 'g' : ''}${t.home ? 'h' : ''}${o.whistle > .5 ? 'W' : ''}${o.umbSpin ? 'U' + Math.round(o.umbSpin * 40) : ''}|${qp(o.LH)}|${qp(o.RH)}|${qp(o.LF)}|${qp(o.RF)}|${q1(o.by)}|${q1(o.hx)}|${q1(o.lx)}|${q1(o.ly)}|${o.face || ''}|${o.blink ? 1 : 0}${o.wink ? 1 : 0}${o.thumb || ''}${o.straight ? 1 : 0}|${q1(o.tilt)}|${q1(o.lean)}|${o.rot ? q1(o.rot[0]) : ''}|${o.shadow === false ? 'n' : q1(o.shadowK)}|${q1(o.mouth)}|${q1(o.nod)}|${q1(o.cby)}|${o.vsign || ''}${o.hoodDown > .01 ? q1(o.hoodDown) : ''}${o.startle > .005 ? 's' + q1(o.startle) : ''}|${o.back || ''}${o.pouch ? 'p' : ''}${o.fr || ''}${o.watch || ''}${o.gum > .3 ? q1(o.gum) : ''}${o.grip || ''}${o.kick ? 'k' + o.kick : ''}${o.elb != null && o.elb !== 1 ? 'e' + q1(o.elb) : ''}${o.ang ? 'a' + (((Math.round(o.ang / 22.5) % 16) + 16) % 16) + 'w' + Math.round(o.swing || 0) : ''}`;
   }
   function computePoses() {
     let grid = view, cells = cellOf, A = null;
@@ -1935,7 +1935,7 @@ export function createBoard(rootEl, opts = {}) {
       return;
     }
     let o = idlePose(sp);
-    const free = !!o.free;
+    const free = !!o.free; sp.over = o.over || 0;
     if (busy) o = moodPose(sp, o);
     const ex = { lean: 0, dx: 0, dy: 0, qx: 1, qy: 1, sc: 1, rot: 0 };
     if (cheerAll) reactCheer(sp, o, ex);
@@ -2470,6 +2470,7 @@ export function createBoard(rootEl, opts = {}) {
     // klatrevekt for kolonner: armene glir opp/ned i stedet for å hoppe mellom poser
     const ddt = Math.min(50, Math.max(0, now - (d.tPrev || now))); d.tPrev = now;
     d.mw = (d.mw || 0) + ((walking ? 1 : 0) - (d.mw || 0)) * (1 - Math.exp(-ddt / 55));
+    if (d.near !== d.nearP) { d.nearP = d.near; poseDirty = true; }      // på plass igjen: figurene i treffene tar tak (og slipper når raden går videre)
     // stoppet over et treff: snu forfra og ta tak (med et lite klapp i lyden)
     if (standFront && !d.snap && d.clasp !== d.steps) {
       d.clasp = d.steps;
@@ -2487,8 +2488,10 @@ export function createBoard(rootEl, opts = {}) {
     // tyngde i skyvet: raden henger litt etter fingeren (lener seg bakover), kolonnen strekkes; jevnes ut, så det aldri rykker
     { const v = ddt > 0 ? (d.off - (d.offP ?? d.off)) / ddt * 1000 : 0; d.offP = d.off; const kk = 1 - Math.exp(-ddt / 60);
       d.lag = (d.lag || 0) + (clamp(v / 9, -1, 1) - (d.lag || 0)) * kk; d.sq = Math.abs(d.lag) * .09; }
+    const lineLift = sp => sp.x < -.1 || sp.y < -.1 || sp.x > N - .9 || sp.y > N - .9 || !d.pcell.has(sp.id);
     const draw = (sp, i) => {
-      sp.rot = 0; sp.sc = 1 + (sp.hopS || 0); sp.z = 200;
+      sp.over = 0;
+      sp.rot = 0; sp.sc = 1 + (sp.hopS || 0); sp.z = standFront && !lineLift(sp) ? 0 : 200;      // på plass: vanlig rekkefølge, så hånda under ligger foran beinet
       if (!reduced) { sp.qx = d.axis === 'row' ? 1 : 1 - .5 * d.sq; sp.qy = d.axis === 'row' ? 1 - .35 * d.sq : 1 + d.sq; sp.lean = d.axis === 'row' ? -d.lag * 7 : 0; }
       if (sp.prs) setProps(sp, null);
       draw0(sp, i);
@@ -2504,7 +2507,7 @@ export function createBoard(rootEl, opts = {}) {
         const ph = d.off * Math.PI * 3;
         paint(sp, svgOf(sp.tile, blendPose(d.pcell.has(sp.id) ? idlePose(sp) : {}, climbPose(ph, (d.dir || -1) < 0, d.mw > .5), mw)), 'F');
       } else if (standFront) {
-        const o = d.pcell.has(sp.id) ? idlePose(sp) : {};
+        const o = d.pcell.has(sp.id) ? idlePose(sp) : {}; sp.over = o.over || 0;
         paint(sp, svgOf(sp.tile, o), 'F');
       } else {
         const dir = d.dir || 1; paint(sp, svgOf(sp.tile, { sw: 0, by: 0, face: 'smile' }, 1, dir), dir < 0 ? 'L' : 'R');
@@ -2805,24 +2808,18 @@ export function createBoard(rootEl, opts = {}) {
 
   // jubel: hendene opp (sammenholdte hender løftes sammen), to små hopp
   // (varigheten passer med ventetiden i playMatch, så hoppet alltid er landet før figurene hopper ut)
-  // reach: 'up' / 'down' = figuren ved et loddrett kjedeledd strekker hendene mot naboen over/under (ingen hopp)
-  function cheer(sp, r, c, reach) {
+  // grepene holder gjennom hele jubelen: hånda om ankelen over, beinet som holdes og hender rundt naboens fot blir der de er, og alle hopper i takt.
+  // tight: gruppen har loddrette grep – da ingen skvis/strekk, for den ville dratt hånda av ankelen
+  function cheer(sp, r, c, tight) {
     const D = 465;
     anim(sp, D, (k, s, local) => {
       s.x = c; s.y = r;
       const o = idlePose(s), by0 = o.by || 0;
       const L0 = o.LH || DEF_LH(by0), R0 = o.RH || DEF_RH(by0);
-      const tgt = (p, def) => (p && (p[0] <= 8 || p[0] >= 92) ? [p[0], 14] : def);
+      const tgt = (p, def) => (p && (p[0] <= 8 || p[0] >= 92) && p[1] > 70 ? p : p && (p[0] <= 8 || p[0] >= 92) ? [p[0], 14] : def);
       const up = smooth(local / 100);
-      if (reach) {
-        const LT = reach === 'up' ? [45, 3] : [44, 82], RT = reach === 'up' ? [55, 3] : [56, 82];
-        o.LH = lerpP(L0, LT, up); o.RH = lerpP(R0, RT, up); o.straight = true;
-        o.face = 'happy'; o.blink = 0; o.ly = (reach === 'up' ? -2 : 2) * up; o.by = (reach === 'up' ? -1.5 : 1.5) * up;
-        if (reach === 'down') o.tilt = 0;
-        s.lastLH = o.LH; s.lastRH = o.RH;
-        return [svgOf(s.tile, o)];
-      }
-      const LT = tgt(o.LH, [30, 12]), RT = tgt(o.RH, [70, 12]);
+      s.over = o.over || 0;
+      const LT = o.grip === 'L' ? L0 : tgt(o.LH, [o.grip ? 18 : 30, 12]), RT = o.grip === 'R' ? R0 : tgt(o.RH, [o.grip ? 82 : 70, 12]);
       o.LH = lerpP(L0, LT, up); o.RH = lerpP(R0, RT, up); o.straight = up > .6;
       // to hopp: 95–280 og 280–445 ms
       let h = 0, crouch = 0;
@@ -2832,11 +2829,11 @@ export function createBoard(rootEl, opts = {}) {
       else crouch = (1 - (local - 445) / 20) * 1.5;
       s.y = r - h;
       // skvis i satsen, strekk i avsettet, en myk skvis når de lander (rundt føttene)
-      if (!reduced) { const q = local < 95 ? -smooth(local / 95) : local < 170 ? lerp(-1, 1, smooth((local - 95) / 75)) : local < 270 ? 1 - smooth((local - 170) / 100) : local < 300 ? -.45 : local < 360 ? .5 : local < 440 ? 0 : -.35 * (1 - (local - 440) / 25); s.qx = 1 - .06 * q; s.qy = 1 + .085 * q; }
-      o.by = (h > 0.01 ? -2.5 : 0) + crouch;
-      if (h > 0.01) { if (!(o.LF && o.LF[1] < 90)) o.LF = [45.5, 95]; if (!(o.RF && o.RF[1] < 90)) o.RF = [54.5, 95]; o.shadow = false; o.rot = null; }
+      if (!reduced && !tight) { const q = local < 95 ? -smooth(local / 95) : local < 170 ? lerp(-1, 1, smooth((local - 95) / 75)) : local < 270 ? 1 - smooth((local - 170) / 100) : local < 300 ? -.45 : local < 360 ? .5 : local < 440 ? 0 : -.35 * (1 - (local - 440) / 25); s.qx = 1 - .06 * q; s.qy = 1 + .085 * q; }
+      o.by = (h > 0.01 ? -2.5 : 0) + crouch + (o.kick ? by0 : 0);
+      if (h > 0.01) { const own = p => p && (p[1] < 90 || p[1] > 97); if (!own(o.LF)) o.LF = [45.5, 95]; if (!own(o.RF)) o.RF = [54.5, 95]; o.shadow = false; o.rot = null; }
       o.face = 'open'; o.blink = 0;
-      s.lastLH = o.LH; s.lastRH = o.RH;          // hopp ut fortsetter fra akkurat disse hendene
+      s.lastLH = o.LH; s.lastRH = o.RH; s.held = o.grip || o.kick || o.over ? { ...o, by: by0 } : null;          // hopp ut fortsetter fra akkurat disse hendene
       return [svgOf(s.tile, o)];
     });
   }
@@ -2874,9 +2871,12 @@ export function createBoard(rootEl, opts = {}) {
     const D = o2.dur || 470, col = COLS[sp.tile.color];
     const L0 = sp.lastLH || [36, 14], R0 = sp.lastRH || [64, 14];
     sp.lastLH = sp.lastRH = null;
+    const held = sp.held; sp.held = null;
     sp.dying = true;
-    anim(sp, D, (k, s) => {
-      s.x = c; s.y = r; s.z = 300;
+    anim(sp, D, (k, s, local) => {
+      s.x = c; s.y = r;
+      if (held && local <= 0) { s.z = 0; return [svgOf(s.tile, held)]; }     // venter på tur: holder fortsatt
+      s.z = 300;
       const o = { face: 'happy', blink: 0 };
       if (k < .17) {
         const u = smooth(k / .17);
@@ -2949,9 +2949,8 @@ export function createBoard(rootEl, opts = {}) {
     try { if (total >= 8 && navigator.vibrate) navigator.vibrate(18); } catch (e) {}
     mood = { focus: ctx.groups.map(g => g.ctr), t0: T, t1: 0 };
     if (ctx.casc >= 3 || total >= 12) { const [cx0, cy0] = centroid(ev.groups.flatMap(g => g.cells)); cheerBoard(cx0, cy0); }
-    const reach = new Map();
-    for (const j of (matchA && matchA.joints) || []) if (!j.h) { reach.set((j.r - 1) * N + j.c, 'down'); reach.set(j.r * N + j.c, 'up'); }
-    for (const g of ctx.groups) for (const [r, c] of g.cells) { const sp = spriteAt(r, c); if (sp) cheer(sp, r, c, reach.get(r * N + c)); }
+    const tight = ctx.groups.some(g => g.cells.some(([r, c]) => { const o = P && P[r] && P[r][c]; return o && (o.grip || o.kick); }));
+    for (const g of ctx.groups) for (const [r, c] of g.cells) { const sp = spriteAt(r, c); if (sp) cheer(sp, r, c, tight); }
     // smellet: akkurat når de hopper (95 ms etter satsen) lyser gruppen opp, et glimt løper fra figur til figur, og en ring
     // går ut fra midten. Ringen og stjernene vokser med kaskaden, så lange kaskader bygger seg opp – feltet er alltid synlig.
     const lv = Math.min(6, ctx.casc || 1);
