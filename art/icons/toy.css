@@ -1,0 +1,223 @@
+
+/* === pass9 ICONS: the interface as soft toy objects (one light from the upper left, a thick underside, a soft drop) === */
+:root{
+  --panel:light-dark(#fffbf5,#2a2032);
+  --panel2:light-dark(#f7ecdd,#362a3f);
+  --mut:light-dark(#625266,#c9bccd);
+  --line:light-dark(#e6d8c6,#45374d);
+  --lip:light-dark(#dcc7ae,#130c18);           /* the underside of a light part */
+  --hi:light-dark(#ffffff,#ffffff24);          /* the lit top edge */
+  --lo:light-dark(#b98d5a24,#0000004d);        /* the shaded bottom edge */
+  --drop:light-dark(#5b3a2a40,#00000080);
+  --face:linear-gradient(light-dark(#ffffff,#372b41),light-dark(#fff5e8,#2a2032));
+  --ring:0 0 0 1px light-dark(#8a5a3017,#ffffff0a);
+  --groove:light-dark(#e4d3be,#170f1c);        /* what something slides or lies in */
+  --honey:linear-gradient(#ffd468,#fbb43a 52%,#f2a024);
+  --honey-lip:#bd741a;
+  --toy:var(--ring),inset 0 2px 1px var(--hi),inset 0 -4px 6px -2px var(--lo),0 4px 0 var(--lip),0 11px 16px -8px var(--drop);
+  --toy-s:var(--ring),inset 0 1.5px 1px var(--hi),inset 0 -3px 4px -2px var(--lo),0 3px 0 var(--lip),0 7px 10px -6px var(--drop);
+  --toy-down:inset 0 2px 1px var(--hi),inset 0 -2px 4px -2px var(--lo),0 1px 0 var(--lip),0 3px 6px -4px var(--drop);
+  --toy-honey:inset 0 2px 1px #fff4cfcc,inset 0 -5px 7px -3px #b45f0066,0 5px 0 var(--honey-lip),0 13px 18px -9px light-dark(#a35a0a99,#000000b0);
+  --toy-honey-down:inset 0 2px 1px #fff4cfaa,inset 0 -3px 5px -2px #b45f0066,0 1px 0 var(--honey-lip),0 3px 7px -4px #0008;
+  --sunk:inset 0 2px 4px light-dark(#8a5a3040,#000000a0),inset 0 -1px 0 light-dark(#ffffffb0,#ffffff14);
+  --shadow:inset 0 2px 1px var(--hi),inset 0 -5px 8px -4px var(--lo),0 5px 0 var(--lip),0 20px 28px -18px var(--drop);
+  --r:26px;
+}
+/* buttons */
+.btn{border-radius:18px;border-color:transparent;background:var(--face);box-shadow:var(--toy);font-weight:800;transition:transform .12s var(--ease),box-shadow .12s,filter .2s,opacity .2s}
+.btn.small{border-radius:16px;box-shadow:var(--toy-s)}
+.btn.big{border-radius:24px}
+.btn:active:not(:disabled){transform:translateY(3px);box-shadow:var(--toy-down)}
+.btn.go,.play-btn.go{background:var(--honey);box-shadow:var(--toy-honey);text-shadow:0 1px 0 #ffe9b088}
+.btn.go:active:not(:disabled),.play-btn.go:active:not(:disabled){transform:translateY(4px);box-shadow:var(--toy-honey-down)}
+.btn.ghost{background:transparent;box-shadow:none}
+.btn:disabled{opacity:.5;box-shadow:var(--toy-down)}
+@media (hover:hover) and (pointer:fine){:is(.btn,.icon-btn,.booster,.hood-card,.al-card):not(:disabled,.ghost):hover{filter:brightness(1.04)}}
+.play-btn{border-radius:26px;background:var(--face)}
+.play-btn:not(.go){box-shadow:var(--toy)}
+.play-btn::before{inset:5px 12px auto 12px;height:34%;border-radius:20px;background:linear-gradient(#ffffff73,#fff0)}
+.play-btn:not(.go)::before,.play-btn:not(.go)::after{display:none}
+.play-ico{background:radial-gradient(circle at 34% 26%,#7a5288,#432b4d 48%,#2c1a35);box-shadow:inset 0 -4px 5px #0006,inset 0 2px 1px #ffffff40,0 2px 0 #ffffff73}
+.icon-btn{border-radius:16px;border-color:transparent;background:var(--face);box-shadow:var(--toy-s)}
+.icon-btn:active{transform:translateY(2px);box-shadow:var(--toy-down)}
+.gear-btn{border-radius:50%}
+/* counters: puffy pills */
+.pill{border-color:transparent;background:var(--face);box-shadow:var(--toy-s);min-height:36px;font-weight:700}
+.chip{height:36px;border-color:transparent;background:var(--face);box-shadow:var(--toy-s)}
+.jr-stars{background:var(--groove);box-shadow:var(--sunk);padding-block:4px}
+/* things you can count sit on small honey beads */
+.booster .b-n,.hint-btn .hb-n{height:24px;min-width:24px;line-height:23px;background:radial-gradient(circle at 36% 28%,#ffe08a,#fbb43a 60%,#ef9c1f);box-shadow:inset 0 -2px 2px #b45f0055,0 2px 0 #a8630f,0 4px 6px -2px #0006}
+.hint-btn .hb-n{height:22px;min-width:22px;line-height:21px}
+.booster.empty .b-n,.hint-btn.empty .hb-n{background:var(--groove);box-shadow:var(--sunk)}
+.tile-badge{background:radial-gradient(circle at 36% 28%,#f0567c,#d42c56 60%,#bb1f46);color:#fff;box-shadow:inset 0 -2px 2px #0003,0 2px 0 #9f1f40,0 4px 6px -2px #0006}
+/* cards */
+.card,.journey,.chapter,.tour-entry{border-color:transparent;border-radius:var(--r);background:var(--face);box-shadow:var(--shadow)}
+.tile-btn,.row-btn{border-radius:24px;box-shadow:var(--toy)}
+.tile-btn:active:not(:disabled),.row-btn:active:not(:disabled){transform:translateY(3px);box-shadow:var(--toy-down)}
+.chapter{border-top:0;position:relative;padding-top:18px;overflow:clip;overflow-clip-margin:0px}
+.chapter::before{content:"";position:absolute;inset:0 0 auto;height:9px;background:linear-gradient(color-mix(in srgb,var(--ch) 72%,#fff),var(--ch));box-shadow:0 2px 3px -1px light-dark(#5b3a2a33,#0007)}
+.chapter.locked{background:light-dark(#f6eadb,#261c2d)}
+.ch-num,.jr-badge{background:radial-gradient(circle at 34% 26%,color-mix(in srgb,var(--ch) 55%,#fff),color-mix(in srgb,var(--ch) 88%,#fff) 60%);box-shadow:inset 0 -3px 4px #0003,inset 0 2px 1px #ffffff80,0 3px 0 color-mix(in srgb,var(--ch) 62%,#000),0 6px 8px -4px var(--drop)}
+/* grooves and what lies in them */
+.goal-list li,.intro-details,.story-item,.tj-reg,.cb-item,.r-chip{border-radius:16px}
+.goal-list li{background:light-dark(#f6e9d8,#1f1626);box-shadow:var(--sunk);padding-block:8px}
+.mini-bar,.progress,.goal-bar{background:var(--groove);box-shadow:var(--sunk)}
+.mini-bar{height:9px}.progress{height:15px}
+.mini-bar i,.progress i,.goal-bar i{background:linear-gradient(#ffe08a,#fbb43a 45%,#ec9719)}
+.goal-bar{height:6px;bottom:4px}
+.goal.done .goal-bar i{background:linear-gradient(#7df0c4,#1fc98e 50%,#14a877)}
+.tj-rt .mini-bar i{background:linear-gradient(color-mix(in srgb,var(--rg) 60%,#fff),var(--rg) 50%)}
+/* switches: a ball in a groove */
+.toggle{border-radius:20px}
+.tg{width:54px;height:32px;background:var(--groove);box-shadow:var(--sunk);transition:background-color .2s}
+.tg::after{top:3px;left:3px;width:26px;height:26px;background:radial-gradient(circle at 35% 28%,#fff,#fdf4e8 45%,#d9c5ad);box-shadow:0 2px 0 #0003,0 4px 6px -1px #0006}
+.toggle[aria-checked=true] .tg{background:#19b67f;box-shadow:inset 0 2px 4px #06543a88,inset 0 -1px 0 #ffffff40}
+.toggle[aria-checked=true] .tg::after{transform:translateX(22px)}
+.m8-seg{background:var(--groove)!important;box-shadow:var(--sunk);border-color:transparent!important}
+.m8-seg button[aria-pressed=true]{background:var(--honey)!important;box-shadow:inset 0 2px 1px #fff4cfcc,0 2px 0 var(--honey-lip),0 4px 6px -2px #0006}
+.bs-sel{border-radius:14px!important;border-color:transparent!important;box-shadow:var(--sunk);background-color:light-dark(#fffaf2,#1f1626)!important}
+/* sheets: a big soft slab with a grip */
+.sheet.on{background:light-dark(#2b1631a6,#0b060eb8)}
+.sheet-card{border-radius:32px 32px 0 0;background:linear-gradient(light-dark(#fdf5ea,#30253a),light-dark(#f6e8d6,#241b2b));box-shadow:inset 0 3px 1px var(--hi),0 -14px 34px -12px #0009;gap:12px}
+.sheet-card h3{font-size:24px}
+@media (min-width:640px){.sheet-card{border-radius:32px;box-shadow:var(--shadow),0 30px 60px -20px #000a}}
+@media (orientation:landscape) and (max-height:600px){
+  .home-sheet .sheet-card>.btn.go:last-child{box-shadow:var(--toy-honey),0 24px 0 12px light-dark(#f7ead9,#261c2d),0 -10px 14px 2px light-dark(#f7ead9,#261c2d)}
+  .menu-sheet .sheet-card>.btn.go:first-of-type{box-shadow:var(--toy-honey),0 10px 14px 4px light-dark(#fcf3e7,#2e2338)}
+  .actionbar.has-buddy .btn{padding-inline:10px;font-size:15px}.result-actions.has-buddy .bd-bar{flex:1 1 46%!important}
+}
+/* narrow phones: two lines instead of three dots, titles keep their letters */
+.play-btn .play-txt small,.nf-btn small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:clip;line-height:1.18}
+@media (max-width:350px){.topbar{gap:8px}.topbar-title{font-size:21px}.topbar .pill{padding:2px 9px 2px 5px;gap:3px;font-size:14px}.topbar .pill b{font-size:15px}.pill-sep{margin:0 1px}.play-btn .play-num{font-size:20px}}
+/* the map */
+@media (max-width:345px){.levels.n5 .lvl-num{width:46px;height:46px;font-size:18px}.booster .b-n{top:-10px}}
+@media (min-width:760px){.screen-wardrobe{max-width:740px}}
+.lvl-num{border-color:transparent;background:radial-gradient(circle at 36% 26%,light-dark(#fff,#4c3d57),light-dark(#f7ecdd,#362a3f) 62%);box-shadow:var(--toy-s)}
+.lvl.done .lvl-num,.lvl.hard.done .lvl-num{background:radial-gradient(circle at 36% 26%,light-dark(#fff6dc,#7a5626),light-dark(#ffe0a3,#5a3d17) 62%);box-shadow:inset 0 2px 1px light-dark(#fff,#ffffff33),inset 0 -4px 5px -2px #b45f0040,0 3px 0 light-dark(#d9962f,#2a1a08),0 7px 10px -6px var(--drop);border-color:transparent}
+.lvl.hard .lvl-num{border:0;background:radial-gradient(circle at 36% 26%,light-dark(#fff0da,#5d3a20),light-dark(#ffcf98,#46290f) 62%)}
+.lvl.current .lvl-num,.lvl.hard.current .lvl-num{background:radial-gradient(circle at 36% 26%,#ffe594,#fbb43a 58%,#f09d20);box-shadow:var(--toy-honey)}
+.lvl.locked .lvl-num,.lvl.hard.locked .lvl-num{background:light-dark(#e9dac6,#170f1c);border:0;box-shadow:var(--sunk)}
+/* dots on the journey card and the Tour */
+.jr-dots::before,.jr-dots::after{height:8px;margin-top:-4px}
+.jr-dots::before{background:var(--groove);box-shadow:var(--sunk)}
+.jr-dots::after{background:linear-gradient(#ffd468,#f2a024)}
+.jd{border-color:transparent;background:radial-gradient(circle at 36% 26%,light-dark(#fff,#4c3d57),light-dark(#f1e3d1,#362a3f) 65%);box-shadow:inset 0 -2px 2px var(--lo),0 2px 0 var(--lip)}
+.jd.hard{border-color:light-dark(#e39a4b,#a8662a)}
+.jd.done{border-color:transparent;background:radial-gradient(circle at 36% 26%,#ffe08a,#fbb43a 60%);box-shadow:inset 0 -2px 2px #b45f0044,0 2px 0 var(--honey-lip)}
+.jd.cur{border-color:#fbb43a;background:var(--panel);box-shadow:0 2px 0 var(--honey-lip),0 5px 8px -4px var(--drop)}
+/* game: HUD, goals, boosters */
+.hud-stat,.goal{border-color:transparent;border-radius:16px;background:var(--face);box-shadow:var(--toy-s)}
+.goal{padding-bottom:12px}
+.goal.done{background:linear-gradient(light-dark(#f0fdf7,#23473a),light-dark(#d5f5e6,#1a3229));box-shadow:inset 0 2px 1px var(--hi),0 3px 0 light-dark(#7fcfae,#0c1f17),0 7px 10px -6px var(--drop)}
+.goal-check{background:radial-gradient(circle at 36% 26%,#8bf5cd,#1fc98e 60%);box-shadow:inset 0 -2px 2px #0003,0 2px 0 #0f8a5f}
+.booster{border-color:transparent;border-radius:18px;background:var(--face);box-shadow:var(--toy);font-weight:800}
+.booster:active:not(:disabled){transform:translateY(3px);box-shadow:var(--toy-down)}
+.booster:disabled{box-shadow:var(--toy-down)}
+.booster.active{background:var(--honey);box-shadow:var(--toy-honey-down)}
+.dots i{background:radial-gradient(circle at 36% 28%,#ffe08a,#fbb43a 60%,#e8931b);box-shadow:inset 0 -2px 2px #b45f0055,0 1px 0 #a8630f}
+.dots i.used{background:var(--groove);box-shadow:var(--sunk)}
+.dots i.extra:not(.used){background:radial-gradient(circle at 36% 28%,#8bf5cd,#1fc98e 60%)}
+.hint{border-radius:20px;border-color:#fbb43a;background:var(--face);box-shadow:inset 0 2px 1px var(--hi),0 4px 0 var(--honey-lip),0 14px 22px -10px #0009}
+.hint-x{border-radius:14px;background:var(--honey);box-shadow:inset 0 2px 1px #fff4cfcc,0 3px 0 var(--honey-lip)}
+.cm-say{border-color:transparent;border-radius:18px;box-shadow:var(--toy-s)}
+/* pick one: hoods, outfits, album */
+.hood-card,.al-card{border-color:transparent;border-radius:22px;background:var(--face);box-shadow:var(--toy)}
+.hood-card:active:not(.locked),.al-card:active:not(.unknown){transform:translateY(3px);box-shadow:var(--toy-down)}
+.hood-card.sel,.al-card.sel{border-color:#f7ab30;background:linear-gradient(light-dark(#fff3d6,#5b421c),light-dark(#ffe2a8,#46310f));box-shadow:inset 0 2px 1px var(--hi),0 4px 0 var(--honey-lip),0 11px 16px -8px var(--drop)}
+.hood-card.locked,.al-card.unknown{border:0;background:light-dark(#efe1cf,#1d1424);box-shadow:var(--sunk)}
+/* smaller parts that lie on a card */
+.proj-card,.m8-road button,.g8-payb,.rw-tile,.bd-bar .bd-opt,.gift-btn{border-color:transparent;border-radius:18px;background:var(--face);box-shadow:var(--toy-s)}
+.proj-card{border-radius:22px;padding:12px}
+.proj-pic{border-radius:16px;box-shadow:inset 0 2px 5px light-dark(#3b6a8a40,#0009)}
+:is(.proj-card.ready,.m8-road button[aria-pressed=true],.g8-payb[aria-pressed=true],.bd-bar .bd-opt[aria-pressed=true],.rw.is-new .rw-tile){border-color:#f7ab30;background:linear-gradient(light-dark(#fff3d6,#5b421c),light-dark(#ffe2a8,#46310f));box-shadow:inset 0 2px 1px var(--hi),0 3px 0 var(--honey-lip),0 7px 10px -6px var(--drop)}
+.rw.sel .rw-tile{box-shadow:0 0 0 3px #f7ab30,0 5px 0 var(--honey-lip)}
+.rw-tile{height:64px}.rw-tile:active{transform:translateY(2px)}
+.bd-bar{border-color:transparent;border-radius:22px;padding:7px 8px 9px 14px;background:var(--face);box-shadow:var(--toy)}
+.newest-list>li,.nf-btn,.built-list li,.tj-stops li,.rg-dot,.r-medals,.wr-next,.cb-item,.story-item,.town-news,.tj-reg,.bday-set{border-radius:16px}
+.nf-btn,.wr-next,.cb-item,.story-item,.r-medals,.bday-set,.tj-reg:not(.cur),.intro-details{border-color:transparent;background:light-dark(#f6e9d8,#1f1626);box-shadow:var(--sunk)}
+.cb-item.new{border-color:#f7ab30}
+.r-medals.has-new{background:var(--acc-soft);box-shadow:inset 0 0 0 2px #f7ab30}
+.tj-reg.cur{background:var(--face);box-shadow:0 3px 0 color-mix(in srgb,var(--rg) 65%,#000),0 8px 12px -7px var(--drop)}
+.tj-pin{background:radial-gradient(circle at 34% 26%,color-mix(in srgb,var(--rg) 55%,#fff),var(--rg) 60%);color:#1c1226}
+.tj-stops li{background:light-dark(#f6e9d8,#1f1626);padding:7px 10px}
+.tj-stops li.cur{outline:0;background:var(--face);box-shadow:0 0 0 2.5px #f7ab30,0 5px 0 var(--honey-lip)}
+.tj-stops ol{gap:7px}
+.rg-dot{border-radius:10px;border-color:transparent;box-shadow:inset 0 -2px 2px var(--lo),0 2px 0 var(--lip)}
+.rg-dot.cur{border-color:var(--rg)}
+.rg-dot.done{color:#1c1226}
+.g8-stars li{border-radius:16px;background:light-dark(#f6e9d8,#1f1626);box-shadow:var(--sunk);padding:8px 4px}
+.g8-stars li.now{border-color:#f7ab30;background:linear-gradient(light-dark(#fff3d6,#5b421c),light-dark(#ffe2a8,#46310f));box-shadow:0 3px 0 var(--honey-lip)}
+.g8-info{border-radius:20px;border-color:#fbb43a;box-shadow:0 4px 0 var(--honey-lip),0 14px 24px -10px #000a}
+.lg-bar{height:12px;background:var(--groove);box-shadow:var(--sunk)}
+.fig-say{border-radius:20px}
+.story-line>span{border-color:transparent;border-radius:6px 18px 18px 18px;background:var(--panel);box-shadow:0 2px 0 var(--lip),0 5px 8px -5px var(--drop);padding:6px 13px 8px}
+.town-tally{border-radius:20px;border-color:transparent;background:var(--face);box-shadow:var(--toy-s)}
+.town-wrap{border-radius:26px}
+.town-tip{border-radius:14px;padding:4px 12px;box-shadow:0 2px 0 var(--lip),0 6px 10px -6px #0008}
+.pan-btn{background:var(--face);color:var(--ink);box-shadow:var(--toy-s)}
+.folk-card{border-radius:24px;border-color:transparent;background:var(--face);box-shadow:var(--toy)}
+.hard-note{border-radius:18px;border-color:transparent;background:linear-gradient(light-dark(#fff0da,#54341d),light-dark(#ffd9ad,#3b2414));box-shadow:inset 0 2px 1px var(--hi),0 3px 0 light-dark(#dc9a57,#1d1108);padding:9px 14px}
+.new-thing{border-radius:18px}
+.demo{border-radius:20px;box-shadow:0 0 0 4px var(--frame),0 7px 0 light-dark(#2e1c35,#1a0f20),inset 0 6px 14px #0008}
+.demo,.intro-card .demo{margin-block:4px 9px}
+.gz-sheet .sheet-card.gz{border-radius:18px 18px 0 0}.gz-fig{border-radius:14px}
+@media (min-width:640px){.gz-sheet .sheet-card.gz{border-radius:18px}}
+.m8-theme{border:0!important;border-radius:20px!important;background:var(--face)!important;box-shadow:var(--toy)!important}
+.score-stamp{border-radius:14px;background:linear-gradient(#e23c66,#c2244b);box-shadow:inset 0 2px 1px #ffffff55,0 3px 0 #8d1636,0 8px 14px -6px #0008}
+.booster .b-n{right:-3px}
+.rw-go{min-height:44px}.pan-btn{width:44px;height:44px}
+.al-card.sel .al-n{color:light-dark(#7c4600,#ffd48a)}.tj-out{opacity:1!important}.tj-out small{color:var(--mut)}
+/* toast: the same slab, in plum */
+.toast{border-radius:20px;background:linear-gradient(light-dark(#5a3c64,#fff6e8),light-dark(#3a2542,#f0dfca));color:light-dark(#fff,#2a1d2e);box-shadow:inset 0 2px 1px light-dark(#ffffff40,#fff),0 4px 0 light-dark(#22122a,#b39b80),0 16px 24px -10px #000a;padding:12px 18px}
+
+/* sprites instead of drawings: the object carries the colour, so the coloured tiles behind it step aside */
+.ic3 .star.tiny{width:16px;height:16px}
+.ic3 .tile-ico{width:60px;height:56px;background:none;box-shadow:none;border-radius:0;overflow:visible;margin-bottom:0;position:relative}
+.ic3 .tile-ico::before,.ic3 .row-ico::before{content:"";position:absolute;left:14%;right:10%;bottom:-2px;height:9px;border-radius:50%;background:radial-gradient(closest-side,light-dark(#5b3a2a55,#000000a0),#0000)}
+.ic3 .tile-ico svg{position:relative;width:56px;height:56px;margin:0;filter:none}
+.ic3 .row-ico{position:relative;width:46px;height:46px;background:none;box-shadow:none}
+.ic3 .row-ico svg{position:relative;width:44px;height:44px}
+.ic3 .jr-badge.jr-tour{background:none;box-shadow:none}
+.ic3 .jr-badge.jr-tour svg{width:42px;height:42px}
+.ic3 .booster svg{width:30px;height:30px}
+.ic3 .hint-btn svg{width:32px;height:32px}
+.ic3 .goal .gi:not(.gi-fig),.ic3 .goal-list .gi:not(.gi-fig){width:32px;height:32px;margin-block:-2px}
+.ic3 .pill svg:not(.helper-ico){width:24px;height:24px}
+.ic3 .chip-boost svg{width:22px;height:22px}
+.ic3 .chip :is(.chip-ico.star,.chip-streak svg),.ic3 .chip-boost-sum svg{width:27px;height:27px}
+.ic3 .map-legend svg{width:24px;height:24px}
+.ic3 .hard-note svg{width:34px;height:34px}
+.ic3 .lvl-crown{width:30px;height:30px;top:-14px;filter:none}
+.ic3 .lvl-num svg[data-ic=lock]{width:26px;height:26px}
+.ic3 .hood-state :is(svg[data-ic=lock],.medal,.star){width:17px;height:17px}
+.ic3 .rw-ico>svg:not(.rw-fig){width:38px;height:38px}
+.ic3 .tc-it svg{width:34px;height:34px}
+.ic3 .bs-t .party-ico{width:36px;height:36px}
+.ic3 .g8-things li>.gi{width:40px;height:40px}
+.ic3 .result-stars{gap:2px}
+.ic3 .result-stars .star{width:80px;height:80px}
+.ic3 .result-stars .star:nth-child(2){width:100px;height:100px}
+.ic3 .result-stars .star.pop{animation:toypop .62s var(--spring) both}
+@keyframes toypop{0%{transform:scale(.55) rotate(-30deg)}55%{transform:scale(1.25) rotate(6deg)}100%{transform:none}}
+@media (max-height:680px){.ic3 .result-stars .star{width:64px;height:64px}.ic3 .result-stars .star:nth-child(2){width:80px;height:80px}}
+@media (orientation:landscape) and (max-height:600px){.ic3 .result-stars .star{width:58px;height:58px}.ic3 .result-stars .star:nth-child(2){width:72px;height:72px}.ic3 .tile-ico{width:48px;height:44px}.ic3 .tile-ico svg{width:44px;height:44px}}
+.ic3 .result-card.lost .result-stars .star{width:50px;height:50px}.ic3 .result-card.lost .result-stars .star:nth-child(2){width:62px;height:62px}
+@media (prefers-reduced-motion:reduce){.ic3 .result-stars .star.pop{animation:none}}
+.ic3b .rg-dot .souv-ico{width:24px;height:24px}
+.ic3b .tj-souv .souv-ico{width:30px;height:30px}
+.ic3b .tj-souv span{width:36px;height:36px;background:none}
+.ic3b :is(.tj-souv,.souv) .miss .souv-ico,.ic3b .souv.miss .souv-ico{filter:grayscale(1);opacity:.4}
+@media (max-width:380px){.ic3 .goal .gi:not(.gi-fig){width:27px;height:27px}.screen-game .hud-title b{font-size:15px;overflow-wrap:break-word}.screen-game .hud{gap:5px}.screen-game .hud .g8-round{padding-inline:8px}}
+.ic3 .g8-tgt .star{width:15px;height:15px}
+.row-txt small{white-space:normal;line-height:1.18}.row-btn{padding-block:8px 10px}
+:root[data-theme=dark].ic3b :is(.tj-souv,.souv) .miss .souv-ico,:root[data-theme=dark].ic3b .souv.miss .souv-ico{filter:grayscale(1) brightness(1.7);opacity:.45}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]).ic3b :is(.tj-souv,.souv) .miss .souv-ico,:root:not([data-theme=light]).ic3b .souv.miss .souv-ico{filter:grayscale(1) brightness(1.7);opacity:.45}}
+@media (orientation:landscape) and (max-height:600px) and (max-width:900px){.screen-home .chips{gap:5px}.screen-home .chip{height:34px;font-size:15px;gap:2px;padding:0 9px 0 4px;flex:none}.ic3 .screen-home .chip :is(.chip-ico,svg){width:22px;height:22px}}
+.app.kbd-nav :is(button,a,summary,select,[tabindex],.lvl-num):is(:focus-visible,.lvl:focus-visible *){outline-color:light-dark(#7a3f9e,#ffc43d)}
+.app.kbd-nav .lvl:focus-visible .lvl-num{border-radius:50%!important}
+/* Journey button must not widen the flag column of the Tour card */
+.tour-entry .te-journey{grid-column:1/-1}
+/* landscape: the continue sheet is centred over the goals, so the goals are not lifted above it there */
+@media (orientation:landscape) and (max-height:600px){.screen-game.cont-open>.goalbar{z-index:auto}}
+@media (orientation:landscape) and (max-height:600px) and (max-width:900px){.screen-home .row-btn{gap:6px;padding-inline:8px}.screen-home .row-btn>svg:last-child,.screen-home .row-btn .chev{display:none}.screen-home .row-txt b{white-space:nowrap;font-size:16px}}
+/* === end pass9 ICONS === */

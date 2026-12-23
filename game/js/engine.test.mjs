@@ -2652,6 +2652,47 @@ test('tekster: ingen «color» eller indrevits, første person i byen, avisa sie
   for (const k of [1, 4, 8, 'tour-10']) for (const h of S.gazette(d, k).headlines) assert.ok(!/Level \d|stop \d/i.test(h.head + h.sub + h.quote.text), h.sub);
   for (const f of S.recordRoster(d, { levelId: 12, byColor: [5, 5], rares: ['gus'] })) assert.ok(/\bI\b|\bme\b|It’s not a hood/.test(f.line), f.line);
 });
+test('pass 9: et mål blir aldri umulig fordi en brikke går ut en dør', () => {
+  const F = { wake: 'sleep', crate: 'crate', guard: 'guard', snowman: 'snowman', pip: 'pip', umbrella: 'umbrella' };
+  const count = (s, f) => s.grid.flat().filter(t => t?.[f]).length; let returned = 0, left = 0;
+  for (const id of [24, 25, 26, 28, 30, 't112']) {
+    const l = typeof id === 'number' ? lv(id) : L.tourLevel(112);
+    for (let a = 0; a < 6; a++) {
+      const s = E.newGame(l, { attempt: a }), rng = E.createRng(a * 97 + 1), rnd = () => rng.int(1000) / 1000;
+      const start = Object.values(F).map(f => count(s, f));
+      for (let k = 0; k < 60; k++) {
+        s.movesLeft = 3; const axis = (rnd() < .5) ? 'row' : 'col', idx = Math.floor(rnd() * s.N), steps = [-2, -1, 1, 2][Math.floor(rnd() * 4)];
+        if (!E.canShift(s, axis, idx)) continue;
+        const pv = E.shiftPreview(s, axis, idx, steps), ids = g => g.flat().map(t => t && t.id).join(), before = ids(s.grid);
+        if (!E.applyShift(s, axis, idx, steps)) continue;
+        assert.equal(ids(pv.grid), ids(s.grid));
+        const all = s.grid.flat().filter(Boolean).map(t => t.id); assert.equal(new Set(all).size, all.length);
+        returned += pv.returned.length;
+        for (const g of E.goalProgress(s)) if (F[g.type] && !g.done) assert.ok(count(s, F[g.type]) >= g.n - g.have, `${id} ${g.type}`);
+        if (k % 7 === 0) { const after = ids(s.grid); assert.ok(l.noUndo || E.undo(s, { count: false })); if (!l.noUndo) { assert.equal(ids(s.grid), before); s.movesLeft = 3; E.applyShift(s, axis, idx, steps); assert.equal(ids(s.grid), after); } }
+      }
+      if (Object.values(F).some((f, i) => count(s, f) < start[i])) left++;
+    }
+  }
+  assert.ok(returned > 0); assert.ok(left > 0);      // overflødige går fortsatt ut
+});
+test('pass 9: lagringer som ikke er objekter, og verdier uten tekstform, stopper ikke spillet', () => {
+  for (const t of ['[]', '"hei"', '5']) { const m = fakeLS({ [S.KEY]: t }); assert.equal(S.starsTotal(S.load()), 0); assert.equal(m.get(S.CORRUPT_KEY), t); }
+  fakeLS({ [S.KEY]: JSON.stringify({ totalRescued: { toString: 1 }, hood: { toString: 1 }, levels: { 1: { stars: { valueOf: 1 }, best: 5 }, 2: { stars: 2, best: 9 } } }) });
+  const d = S.load(); assert.equal(d.hood, 'bear'); assert.equal(d.levels[2].stars, 2); S.townState(d); delete globalThis.localStorage;
+});
+test('pass 9: spill som ble forlatt før en bane ble justert, kan fortsatt spilles ferdig', () => {
+  for (const [id, gi, n] of [[13, 1, 33], [25, 0, 16]]) {
+    const now = lv(id), old = { ...now, goals: now.goals.map((g, i) => (i === gi ? { ...g, n } : { ...g })) }; assert.ok(now.goals[gi].n < n);
+    const s = E.newGame(old); E.resolveRound(s); const snap = JSON.parse(JSON.stringify(E.snapshotGame(s)));
+    assert.equal(E.restoreGame(now, snap), null);
+    const [ed] = L.olderEditions(now), r = E.restoreGame(ed, snap); assert.ok(r); assert.equal(r.goals[gi].n, n); assert.equal(r.round, 2);
+  }
+  assert.deepEqual(L.olderEditions(lv(12)), []); assert.deepEqual(L.olderEditions(L.tourLevel(12)), []); assert.deepEqual(L.olderEditions(null), []);
+  for (const n of Object.keys(L.TOUR_TUNE).map(Number)) { const x = L.tourLevel(n), [r2, r3] = x.starRounds; assert.ok(r3 >= 1 && r3 < r2 && r2 < x.rounds, `stopp ${n}`); assert.ok(E.newGame(x)); }
+  assert.notEqual(E.levelSig(L.tourLevel(79)), E.levelSig(L.tourLevel(79, { untuned: true })));
+  for (const n of [61, 77, 100]) for (const t of L.tourTwistOptions(n)) { const x = L.tourLevel(n, { twist: t }); assert.equal(E.levelSig(L.olderEditions(x)[0]), E.levelSig(L.tourLevel(n, { twist: t, untuned: true }))); }
+});
 }
 console.log(`\n${passed} ok, ${failed} feil`);
 process.exit(failed ? 1 : 0);

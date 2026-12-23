@@ -13,6 +13,7 @@ import { createFx } from './fx.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import * as lines from './gags.js';
+import { loadLogo } from './scenes.js';
 
 const vibrate = p => { try { navigator.vibrate?.(p); } catch (e) {} };
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -224,6 +225,7 @@ function levelsForRun(run, given) {
   if (given) add(() => given);
   if (m) { if (x.twist) add(() => levels.tourLevel(+m[1], { twist: x.twist })); add(() => levels.tourLevel(+m[1])); }
   else { add(() => levels.LEVELS.find(l => String(l.id) === String(run.levelId))); }
+  for (const l of out.slice()) add(() => levels.olderEditions?.(l)[0]);            // pass 9: spill som ble forlatt før banen ble justert
   if (x.encore && typeof engine.encoreLevel === 'function') return out.map(l => (l.encore ? l : engine.encoreLevel(l)));
   return out;
 }
@@ -320,7 +322,8 @@ const SEEN_KEY = 'skyv-v2-seen';
 let seenMem = null;
 function seen() {
   if (seenMem) return seenMem;
-  try { seenMem = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}') || {}; } catch (e) { seenMem = {}; }
+  try { seenMem = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); } catch (e) { seenMem = null; }
+  if (!seenMem || typeof seenMem !== 'object' || Array.isArray(seenMem)) seenMem = {};       // ødelagt nøkkel: en tekst eller et tall ga feil i hver runde
   return seenMem;
 }
 function markSeen(k, v = true) { const d = seen(); d[k] = v; try { localStorage.setItem(SEEN_KEY, JSON.stringify(d)); } catch (e) {} }
@@ -522,6 +525,14 @@ function shiftQuip(s, sh) {
   q.n++;
   quipAt(s, kind, r, c, t.id, 260);
 }
+// pass 9: en brikke målet trenger, gikk ut en dør og kom inn igjen (engine.doorReturns): si hvorfor, én gang per forsøk
+const BACK_NAME = [['sleep', 'sleeper'], ['crate', 'crate'], ['guard', 'guard'], ['snowman', 'snowman'], ['pip', 'Pip'], ['umbrella', 'umbrella']];
+function doorBack(s) {
+  const u = s.state.undoStack[s.state.undoStack.length - 1], ids = u?.returned; if (!ids?.length || s.doorBackSaid) return;
+  const t = s.state.grid.flat().find(x => x && ids.includes(x.id)), nm = t && BACK_NAME.find(([k]) => t[k])?.[1]; if (!nm) return;
+  s.doorBackSaid = true;
+  infoHint(s, nm === 'Pip' ? 'You still need Pip, so he came back in the other side.' : `You still need that ${nm}, so it came back in the other side.`, 3800);
+}
 function dizzyTalk(s, info) {
   if (s.level.tutorial || reducedMo()) return;
   const now = performance.now();
@@ -634,7 +645,8 @@ function birthdayDone(level, b) {
 // etter ui.birthday: sørg for at nøkkelen er lagret (store.recordBirthday med key) – også om ui ikke sendte den videre
 function markBirthday(level, b) {
   const key = bdayKey(level, b);
-  const m = { ...(seen().bdays || {}) }; m[key] = 1;
+  const old = seen().bdays, m = old && typeof old === 'object' ? { ...old } : {}; m[key] = 1;
+  const ks = Object.keys(m); for (const k of ks.slice(0, Math.max(0, ks.length - 600))) delete m[k];       // som store.bdayKeys: vokser ikke for alltid
   markSeen('bdays', m);
   try {
     const d = ui.data;
@@ -849,7 +861,7 @@ function startLevel(level, opts = {}) {
     onInspect(tile, r, c, pos) { if (session === s && !s.running) { try { ui.inspect?.(tile, r, c, pos); } catch (e) { console.warn(e); } } },
     onShift(sh) { if (session === s) {
       if (s.mayorCut) { if (performance.now() - s.mayorCut < 6000) { s.talkUntil = 0; mayTalk(s, 'comment', 2600); say(s, lines.extraLine('mayorCutAfter', s.level.id | 0), 'info', 'Mayor Puff'); } s.mayorCut = 0; }
-      ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); try { shiftQuip(s, sh); } catch (e) { console.warn(e); } } },
+      ui.updateHud(s.state); ui.roundSummary?.(null); hintFollow(s, sh); try { doorBack(s); } catch (e) { console.warn(e); } try { shiftQuip(s, sh); } catch (e) { console.warn(e); } } },
     onChange() { if (session === s) { ui.updateHud(s.state); updateCoach(s); armAutoHint(s); } },
     // låst linje: første gang per bane forklares kassene / vaktene; tom for skyv: si hva man gjør nå
     onRefuse(r) {
@@ -1839,6 +1851,9 @@ const ui = createUI(root, {
   onMute(m) { audio.setMuted?.(m); },
 });
 
+// pass 9: figurpakkene (rendrede deler) for hetta som er på – vent litt på dem, men aldri lenge: mangler de, vises de
+// tegnede figurene og byttes ut når pakkene er lastet (figures.js: data-f3; brettet: onPacks)
+try { await Promise.race([Promise.all([figures.loadFig?.(lookNow().hood), loadLogo()]), new Promise(r => setTimeout(r, 1200))]); } catch (e) { console.warn(e); }
 ui.home();
 musicSettings();
 try { if (!audio.music?.mood?.()) audio.music?.set?.('home'); } catch (e) {}

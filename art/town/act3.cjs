@@ -1,0 +1,9 @@
+const L=require('./lib.cjs');(async()=>{
+for(const old of[true,false]){const t=await L.open({save:'raw',old,settle:4000}),p=t.p;if(!old)await p.waitForFunction(()=>document.querySelector('.town.t3'),null,{timeout:30000});
+const q=()=>p.evaluate(()=>{const b=document.querySelector('.town .tsign-n').getBoundingClientRect();return[b.left+b.width/2,b.top+b.height/2]});let b=await q();await p.evaluate(d=>{document.querySelector('.town-pan').scrollLeft+=d},b[0]-195);await p.waitForTimeout(600);
+for(const dy of[0,70]){b=await q();await p.mouse.click(b[0],b[1]+dy);await p.waitForTimeout(300);const s=[];for(let i=0;i<4;i++){s.push(await p.evaluate(()=>[document.querySelectorAll('.town .sel').length,document.querySelectorAll('.town-card .sel,.town-card [aria-pressed=true],.town-card .on').length,scrollY,document.querySelector('.folk-card').hidden]));await p.waitForTimeout(400)}console.log(old?'old':'new',dy,JSON.stringify(s))}
+await t.b.close()}
+// build + upgrade + decor
+const s=L.saves.mid();s.totalRescued=20000;const t=await L.open({save:s,settle:3000}),p=t.p;await p.waitForFunction(()=>document.querySelector('.town.t3'),null,{timeout:30000});
+for(let i=0;i<4;i++){const l=await p.evaluate(i=>{const b=[...document.querySelectorAll('.town-card button:not([disabled])')].filter(b=>/\d/.test(b.textContent));const e=b[[0,1,b.length-1,b.length-2][i]];if(!e)return null;const n=e.closest('li,article,.tp,div')?.textContent.replace(/\s+/g,' ').slice(0,70);e.click();return n},i);await p.waitForTimeout(700);await p.screenshot({path:`shots/b-${i}.png`});await p.waitForTimeout(3500);console.log('buy',l,await p.evaluate(()=>{const s=JSON.parse(localStorage['skyv-v2']).town;return[s.built.length,JSON.stringify(s.upgrades),(s.decor||[]).length,s.spent]}))}
+await p.evaluate(()=>scrollTo(0,0));await p.waitForTimeout(500);await p.screenshot({path:'shots/b-end.png'});console.log(t.errs);await t.b.close()})()

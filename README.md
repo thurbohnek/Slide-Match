@@ -18,4 +18,5 @@ Then open http://localhost:8000. Progress is saved in the browser.
 
 ## Layout
 - `game/` the whole game (plain ES modules). `game/SPEC.md` describes the rules and the modules (partly in Norwegian).
-- `main` is the published version.
+- `art/` the Blender sources and scripts for the 3D graphics (see `art/CONTRACT.md`).
+- `main` is the published version, `3d-upgrade` is work in progress.

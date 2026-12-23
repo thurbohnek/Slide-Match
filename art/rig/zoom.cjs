@@ -1,0 +1,4 @@
+const { chromium } = require('playwright');
+(async()=>{const [,,out,hood='bear',n='4']=process.argv;const b=await chromium.launch();const p=await b.newPage({viewport:{width:1500,height:900}});p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto('http://localhost:8796/css/font.css');await p.setContent('<body style="margin:0;background:#f3ebe2"></body>');
+await p.evaluate(async([hood,n])=>{const F=await import('http://localhost:8796/js/figures.js');await F.loadFig(hood);const lk={hood};document.body.innerHTML=[F.fig(0,{face:'smile'},0,lk),F.fig(4,{LH:[3,52],RH:[80,30],face:'happy'},3,lk),F.figTurn(3,{},2,lk,45),F.figSide(1,{sw:.8},1,lk),F.fig(2,{LH:[61,57],RH:[39,59]},4,lk),F.figTurn(5,{},1,lk,180)].map(s=>`<svg width="490" height="440" viewBox="-5 -10 110 110">${s}</svg>`).join('')},[hood,n]);await p.waitForTimeout(500);await p.screenshot({path:out});await b.close()})()

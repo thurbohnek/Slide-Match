@@ -1,0 +1,6 @@
+const L=require('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/lib.cjs'),fs=require('fs');const ls=JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-all48.json','utf8'));
+(async()=>{const o=await L.open({ls,settle:2500});const p=o.p;const fps=()=>p.evaluate(()=>new Promise(r=>{let n=0,t=performance.now();const f=()=>{n++;performance.now()-t<2000?requestAnimationFrame(f):r(n/2)};f()}));console.log('home fps',await fps());
+const t=await p.evaluate(()=>{const a=performance.now();__skyv.ui.map();document.body.offsetHeight;return performance.now()-a});console.log('map ms',t|0);await p.waitForTimeout(800);console.log('map fps',await fps(),await p.evaluate(()=>document.querySelectorAll('.screen-map *').length));
+for(const id of [6,28,43]){await p.evaluate(async i=>{const l=await import('/js/levels.js');__skyv.ui.intro(l.LEVELS.find(x=>x.id===i))},id);await p.waitForTimeout(1600);await p.screenshot({path:'s/i'+id+'.png'})}
+await p.evaluate(async()=>{const l=await import('/js/levels.js');__skyv.ui.result({level:l.LEVELS[43],won:true,score:4200,stars:3,round:2})});await p.waitForTimeout(3500);await p.screenshot({path:'s/iw.png'});
+console.log(o.errs,o.ext);await o.b.close()})()

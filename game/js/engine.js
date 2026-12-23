@@ -694,24 +694,43 @@ export function peekIncoming(state, axis, idx, steps) {
   return out;
 }
 
+// Pass 9: et mål skal aldri kunne bli umulig fordi en brikke det trenger, skyves ut en dør («Wake 4» med fire sovende
+// igjen, og én går ut). Slike brikker kommer inn igjen gjennom døra i den andre enden, i stedet for den nye figuren der.
+// Har brettet flere enn målet trenger, går de overflødige ut som før. RNG og id-er brukes nøyaktig som før.
+// exits = brikkene i rekkefølgen de går ut. -> [bool] (true = kommer tilbake)
+const DOOR_FLAG = { wake: 'sleep', crate: 'crate', guard: 'guard', snowman: 'snowman', pip: 'pip', umbrella: 'umbrella' };
+function doorReturns(state, exits) {
+  const out = exits.map(() => false);
+  if (!exits.some(t => t && (unmatchable(t) || t.umbrella))) return out;
+  for (const gl of goalProgress(state)) {
+    const f = DOOR_FLAG[gl.type]; if (!f || gl.done) continue;
+    let spare = -(gl.n - gl.have);
+    for (const row of state.grid) for (const t of row) if (t?.[f]) spare++;
+    exits.forEach((t, k) => { if (t?.[f]) { if (spare > 0) spare--; else out[k] = true; } });
+  }
+  return out;
+}
+
 // Linjen er cellene som ikke er void, i rekkefølge (en ring uten dører); brikker hopper over void-celler.
 function computeShift(state, axis, idx, steps, incoming) {
   const g = state.grid.map(row => row.slice());
   const cells = hasVoid(state) ? lineCellsLive(state, axis, idx) : lineCells(state.N, axis, idx);
   const N = cells.length, line = cells.map(([r, c]) => state.grid[r][c]);
-  const res = { grid: g, incoming: [], outgoing: [], incomingTo: [], outgoingFrom: [] };
+  const res = { grid: g, incoming: [], outgoing: [], incomingTo: [], outgoingFrom: [], returned: [] };
   if (!isDoorLine(state, axis, idx)) {
     for (let i = 0; i < N; i++) { const j = (((i + steps) % N) + N) % N; const [r, c] = cells[j]; g[r][c] = line[i]; }
     return res;
   }
   const s = Math.max(-N, Math.min(N, steps)), n = Math.abs(s), next = Array(N).fill(null);
+  const back = doorReturns(state, Array.from({ length: n }, (_, k) => line[s > 0 ? N - 1 - k : k]));
   for (let i = 0; i < N; i++) {
     const j = i + s;
-    if (j < 0 || j >= N) { res.outgoing.push(line[i]); res.outgoingFrom.push(cells[i]); }
+    if (j < 0 || j >= N) { if (!back[s > 0 ? N - 1 - i : i]) { res.outgoing.push(line[i]); res.outgoingFrom.push(cells[i]); } }
     else next[j] = line[i];
   }
   for (let k = 0; k < n; k++) {
     const pos = s > 0 ? n - 1 - k : N - n + k;      // første inn havner lengst inne
+    if (back[k]) { next[pos] = line[s > 0 ? N - 1 - k : k]; res.returned.push(next[pos]); continue; }
     next[pos] = incoming[k];
     res.incoming.push(incoming[k]); res.incomingTo.push(cells[pos]);
   }
@@ -737,6 +756,7 @@ export function applyShift(state, axis, idx, steps) {
   const res = computeShift(state, axis, idx, steps, incoming);
   state.grid = res.grid;
   state.movesLeft--;
+  if (res.returned.length) state.undoStack[state.undoStack.length - 1].returned = res.returned.map(t => t.id);
   // mestring (pass 5): figurer ut gjennom dørene, og hvilke akser spilleren skyver
   st.doorOut = (st.doorOut | 0) + res.outgoing.filter(Boolean).length;
   st.axes = { ...(st.axes ?? {}), [axis]: ((st.axes ?? {})[axis] | 0) + 1 };

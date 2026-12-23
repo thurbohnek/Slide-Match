@@ -1,0 +1,5 @@
+const L=require('./lib.cjs'),fs=require('fs');const ls=JSON.parse(fs.readFileSync('/tmp/claude-0/s/784372650524/scratchpad/improve8/E/save-all48.json'));
+const T=[[3,1,2],[3,2,2],[3,3,2,'circus'],[3,4,2],[1,1,0,'bearer'],[5,5,1,'acrobat'],[2,5,3,'conductor'],[1,3,4,'postman']];
+(async()=>{for(const v of ['old','new'])for(const at of (process.argv[2]||"600,1500").split(",").map(Number)){const t=await L.open({url:v==='old'?L.OLD:L.NEW,ls,w:390,h:740});await L.start(t.p,9);await t.p.waitForTimeout(2000);await L.setup(t.p,{tiles:T});await L.round(t.p);await t.p.waitForTimeout(at);await t.p.evaluate(()=>__skyv.session.board.skip());await L.fin(t.p);
+const q=()=>t.p.evaluate(()=>{const e=[...__skyv.session.board.el.querySelectorAll('.sb-sp,.sb-tile,[data-id]')];const m={};e.forEach(x=>{const k=x.className.baseVal??x.className;m[k]=(m[k]||0)+1});return e.length+' '+JSON.stringify(m).slice(0,300)});
+await t.p.waitForTimeout(300);const a=await q();await t.p.waitForTimeout(3000);console.log(v,at,a,'| later',await q());if(v==='new')await t.p.screenshot({path:__dirname+'/s/skip-'+at+'.png'});await t.b.close()}})()

@@ -588,6 +588,20 @@ export function createAudio(opts = {}) {
     }
   }
 
+  // chime(step): treffet «lyser opp» – 3–5 myke klokketoner opp en pentaton skala i tonearten, ett trinn høyere per kaskade.
+  // Svak med vilje (ligger under stemmene): toppen i miksen skal ikke bli høyere enn før (målt, se art/fx/peaks.cjs)
+  function chime(step = 1, n = 4) {
+    const t = begin('chime', 1, 0.12); if (t < 0) return;
+    const P = [0, 2, 4, 7, 9], s0 = Math.max(0, Math.min(7, (step | 0) - 1)), K = keyNear(76), m = Math.max(3, Math.min(5, n | 0));
+    const out = gainNode(step > 1 ? 0.022 : 0.04); out.connect(nodes.bus);
+    for (let i = 0; i < m; i++) {
+      const d = s0 + i, tt = t + i * 0.035, f = mf(K + P[d % 5] + 12 * Math.floor(d / 5));
+      for (const [r, a, dec] of [[1, 1, 0.34], [2.76, 0.16, 0.12]]) {
+        const o = osc('sine', f * r, tt, tt + dec + 0.05), g = gainNode(0); env(g.gain, tt, a * (i === m - 1 ? 1 : 0.65), 0.004, dec); o.connect(g); g.connect(out);
+      }
+    }
+  }
+
   // pop: liten boble-plopp
   function pop() {
     const t = begin('pop', 3, 0.04); if (t < 0) return;
@@ -1579,7 +1593,7 @@ export function createAudio(opts = {}) {
   }
 
   const api = {
-    unlock, hei, babble, hum, yawn, needle, clasp, snap, whoosh, cheer, star, friend, pop, stomp, door, thud, ui, win, lose, setMuted,
+    unlock, hei, babble, hum, yawn, needle, clasp, snap, whoosh, cheer, star, friend, chime, pop, stomp, door, thud, ui, win, lose, setMuted,
     charge, boom, hammer, chest, parade, pause, umbrella, whistle, chalk, home, bank, snow, snowman, birthday, music, goalDone,
     // pass 7: stemmen til en figur (samme figur = samme stemme overalt) og tonearten som spiller nå (0 = C … 11 = B)
     voiceOf(who) { try { const v = voiceOf(who && typeof who === 'object' ? who : null); return { type: v.type, f0: v.f0 }; } catch (e) { return null; } },
@@ -1592,7 +1606,7 @@ export function createAudio(opts = {}) {
     set muted(b) { setMuted(b); },
   };
   // pakk alle lyder i try/catch – en lydfeil skal aldri stoppe spillet
-  for (const k of ['hei', 'babble', 'hum', 'yawn', 'needle', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank', 'snow', 'snowman', 'birthday', 'goalDone']) {
+  for (const k of ['hei', 'babble', 'hum', 'yawn', 'needle', 'clasp', 'snap', 'whoosh', 'cheer', 'star', 'friend', 'chime', 'pop', 'stomp', 'door', 'thud', 'ui', 'win', 'lose', 'charge', 'boom', 'hammer', 'chest', 'parade', 'pause', 'umbrella', 'whistle', 'chalk', 'home', 'bank', 'snow', 'snowman', 'birthday', 'goalDone']) {
     const fn = api[k];
     api[k] = (...a) => { try { fn(...a); } catch (e) { if (opts.debug) throw e; } };
   }

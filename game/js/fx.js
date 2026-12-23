@@ -1,6 +1,6 @@
 // fx.js – effekter over brettet: partikler (canvas), skjermristing, sakte film, snakkebobler, flytende tekst.
 //
-// export function createFx(boardEl) -> { confetti(x,y,colors,n), burst(x,y,color,opts?), shake(power,ms),
+// export function createFx(boardEl) -> { burst(x,y,color,opts?), stars, sparkle, puff, ring, beam, gather, fly, rise, shake(power,ms),
 //   slowmo(factor,ms), bubble(x,y,text,ms), floatText(x,y,html), title(text, sub?, ms?), flash(x,y,color,radius),
 //   timeScale(), el, clear(), destroy(), comboList(text, sub?, badge?, {quiet?, ms?}) }
 // title: stor tekst midt på brettet (navnet på en superkombo, «Festparade!»). Går i sanntid (ikke sakte film).
@@ -12,12 +12,15 @@
 // slowmo(factor, ms): myk overgang til factor, holdes i ms (sanntid), glir så tilbake til 1. slowmo(1) avslutter mykt.
 // shake bruker CSS-egenskapen `translate`, så den ikke krasjer med transform som andre setter på elementet.
 
+import { sprRaw, loadPack } from './sprites.js';
 const STYLE_ID = 'fx-style-v1';
 const CSS = `
 .fx-layer{position:absolute;inset:0;pointer-events:none;z-index:30;overflow:visible;contain:layout style}
 .fx-canvas{position:absolute;pointer-events:none;display:block}
 .fx-float{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;font-weight:800;
   font-size:clamp(17px,5.4cqw,28px);line-height:1;color:#fff;text-shadow:0 2px 0 #0009,0 0 10px #0006;will-change:transform,opacity}
+.fx-score{font-weight:900;letter-spacing:-.01em;-webkit-text-stroke:.2em color-mix(in srgb,var(--c) 45%,#23121f);paint-order:stroke fill;text-shadow:0 .1em 0 #0005}
+.fx-score small{-webkit-text-stroke:0;letter-spacing:0;font-size:max(12px,.5em)!important}
 .fx-float small{display:table;margin:.2em auto 0;font-size:.6em;color:#ffd36e;padding:.16em .55em .2em;border-radius:99px;background:#2a1d2ee6;box-shadow:0 0 0 1.5px #f4a72c99;text-shadow:none}
 .fx-bubble{position:absolute;left:0;top:0;pointer-events:none;will-change:transform,opacity}
 .fx-title{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;text-align:center;font-weight:800;
@@ -58,12 +61,16 @@ export function createFx(boardEl) {
     const st = document.createElement('style'); st.id = STYLE_ID; st.textContent = CSS; document.head.appendChild(st);
   }
   const host = boardEl;
+  loadPack('fx');                                      // partiklene (~120 kB); til de er lastet tegnes enkle former
   try { if (getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch (e) {}
 
   const layer = document.createElement('div'); layer.className = 'fx-layer';
   const canvas = document.createElement('canvas'); canvas.className = 'fx-canvas';
   layer.appendChild(canvas); host.appendChild(layer);
   const ctx = canvas.getContext('2d');
+  // uten partikler er lerretet borte: et synlig canvas koster kompositoren litt i hvert bilde, også når det er tomt
+  let shown = false; canvas.style.display = 'none';
+  const showCv = on => { if (on !== shown) { shown = on; canvas.style.display = on ? '' : 'none'; } };
 
   // ---------- størrelse ----------
   let W = 300, H = 300, dpr = 1, M = 0;               // M: margin rundt host så partikler kan fly litt utenfor
@@ -94,7 +101,6 @@ export function createFx(boardEl) {
 
   const unit = () => Math.max(120, Math.min(W, H)) / 400;   // fysikk skaleres med brettets størrelse
 
-  function part() { const p = pool.pop() || {}; parts.push(p); return p; }
   let paused = false, pausedAt = 0;
   function kick() { if (!raf && !destroyed && !paused) { last = performance.now(); raf = requestAnimationFrame(frame); } }
   // pause (menyen): partikler, tekst, risting og sakte film står stille og fortsetter derfra
@@ -106,128 +112,176 @@ export function createFx(boardEl) {
     else { const d = performance.now() - pausedAt; if (shakeP) shakeT0 += d; if (slowUntil) slowUntil += d; kick(); }
   }
 
-  // ---------- partikler ----------
-  // kind: 0 konfetti (flagrende papir), 1 prikk, 2 glimt (firetakket stjerne), 3 ring (sjokkbølge), 4 flis (tre)
-  // opts (valgfri): {angle: retning i grader (0 = opp, + = mot høyre), spread: vifte i grader, power: fartsfaktor}
-  function confetti(x, y, colors, n = 60, opts = {}) {
-    if (destroyed) return;
-    sized();
-    const u = unit(), cols = (colors && colors.length ? colors : ['#ef476f', '#ffc43d', '#1fc98e', '#48b7f8', '#9a5cf0']);
-    n = Math.round(clamp(+n || 60, 1, 260) * (reducedMotion() ? 0.35 : 1));
-    for (let i = 0; i < n; i++) {
-      const p = part();
-      const a = -Math.PI / 2 + (opts.angle || 0) * Math.PI / 180 + (Math.random() - 0.5) * (opts.spread != null ? opts.spread * Math.PI / 180 : 1.9);   // kanon oppover, vifte ±55°
-      const sp = (420 + Math.random() * 560) * u * (opts.power || 1);
-      p.kind = 0; p.x = x; p.y = y;
-      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp;
-      p.g = 980 * u; p.drag = 2.1 + Math.random() * 0.9;
-      p.w = (5 + Math.random() * 4) * Math.max(.8, u); p.h = p.w * (1.4 + Math.random() * 0.8);
-      p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * 14;
-      p.flip = Math.random() * TAU; p.vf = 7 + Math.random() * 9;
-      p.sway = (Math.random() - 0.5) * 60 * u; p.sf = 2 + Math.random() * 3; p.sp = Math.random() * TAU;
-      p.color = i % 7 === 6 ? '#fffaf3' : i % 5 === 4 ? HONEY : cols[i % cols.length];
-      p.age = -Math.random() * 0.06; p.life = 1.7 + Math.random() * 0.9;
-    }
-    kick();
+  // ---------- partikler (pass 9: Blender-tegnede figurer fra ett lite atlas, pack «fx») ----------
+  // Familier: star (3 bilder, vipper), puff (6 bilder, åpner seg og løser seg opp), ring (4, tynnes ut), twk, glow, sun, beam,
+  // ball, chip, ice, flake, note, heart, drop, pebble, parcel. TINT-familiene er hvite og farges én gang per farge i et lite
+  // lerret (multiply) som huskes – tegningen er bare drawImage. Er atlaset ikke lastet, tegnes enkle former i stedet.
+  const TINT = { star: 3, puff: 6, ring: 4, twk: 1, glow: 1, sun: 1, beam: 1, ball: 1 };
+  const PLAIN = { chip: 4, ice: 3, flake: 1, note: 2, heart: 1, drop: 1, pebble: 1, parcel: 1 };
+  const WOB = [0, 1, 0, 2];                            // stjernene vipper fra side til side (aldri på høykant: da ligner de papir)
+  const BOX = { ring: 104, puff: 40, glow: 80, sun: 160, beam: 120, parcel: 60 };     // enheten «størrelse 1» i sprite-enheter
+  const frameName = (f, i) => 'fx.' + f + (f === 'note' ? i + 1 : (TINT[f] || PLAIN[f]) > 1 ? i : '');
+  const sheets = new Map(), SHEET_MAX = 64;
+  // lyst gulv (lyst tema: krem): hvitt og blekgult forsvinner der. Lys og glimt får mettet farge, og myke ting en svak skygge.
+  let day = false;
+  const LIGHTS = { glow: 1, sun: 1, beam: 1, twk: 1, ring: 1, star: 1 }, SHADOW = { puff: 1, star: 1, twk: 1, ring: 1, ball: 1, flake: 1 };
+  function theme() {
+    let d = false;
+    try { const t = document.documentElement.dataset.theme; d = t === 'light' || (t !== 'dark' && !window.matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) {}
+    if (d !== day) { day = d; sheets.clear(); }
   }
+  const deepC = new Map();
+  function deep(c) {
+    let q = deepC.get(c); if (q) return q;
+    const n = parseInt(c.slice(1), 16), R = n >> 16 & 255, G = n >> 8 & 255, B = n & 255, m = v => clamp(Math.round(255 - (255 - v) * 1.7), 0, 255);
+    q = R > 235 && G > 200 ? '#ffab1f' : Math.min(R, G, B) > 128 ? '#' + ((1 << 24) | (m(R) << 16) | (m(G) << 8) | m(B)).toString(16).slice(1) : c;
+    deepC.set(c, q); return q;
+  }
+  function sheet(f, color) {
+    if (day && LIGHTS[f]) color = deep(color);
+    const key = f + color, had = sheets.get(key);
+    if (had) return had;
+    const n = TINT[f] || PLAIN[f], rs = [];
+    for (let i = 0; i < n; i++) { const q = sprRaw(frameName(f, i)); if (!q) return null; rs.push(q); }
+    const k = f === 'sun' ? .6 : 1;
+    let w = 0, h = 0; for (const q of rs) { w += Math.ceil(q.r[2] * k) + 8; h = Math.max(h, Math.ceil(q.r[3] * k) + 8); }
+    const mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, base = mk(), b = base.getContext('2d'), fr = [];
+    let x = 0, cv = base;
+    for (const q of rs) { const r = q.r, a = Math.ceil(r[2] * k), e = Math.ceil(r[3] * k); b.drawImage(q.img, r[0], r[1], r[2], r[3], x + 4, 4, a, e); const ux = r[6] / a, uy = r[7] / e; fr.push([x, 0, a + 8, e + 8, r[4] - 4 * ux, r[5] - 4 * uy, r[6] + 8 * ux, r[7] + 8 * uy]); x += a + 8; }
+    if (color !== '#ffffff') {                            // fargen ganges inn, så klippes det mot originalens form
+      cv = mk(); const c = cv.getContext('2d');
+      c.drawImage(base, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = color; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'destination-in'; c.drawImage(base, 0, 0);
+    }
+    if (day && SHADOW[f]) { const o = mk(), c = o.getContext('2d'); c.shadowColor = f === 'puff' || f === 'ball' || f === 'flake' ? '#8a5a4699' : '#7a3c1e80'; c.shadowBlur = 3; c.shadowOffsetY = 1; c.drawImage(cv, 0, 0); cv = o; }
+    const s = { cv, fr };
+    if (sheets.size >= SHEET_MAX) sheets.delete(sheets.keys().next().value);
+    sheets.set(key, s);
+    return s;
+  }
+  // tett på taket (eller en treg telefon): pynten tynnes ut, aldri det som viser hva som skjedde (ringer, lys)
+  const MAX = 240;
+  let slowAvg = 16, pace = 1;
+  const dens = n => { const k = (reducedMotion() ? .4 : 1) * (slowAvg > 26 ? .5 : 1) * (parts.length > MAX * .7 ? .5 : 1); return Math.max(1, Math.round(n * k)); };
+  // f: familie · s: bredde i CSS-px · frame: 'life' = bildeboka følger levetiden, 'spin' = tumler, ellers fast bilde
+  function add(f, x, y, s, life, o) {
+    if (parts.length >= MAX && !(o && o.must)) return null;
+    const p = pool.pop() || {};
+    p.f = f; p.x = x; p.y = y; p.s = s; p.life = life; p.age = 0; p.vx = p.vy = p.g = p.drag = p.rot = p.vr = p.sway = p.sf = p.sp = p.tw = p.fi = p.spin = 0;
+    p.color = '#ffffff'; p.fr = p.fin = p.floor = p.arc = p.b0 = p.swirl = p.bell = p.ease = p.foot = p.path = 0; p.s0 = p.s1 = p.op = p.sx = p.sy = 1; p.fout = .4; p.book = false;
+    if (o) Object.assign(p, o);
+    parts.push(p);
+    return p;
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const lite = c => { const n = parseInt(String(c).slice(1, 7), 16) || 0xffffff, m = v => Math.round(v + (255 - v) * .5); return '#' + ((1 << 24) | (m(n >> 16 & 255) << 16) | (m(n >> 8 & 255) << 8) | m(n & 255)).toString(16).slice(1); };
 
-  // Stjernedrys: firetakkede glimt i lagfargene som spruter ut i en ring, bremser mykt og blinker før de slukner.
-  function sparkle(x, y, colors, n = 40, opts = {}) {
-    if (destroyed) return;
-    sized();
-    const u = unit(), cols = colors && colors.length ? colors : [HONEY];
-    n = Math.round(clamp(+n || 40, 1, 200) * (reducedMotion() ? 0.3 : 1));
-    const power = opts.power ?? 1;
+  // myke støvpuffer. o: n, size (px), power, angle (0 = opp, grader), spread (grader), up (px/s ekstra opp)
+  function puff(x, y, color = '#ffffff', o = {}) {
+    if (destroyed) return; sized();
+    const u = unit(), n = dens(o.n ?? 5), sz = o.size ?? 22 * u, pw = o.power ?? 1, spr = (o.spread ?? 360) * Math.PI / 180;
     for (let i = 0; i < n; i++) {
-      const p = part(), a = (i / n) * TAU + Math.random() * 0.6;
-      const sp = (140 + Math.random() * 380) * u * power;
-      p.kind = 2; p.x = x; p.y = y; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp;
-      p.g = 60 * u; p.drag = 3.4 + Math.random() * 1.2; p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * 3;
-      p.size = (3.5 + Math.random() * 5.5) * u; p.tw = 9 + Math.random() * 9; p.tp = Math.random() * TAU;
-      p.color = i % 4 === 0 ? '#fff6c2' : cols[i % cols.length];
-      p.age = -Math.random() * 0.08; p.life = 0.8 + Math.random() * 0.6;
+      const a = -Math.PI / 2 + (o.angle || 0) * Math.PI / 180 + ((i + rnd(.2, .8)) / n - .5) * spr, v = rnd(60, 150) * u * pw;
+      add('puff', x, y, sz * rnd(.7, 1.15), rnd(.38, .62), { vx: Math.cos(a) * v, vy: Math.sin(a) * v - (o.up || 0) * u, drag: 4.5, g: -30 * u, rot: rnd(0, TAU), vr: rnd(-1.5, 1.5), color, book: true, s0: .55, s1: 1.25, fout: .35, op: .95 });
     }
     kick();
   }
-  // Lysstråler: en sol av myke stråler som folder seg ut fra punktet, dreier litt og blekner.
-  function rays(x, y, color = '#fff6c2', opts = {}) {
-    if (destroyed || reducedMotion()) return;
-    sized();
-    const u = unit(), p = part();
-    p.kind = 6; p.x = x; p.y = y; p.vx = p.vy = 0; p.g = 0; p.drag = 0;
-    p.rot = Math.random() * TAU; p.vr = opts.spin ?? 0.5; p.n = opts.n ?? 12;
-    p.r1 = (opts.radius ?? 190) * u; p.color = color; p.age = 0; p.life = opts.life ?? 0.9;
-    kick();
-  }
-  // Lyskuler: små, myke lys som stiger opp over et område (x0..x1 på linja y) og svaier – rolig feiring.
-  function motes(x0, x1, y, colors, n = 30, opts = {}) {
-    if (destroyed) return;
-    sized();
-    const u = unit(), cols = colors && colors.length ? colors : [HONEY];
-    n = Math.round(clamp(+n || 30, 1, 120) * (reducedMotion() ? 0.3 : 1));
+  // runde, tumlende vinylstjerner som spretter ut, bremser og daler (feiring – aldri papir). o: power, angle, spread, size, g, life
+  function stars(x, y, colors, n = 10, o = {}) {
+    if (destroyed) return; sized();
+    const u = unit(), cols = colors && colors.length ? colors : [HONEY], sp = (o.spread ?? 360) * Math.PI / 180; n = dens(n);
     for (let i = 0; i < n; i++) {
-      const p = part();
-      p.kind = 7; p.x = x0 + (x1 - x0) * Math.random(); p.y = y - Math.random() * (opts.depth ?? 0) ;
-      p.vx = 0; p.vy = -(120 + Math.random() * 160) * u * (opts.power ?? 1); p.g = 0; p.drag = 0.5;
-      p.sway = (Math.random() - 0.5) * 50 * u; p.sf = 1.5 + Math.random() * 2; p.sp = Math.random() * TAU;
-      p.size = (5 + Math.random() * 7) * u; p.color = cols[i % cols.length];
-      p.rot = 0; p.vr = 0; p.age = -Math.random() * 0.7; p.life = 1.3 + Math.random() * 0.8;
+      const a = -Math.PI / 2 + (o.angle || 0) * Math.PI / 180 + ((i + rnd(.1, .9)) / n - .5) * sp, v = rnd(170, 420) * u * (o.power ?? 1);
+      add('star', x, y, (o.size ?? 27 * u) * rnd(.65, 1.15), (o.life ?? .85) * rnd(.8, 1.2), { vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 2.6, g: (o.g ?? 420) * u, rot: rnd(-.5, .5), vr: rnd(-3, 3), spin: rnd(5, 11), fi: rnd(0, 6), color: cols[i % cols.length], s0: .3, fin: .06, age: -rnd(0, o.stagger ?? .05) });
     }
     kick();
   }
-
-  function burst(x, y, color = '#fff', opts = {}) {
-    if (destroyed) return;
-    sized();
-    const u = unit(), chip = opts.shape === 'chip';
-    const n = Math.round((opts.n ?? (chip ? 14 : 10)) * (reducedMotion() ? 0.5 : 1));
-    const power = opts.power ?? 1;
-    // sjokkbølge-ring
-    if (!chip && opts.ring !== false) {
-      const p = part();
-      p.kind = 3; p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.g = 0; p.drag = 0; p.rot = 0; p.vr = 0;
-      p.r0 = 4 * u; p.r1 = (opts.radius ?? 30) * u * power; p.color = color; p.age = 0; p.life = 0.34;
-    }
-    for (let i = 0; i < n; i++) {
-      const p = part();
-      const a = (i / n) * TAU + (Math.random() - 0.5) * 0.5 + (chip ? 0 : -Math.PI / 2);
-      const sp = (chip ? 160 + Math.random() * 260 : 110 + Math.random() * 170) * u * power;
-      p.x = x; p.y = y; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp - (chip ? 230 : 60) * u * power;
-      p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * (chip ? 18 : 8);
-      p.age = 0;
-      if (chip) {
-        p.kind = 4; p.g = 1300 * u; p.drag = 1.2; p.w = (4 + Math.random() * 6) * u; p.h = p.w * (0.35 + Math.random() * 0.25);
-        p.color = i % 3 === 0 ? '#8a5a2b' : i % 3 === 1 ? '#e2a865' : (color || '#c98b4b'); p.life = 0.75 + Math.random() * 0.35;
-      } else {
-        p.kind = i % 3 === 0 ? 2 : 1; p.g = 420 * u; p.drag = 4.2;
-        p.size = (i % 3 === 0 ? 3.8 : 1.7 + Math.random() * 1.2) * u;
-        p.color = i % 3 === 0 ? '#fff6c2' : color; p.life = 0.45 + Math.random() * 0.3;
-      }
+  // små glimt som blinker; blandet med noen få stjerner når det er mange (samme navn som før)
+  function sparkle(x, y, colors, n = 40, o = {}) {
+    if (destroyed) return; sized();
+    const u = unit(), cols = colors && colors.length ? colors : [HONEY], pw = o.power ?? 1, ns = o.stars ?? (n >= 14 ? Math.round(n * .22) : 0);
+    if (ns) stars(x, y, cols, ns, { power: pw * .9 });
+    const m = dens((n - ns) * .7);
+    for (let i = 0; i < m; i++) {
+      const a = (i / m) * TAU + rnd(0, .6), v = rnd(120, 460) * u * pw;
+      add('twk', x, y, rnd(11, 24) * u, rnd(.55, 1.05), { vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 3.8, g: 50 * u, rot: rnd(-.3, .3), vr: rnd(-1, 1), tw: rnd(9, 17), sp: rnd(0, TAU), color: i % 3 === 0 ? '#fff6c2' : cols[i % cols.length], age: -rnd(0, .08) });
     }
     kick();
   }
-
-  // snøpuff: myke snøballer som støver opp og sekskantede fnugg som daler og vugger ned
-  function snow(x, y, n = 14, opts = {}) {
-    if (destroyed) return;
-    sized();
-    const u = unit(), k = reducedMotion() ? 0.4 : 1, power = opts.power ?? 1;
-    const puffs = Math.round(n * 0.6 * k), flakes = Math.round(n * k);
-    for (let i = 0; i < puffs; i++) {
-      const p = part(), a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, sp = (60 + Math.random() * 120) * u * power;
-      p.kind = 1; p.x = x + (Math.random() - 0.5) * 18 * u; p.y = y + (Math.random() - 0.3) * 10 * u;
-      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p.g = 260 * u; p.drag = 5;
-      p.size = (2.6 + Math.random() * 3.4) * u; p.color = i % 3 ? '#ffffff' : '#dbe9f7'; p.rot = 0; p.vr = 0;
-      p.age = 0; p.life = 0.4 + Math.random() * 0.3;
-    }
-    for (let i = 0; i < flakes; i++) {
-      const p = part(), a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, sp = (90 + Math.random() * 150) * u * power;
-      p.kind = 8; p.x = x + (Math.random() - 0.5) * 20 * u; p.y = y;
-      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp - 40 * u; p.g = 160 * u; p.drag = 3.2;
-      p.sway = (Math.random() - 0.5) * 60 * u; p.sf = 3 + Math.random() * 3; p.sp = Math.random() * TAU;
-      p.size = (2.6 + Math.random() * 2.8) * u; p.color = '#ffffff'; p.rot = Math.random() * TAU; p.vr = (Math.random() - 0.5) * 4;
-      p.age = -Math.random() * 0.08; p.life = 0.9 + Math.random() * 0.6;
-    }
+  // ett glimt akkurat her (spor etter noe som beveger seg)
+  function glint(x, y, color = '#fff6c2', o = {}) {
+    if (destroyed) return; sized(); const u = unit();
+    add('twk', x, y, (o.size ?? 20 * u), o.life ?? .4, { color, rot: rnd(-.4, .4), vr: rnd(-1.5, 1.5), vx: (o.vx || 0) * u, vy: (o.vy || 0) * u, drag: 2, s0: .2, s1: 1, fin: .05, fout: .28, age: -(o.delay || 0) }); kick();
+  }
+  function ring(x, y, color = '#ffffff', o = {}) {
+    if (destroyed) return; sized(); const u = unit();
+    add('ring', x, y, 2 * (o.radius ?? 40 * u), o.life ?? .42, { color, book: true, b0: o.fat ? 0 : o.thin ? 2 : 1, s0: o.from ?? .22, s1: 1, ease: 1, op: o.op ?? .9, fout: .24, must: 1, sy: o.sy ?? 1, age: -(o.delay || 0) }); kick();
+  }
+  function rays(x, y, color = '#fff6c2', o = {}) {
+    if (destroyed || reducedMotion()) return; sized(); const u = unit();
+    add('sun', x, y, 2 * (o.radius ?? 190) * u, o.life ?? .9, { color, rot: rnd(0, TAU), vr: o.spin ?? .5, s0: .25, s1: 1, ease: 1, op: o.op ?? .7, bell: 1, must: 1 }); kick();
+  }
+  function flash(x, y, color = '#fff6c2', radius = 120, o = {}) {
+    if (destroyed) return; sized();
+    add('glow', x, y, 2.4 * radius * unit(), reducedMotion() ? .25 : .4, { color, s0: .4, s1: 1, ease: 1, op: o.op ?? .95, fout: .36, must: 1 }); kick();
+  }
+  // lyssøyle: foten står i (x, y), h px høy, w px bred; rot (grader) legger den ned (rad)
+  function beam(x, y, w, h, color = '#fff6c2', o = {}) {
+    if (destroyed || reducedMotion()) return; sized();
+    add('beam', x, y, h, o.life ?? .55, { color, rot: (o.rot || 0) * Math.PI / 180, sx: w / h, foot: o.foot ?? 1, s0: o.from ?? .3, s1: 1, ease: 1, bell: 1, op: o.op ?? .85, must: 1, age: -(o.delay || 0) }); kick();
+  }
+  // samle seg: glimt trekkes inn mot punktet (oppladning)
+  function gather(x, y, colors, n = 12, o = {}) {
+    if (destroyed || reducedMotion()) return; sized(); const u = unit(), R = (o.radius ?? 90) * u, ms = (o.ms ?? 400) / 1000; n = dens(n);
+    for (let i = 0; i < n; i++) { const a = i / n * TAU + rnd(-.2, .2), r = R * rnd(.7, 1.1), d = ms * rnd(0, .45);
+      add('twk', x, y, rnd(20, 32) * u, ms - d, { path: 1, x0: x + Math.cos(a) * r, y0: y + Math.sin(a) * r, x1: x, y1: y, swirl: .7, color: colors[i % colors.length], s0: .5, s1: .9, fin: .08, fout: .06, age: -d }); }
+    kick();
+  }
+  // en ting flyr i bue fra A til B på ms (note, pakke, hjerte …)
+  function fly(f, x0, y0, x1, y1, ms, o = {}) {
+    if (destroyed) return; sized(); const u = unit();
+    add(f, x0, y0, o.size ?? 24 * u, ms / 1000, { path: 1, x0, y0, x1, y1, arc: (o.arc ?? 40) * u, fr: o.fr || 0, rot: o.rot || 0, vr: o.vr || 0, color: o.color || '#ffffff', s0: o.from ?? .5, s1: 1, fin: .06, fout: o.fout ?? .05, must: 1, age: -(o.delay || 0) / 1000 }); kick();
+  }
+  // små ting som stiger rolig og vugger (hjerter, noter)
+  function rise(f, x, y, n = 3, o = {}) {
+    if (destroyed) return; sized(); const u = unit(), cols = o.colors; n = dens(n);
+    for (let i = 0; i < n; i++) add(f, x + rnd(-1, 1) * (o.dx ?? 14) * u, y + rnd(-6, 6) * u, (o.size ?? 20 * u) * rnd(.75, 1.1), rnd(.75, 1.1) * (o.life ?? 1), { vx: rnd(-40, 40) * u * (o.power ?? 1), vy: -rnd(90, 170) * u * (o.power ?? 1), drag: 1.2, sway: rnd(-60, 60) * u, sf: rnd(4, 7), sp: rnd(0, TAU), fr: i % 2, rot: rnd(-.25, .25), vr: rnd(-.6, .6), s0: .2, fin: .08, color: cols ? cols[i % cols.length] : '#ffffff', age: -i * (o.step ?? .05) });
+    kick();
+  }
+  function motes(x0, x1, y, colors, n = 30, o = {}) {
+    if (destroyed) return; sized(); const u = unit(), cols = colors && colors.length ? colors : [HONEY]; n = dens(n * .7);
+    for (let i = 0; i < n; i++) { const st = i % 4 === 0;
+      add(st ? 'star' : 'glow', rnd(x0, x1), y - Math.random() * (o.depth ?? 0), (st ? rnd(14, 22) : rnd(18, 34)) * u, rnd(1.2, 2), { vy: -rnd(130, 290) * u * (o.power ?? 1), drag: .5, sway: rnd(-50, 50) * u, sf: rnd(1.5, 3.5), sp: rnd(0, TAU), spin: st ? rnd(3, 6) : 0, color: cols[i % cols.length], fin: .2, op: .95, age: -rnd(0, .6) }); }
+    kick();
+  }
+  // småstein som spretter på gulvet (floor = y i px)
+  function pebbles(x, y, n = 4, o = {}) {
+    if (destroyed || reducedMotion()) return; sized(); const u = unit(); n = dens(n);
+    for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1; add('pebble', x + s * rnd(4, 16) * u, y, rnd(9, 14) * u, rnd(.6, .85), { vx: s * rnd(60, 190) * u, vy: -rnd(170, 330) * u, g: 1150 * u, drag: .4, floor: y, vr: s * rnd(4, 9), rot: rnd(0, 3) }); }
+    kick();
+  }
+  function splinter(f, x, y, n, u, power, grow = 1) {
+    n = dens(n);
+    for (let i = 0; i < n; i++) { const a = i / n * TAU + rnd(-.25, .25), v = rnd(140, 380) * u * power;
+      add(f, x, y, rnd(16, 34) * u * grow, rnd(.6, .95), { vx: Math.cos(a) * v, vy: Math.sin(a) * v - 220 * u * power, g: 1300 * u, drag: 1.2, rot: rnd(0, TAU), vr: rnd(-11, 11), fr: i % PLAIN[f], fout: .25 }); }
+  }
+  function burst(x, y, color = '#ffffff', o = {}) {
+    if (destroyed) return; sized();
+    const u = unit(), pw = o.power ?? 1;
+    if (o.shape === 'chip' || o.shape === 'ice') { splinter(o.shape, x, y, o.n ?? 12, u, pw); puff(x, y, o.shape === 'ice' ? '#e6f5ff' : '#e9d3b4', { n: 4, power: pw, size: 26 * u }); kick(); return; }
+    const R = (o.radius ?? 30) * u * pw, n = o.n ?? 10;
+    if (o.ring !== false) ring(x, y, color, { radius: R * 1.15, life: .36 + R / 900 });
+    puff(x, y, lite(color), { n: Math.ceil(n * .4), size: clamp(R * .7, 12 * u, 40 * u), power: pw });
+    const m = dens(n * .6);
+    for (let i = 0; i < m; i++) { const a = i / m * TAU + rnd(-.3, .3), v = rnd(130, 300) * u * pw;
+      add('twk', x, y, rnd(11, 18) * u, rnd(.35, .6), { vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 4, rot: rnd(-.3, .3), color: i % 3 === 0 ? '#fff6c2' : color, s0: .5 }); }
+    kick();
+  }
+  // snøpuff: myke snøballer som støver opp og fnugg som daler og vugger ned
+  function snow(x, y, n = 14, o = {}) {
+    if (destroyed) return; sized(); const u = unit(), pw = o.power ?? 1;
+    puff(x, y, '#ffffff', { n: n * .35, size: 26 * u, power: pw * .9, spread: 200 });
+    for (let i = dens(n * .4); i > 0; i--) add('ball', x + rnd(-9, 9) * u, y, rnd(7, 13) * u, rnd(.45, .7), { vx: rnd(-130, 130) * u * pw, vy: -rnd(120, 260) * u * pw, g: 800 * u, drag: 1, fout: .2 });
+    for (let i = dens(n * .7); i > 0; i--) add('flake', x + rnd(-10, 10) * u, y, rnd(11, 19) * u, rnd(.9, 1.5), { vx: rnd(-110, 110) * u * pw, vy: -rnd(90, 230) * u * pw, g: 160 * u, drag: 3, sway: rnd(-60, 60) * u, sf: rnd(3, 6), sp: rnd(0, TAU), rot: rnd(0, TAU), vr: rnd(-2, 2), age: -rnd(0, .08) });
     kick();
   }
 
@@ -347,6 +401,7 @@ export function createFx(boardEl) {
       if (o.age < 0) { o.age = 0; o.life = 0; } else if (o.age > .3) o.out0 = o.age;
     }
     const el = document.createElement('div'); el.className = 'fx-float'; el.innerHTML = html;
+    if (opts.col) { el.classList.add('fx-score'); el.style.setProperty('--c', opts.col); if (opts.big) el.style.fontSize = `calc(clamp(20px,6.4cqw,33px) * ${(+opts.big).toFixed(2)})`; }
     el.style.opacity = '0';
     const t = addText(el, x, y, 'float', reducedMotion() ? 700 : 1250);
     if (t && opts.score) t.score = true;
@@ -366,7 +421,7 @@ export function createFx(boardEl) {
   // Store titler legger seg aldri oppå hverandre (pass 7): står en tittel allerede, tones den raskt ut (≈ 0,25 s) og den
   // nye venter til den er borte – en tittel som venter (ikke vist ennå) kortes ned til et kort glimt.
   const TITLE_OUT = 0.25;
-  function title(text, sub = '', ms = 1500) {
+  function title(text, sub = '', ms = 1500, o = {}) {      // o.y: høyde på brettet (0–1), så navnet ikke dekker de to i midten
     if (destroyed) return;
     sized();
     const el = document.createElement('div'); el.className = 'fx-title';
@@ -375,7 +430,7 @@ export function createFx(boardEl) {
     layer.appendChild(el);
     const w = el.offsetWidth || 200;
     const fit = Math.min(1, (W * 0.94) / w);               // lange navn krymper så de får plass
-    const t = { el, x: W / 2, y: H * 0.42, kind: 'title', age: 0, life: Math.max(600, +ms || 1500) / 1000, fit, real: true };
+    const t = { el, x: W / 2, y: H * (o.y ?? 0.42), kind: 'title', age: 0, life: Math.max(600, +ms || 1500) / 1000, fit, real: true };
     let wait = 0;
     for (const o of texts) {
       if (o.kind !== 'title' || o.age >= o.life) continue;
@@ -413,14 +468,6 @@ export function createFx(boardEl) {
     const w = el.offsetWidth || 120, h = el.offsetHeight || 40;
     const t = { el, x: clamp(x, w / 2 + 4, W - w / 2 - 4), y: clamp(y - h / 2 - 6, h / 2 + 4, H - h / 2 - 4), kind: 'tag', age: 0, life: Math.max(700, +ms || 1900) / 1000, real: true };
     texts.push(t); placeText(t); kick();
-  }
-  function flash(x, y, color = '#fff6c2', radius = 120) {
-    if (destroyed) return;
-    sized();
-    const p = part();
-    p.kind = 5; p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.g = 0; p.drag = 0; p.rot = 0; p.vr = 0;
-    p.r1 = radius * unit(); p.color = color; p.age = 0; p.life = reducedMotion() ? 0.25 : 0.42;
-    kick();
   }
   function placeText(t) {
     if (t.age < 0) { if (t.el.style.opacity !== '0') t.el.style.opacity = '0'; return; }
@@ -501,22 +548,18 @@ export function createFx(boardEl) {
     const dt = rdt * scale;
 
     if (!ro) measure();          // med ResizeObserver holdes størrelsen oppdatert uten tvungen layout hvert bilde
-    // partikler
+    slowAvg += (Math.min(60, rdt * 1000) - slowAvg) * .1;
+    // partikler: visk ut bare feltet som ble tegnet i forrige bilde
+    if (parts.length) showCv(true);
     if (parts.length || dirty) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+      if (bx1 > bx0) ctx.clearRect(Math.floor(bx0) - 2, Math.floor(by0) - 2, Math.ceil(bx1 - bx0) + 5, Math.ceil(by1 - by0) + 5);
+      bx0 = by0 = 1e9; bx1 = by1 = -1e9;
       dirty = false;
+      const pdt = dt * pace;
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i];
-        p.age += dt;
-        if (p.age >= p.life) { parts[i] = parts[parts.length - 1]; parts.pop(); pool.push(p); continue; }
-        if (p.age < 0) continue;
-        const dg = Math.exp(-p.drag * dt);
-        p.vx *= dg; p.vy = p.vy * dg + p.g * dt;
-        p.x += p.vx * dt + (p.kind === 0 || p.kind === 7 || p.kind === 8 ? Math.sin(p.age * p.sf + p.sp) * p.sway * dt : 0);
-        p.y += p.vy * dt;
-        p.rot += p.vr * dt;
-        drawPart(p);
+        if (!step(p, p.path ? dt : pdt)) { parts[i] = parts[parts.length - 1]; parts.pop(); pool.push(p); }
       }
       if (parts.length) dirty = true;
     }
@@ -537,91 +580,62 @@ export function createFx(boardEl) {
         host.style.translate = `${x.toFixed(2)}px ${y.toFixed(2)}px`;
       }
     }
+    if (!parts.length && !dirty) showCv(false);
     if (parts.length || texts.length || shakeP || dirty || scale !== 1 || slowTarget !== 1) raf = requestAnimationFrame(frame);
   }
 
-  function drawPart(p) {
-    const fade = p.kind === 3 || p.kind === 5 || p.kind === 6 ? 1 - p.age / p.life : clamp((p.life - p.age) / Math.min(0.4, p.life * 0.45), 0, 1);
-    ctx.globalAlpha = fade;
-    const X = (p.x + M) * dpr, Y = (p.y + M) * dpr;
-    switch (p.kind) {
-      case 0: {           // konfetti: papir som flagrer (skalering langs én akse = vending)
-        const c = Math.cos(p.rot), s = Math.sin(p.rot), f = Math.cos(p.flip + p.age * p.vf);
-        ctx.setTransform(c * dpr, s * dpr, -s * f * dpr, c * f * dpr, X, Y);
-        ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-        if (f < 0) { ctx.fillStyle = '#0000001f'; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); }
-        break;
-      }
-      case 1:
-        ctx.setTransform(dpr, 0, 0, dpr, X, Y);
-        ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(0, 0, p.size * (0.5 + 0.5 * fade), 0, TAU); ctx.fill();
-        break;
-      case 2: {
-        const tw = p.tw ? 0.55 + 0.45 * Math.abs(Math.sin(p.age * p.tw + p.tp)) : 1;
-        const r = p.size * (0.6 + 0.4 * fade) * tw, c = Math.cos(p.rot), s = Math.sin(p.rot);
-        ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, X, Y);
-        ctx.fillStyle = p.color; ctx.beginPath();
-        ctx.moveTo(0, -r); ctx.quadraticCurveTo(r * .16, -r * .16, r, 0); ctx.quadraticCurveTo(r * .16, r * .16, 0, r);
-        ctx.quadraticCurveTo(-r * .16, r * .16, -r, 0); ctx.quadraticCurveTo(-r * .16, -r * .16, 0, -r); ctx.fill();
-        break;
-      }
-      case 3: {
-        const k = easeOut(p.age / p.life), r = p.r0 + (p.r1 - p.r0) * k;
-        ctx.setTransform(dpr, 0, 0, dpr, X, Y);
-        ctx.globalAlpha = 0.55 * (1 - k);
-        ctx.strokeStyle = p.color; ctx.lineWidth = 2.4 * (1 - k) + 0.6; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
-        break;
-      }
-      case 5: {          // lysglimt: hvit kjerne og farget glorie som vokser og blekner
-        const k = easeOut(p.age / p.life), r = Math.max(1, p.r1 * (0.35 + 0.65 * k));
-        ctx.setTransform(dpr, 0, 0, dpr, X, Y);
-        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, p.color); gr.addColorStop(1, p.color + '00');
-        ctx.globalAlpha = 0.9 * (1 - k) * (1 - k);
-        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
-        break;
-      }
-      case 6: {          // lysstråler
-        const k = p.age / p.life, e = easeOut(Math.min(1, k * 1.6)), R = p.r1 * (0.25 + 0.75 * e);
-        ctx.setTransform(dpr, 0, 0, dpr, X, Y); ctx.rotate(p.rot);
-        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
-        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.25, p.color); gr.addColorStop(1, p.color + '00');
-        ctx.globalAlpha = 0.6 * Math.sin(Math.PI * Math.min(1, k)) ; ctx.fillStyle = gr; ctx.beginPath();
-        const w = Math.PI / p.n * 0.45;
-        for (let i = 0; i < p.n; i++) { const a = i / p.n * TAU; ctx.moveTo(0, 0); ctx.arc(0, 0, R * (i % 2 ? 0.8 : 1), a - w, a + w); ctx.closePath(); }
-        ctx.fill();
-        break;
-      }
-      case 7: {          // lyskule
-        const r = p.size * (0.8 + 0.2 * Math.sin(p.age * 6 + p.sp));
-        ctx.setTransform(dpr, 0, 0, dpr, X, Y);
-        const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2);
-        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.3, p.color); gr.addColorStop(1, p.color + '00');
-        ctx.globalAlpha = fade * Math.min(1, p.age / 0.25) * 0.85; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 2, 0, TAU); ctx.fill();
-        break;
-      }
-      case 8: {          // snøfnugg: seks armer med små greiner
-        const c = Math.cos(p.rot), s = Math.sin(p.rot), r = p.size;
-        ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, X, Y);
-        ctx.strokeStyle = p.color; ctx.lineWidth = Math.max(0.8, r * 0.28); ctx.lineCap = 'round'; ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const a = i * Math.PI / 3, ca = Math.cos(a), sa = Math.sin(a);
-          ctx.moveTo(0, 0); ctx.lineTo(ca * r, sa * r);
-          const bx = ca * r * .55, by = sa * r * .55, b = r * .32;
-          ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a + .8) * b, by + Math.sin(a + .8) * b);
-          ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a - .8) * b, by + Math.sin(a - .8) * b);
-        }
-        ctx.stroke();
-        break;
-      }
-      case 4: {
-        const c = Math.cos(p.rot), s = Math.sin(p.rot);
-        ctx.setTransform(c * dpr, s * dpr, -s * dpr, c * dpr, X, Y);
-        ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-        break;
-      }
+  // flytt ett steg og tegn. Returnerer false når partikkelen er ferdig.
+  function step(p, dt) {
+    p.age += dt;
+    if (p.age >= p.life) return false;
+    if (p.age < 0) return true;
+    const k = p.age / p.life;
+    if (p.path) {
+      const e = p.swirl ? k * k : k, q = 1 - e;
+      p.x = p.x1 + (p.x0 - p.x1) * q; p.y = p.y1 + (p.y0 - p.y1) * q - (p.arc || 0) * 4 * e * q;
+      if (p.swirl) { const a = p.swirl * e * 1.6, dx = p.x - p.x1, dy = p.y - p.y1; p.x = p.x1 + dx * Math.cos(a) - dy * Math.sin(a); p.y = p.y1 + dx * Math.sin(a) + dy * Math.cos(a); }
+    } else {
+      if (p.drag) { const dg = Math.exp(-p.drag * dt); p.vx *= dg; p.vy *= dg; }
+      p.vy += p.g * dt;
+      p.x += p.vx * dt + (p.sway ? Math.sin(p.age * p.sf + p.sp) * p.sway * dt : 0); p.y += p.vy * dt;
+      if (p.floor && p.y > p.floor && p.vy > 0) { p.y = p.floor; p.vy *= -.45; p.vx *= .7; p.vr *= .6; }
     }
-    ctx.globalAlpha = 1;
+    p.rot += p.vr * dt;
+    drawPart(p, k);
+    return true;
+  }
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;         // det som ble tegnet sist (bare det viskes ut)
+  function drawPart(p, k) {
+    const f = p.f, n = TINT[f] || PLAIN[f], left = p.life - p.age;
+    let al = p.op;
+    if (p.bell) al *= Math.sin(Math.PI * Math.min(1, Math.pow(k, .6)));
+    else { if (p.fin && p.age < p.fin) al *= p.age / p.fin; const fo = Math.min(p.fout, p.life * .7); if (left < fo) al *= left / fo; }
+    if (al < .01) return;
+    let s = p.s0 + (p.s1 - p.s0) * (p.s1 !== p.s0 ? (p.ease || p.book ? easeOut(k) : Math.min(1, p.age / .16)) : 1);
+    if (p.tw) s *= .55 + .45 * Math.abs(Math.sin(p.age * p.tw + p.sp));
+    const fi = p.book ? Math.min(n - 1, (p.b0 + k * (n - p.b0)) | 0) : p.spin ? WOB[((p.fi + p.age * p.spin) & 3)] : p.fr % n;
+    const w = p.s * s, X = (p.x + M) * dpr, Y = (p.y + M) * dpr, c = Math.cos(p.rot), si = Math.sin(p.rot);
+    const R = w * dpr * .75; if (X - R < bx0) bx0 = X - R; if (X + R > bx1) bx1 = X + R; if (Y - R < by0) by0 = Y - R; if (Y + R > by1) by1 = Y + R;
+    if (f === 'beam') { bx0 = Math.min(bx0, X - w * dpr * 1.05); bx1 = Math.max(bx1, X + w * dpr * 1.05); by0 = Math.min(by0, Y - w * dpr * 1.05); by1 = Math.max(by1, Y + w * dpr * 1.05); }
+    ctx.globalAlpha = al > 1 ? 1 : al;
+    const z = w * dpr / (BOX[f] || 40);
+    if (f === 'beam') { const zx = p.s * p.sx * dpr / 40; ctx.setTransform(c * zx, si * zx, -si * z, c * z, X, Y); }
+    else ctx.setTransform(c * z, si * z, -si * z * p.sy, c * z * p.sy, X, Y);
+    let img, r;
+    if (TINT[f] || (day && SHADOW[f])) { const sh = sheet(f, p.color); if (sh) { img = sh.cv; r = sh.fr[fi]; } }
+    else { const q = sprRaw(frameName(f, fi)); if (q) { img = q.img; r = q.r; } }
+    const oy = f === 'beam' && p.foot ? -60 : 0;
+    if (img) { ctx.drawImage(img, r[0], r[1], r[2], r[3], r[4], r[5] + oy, r[6], r[7]); return; }
+    // atlaset er ikke lastet ennå: enkle, myke former
+    const col = day && LIGHTS[f] ? deep(p.color) : p.color;
+    ctx.fillStyle = f === 'chip' ? '#c98b4b' : f === 'ice' ? '#bfe6ff' : f === 'note' ? '#ffd76a' : f === 'heart' ? '#ff6f98' : f === 'pebble' ? '#cfc4b4' : f === 'parcel' ? '#d29a5c' : col;
+    ctx.beginPath();
+    if (f === 'beam') { ctx.globalAlpha = al * .3; ctx.fillRect(-8, -52 + oy, 16, 104); return; }
+    if (f === 'ring') { ctx.strokeStyle = col; ctx.lineWidth = 7 * (1 - k) + 1; ctx.arc(0, 0, 50, 0, TAU); ctx.stroke(); return; }
+    if (f === 'glow' || f === 'sun') { ctx.globalAlpha = al * .25; ctx.arc(0, 0, f === 'sun' ? 50 : 26, 0, TAU); ctx.fill(); return; }
+    if (f === 'star' || f === 'twk') { const m = f === 'star' ? 5 : 4, q = f === 'star' ? .5 : .24; for (let i = 0; i < m * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / m, rr = 18 * (i % 2 ? q : 1); ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.fill(); return; }
+    if (f === 'chip' || f === 'parcel') { ctx.fillRect(-16, f === 'chip' ? -4 : -16, 32, f === 'chip' ? 8 : 32); return; }
+    ctx.arc(0, 0, 13, 0, TAU); ctx.fill();
   }
 
   function clear() {
@@ -641,8 +655,8 @@ export function createFx(boardEl) {
     host.style.translate = ''; layer.remove(); parts.length = 0; pool.length = 0; texts.length = 0;
   }
 
-  measure();
-  return { confetti, sparkle, rays, motes, burst, snow, shake, slowmo, bubble, floatText, title, comboList, hurryTitles, flash, nameTag, timeScale, clear, fadeClear, pause, destroy, el: host,
+  measure(); theme();
+  return { sparkle, stars, puff, glint, ring, beam, gather, fly, rise, pebbles, rays, motes, burst, snow, shake, setPace(v) { pace = clamp(+v || 1, 1, 1.6); }, theme, get count() { return parts.length; }, slowmo, bubble, floatText, title, comboList, hurryTitles, flash, nameTag, timeScale, clear, fadeClear, pause, destroy, el: host,
     talking, get lastTalk() { return lastTalk; }, get dropped() { return dropped; },
     get paused() { return paused; } };
 }

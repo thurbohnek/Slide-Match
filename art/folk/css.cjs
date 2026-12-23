@@ -1,0 +1,2 @@
+const L=require('./lib.cjs');(async()=>{for(const dark of[false,true]){const t=await L.open({data:L.save(40),dark});await t.p.evaluate(()=>{__skyv.ui.town()});await t.p.waitForTimeout(800);await t.p.click('[data-act=photo]');await t.p.waitForTimeout(500);
+console.log(await t.p.evaluate(()=>['.photo-card','.photo-btns'].map(q=>{const c=getComputedStyle(document.querySelector(q));return [c.backgroundImage,c.backgroundColor,c.boxShadow]})));await t.b.close()}})()

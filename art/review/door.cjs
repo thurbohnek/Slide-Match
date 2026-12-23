@@ -1,0 +1,6 @@
+const L=require('./lib.cjs');(async()=>{const ls=JSON.parse(require('fs').readFileSync('save-all48.json'));const t=await L.open({url:'http://localhost:8796/',ls,w:390,h:740});const p=t.p;
+await L.start(p,28);await p.waitForTimeout(2500);
+const f=await p.evaluate(()=>{const s=__skyv.session?.state||__skyv.state;if(!s)return Object.keys(__skyv);const o=[];for(let r=0;r<s.N;r++)for(let c=0;c<s.N;c++){const x=s.grid[r][c];if(x&&x.sleep)o.push([r,c])}return {o,doors:s.level.doors,maxLen:s.maxLen,goals:s.goals}});console.log(JSON.stringify(f));await t.shot('door-0');p.on('response',r=>{if(r.status()>=400)console.log('404',r.url())});const sl=()=>p.evaluate(()=>__skyv.session.state.grid.flatMap((r,i)=>r.map((x,c)=>x&&x.sleep?[i,c]:0).filter(Boolean)));
+for(const sh of [{axis:'col',idx:3,steps:-3},{axis:'row',idx:0,steps:3},{axis:'row',idx:0,steps:2},{axis:'row',idx:0,steps:2}]){await L.drag(p,sh,{wait:1600});console.log(JSON.stringify(sh),JSON.stringify(await sl()),JSON.stringify(await L.info(p)));await t.shot('door-'+(++L.k||(L.k=1)))}
+await p.evaluate(()=>document.querySelector('.screen-game:not(.is-leaving) [data-act=undo]')?.click());await p.waitForTimeout(900);console.log('undo',JSON.stringify(await sl()));
+console.log(t.errs);await t.b.close()})()
